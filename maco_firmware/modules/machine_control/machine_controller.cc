@@ -74,6 +74,17 @@ void MachineController::OnMachineRunning(bool running) {
   }
 }
 
+void MachineController::OnMachineActivity(app_state::MachineActivity activity) {
+  activity_reported_.store(true, std::memory_order_relaxed);
+  auto was = activity_.exchange(activity, std::memory_order_relaxed);
+  if (was != activity) {
+    PW_LOG_INFO("Machine activity: %s",
+                activity == app_state::MachineActivity::kActive   ? "active"
+                : activity == app_state::MachineActivity::kUnknown ? "unknown"
+                                                                    : "idle");
+  }
+}
+
 pw::chrono::SystemClock::duration MachineController::BillableElapsed() const {
   std::lock_guard lock(accumulator_mutex_);
   auto total = accumulated_in_use_;
@@ -88,18 +99,39 @@ pw::async2::Coro<pw::Status> MachineController::Run(
   while (true) {
     auto cmd =
         pending_command_.exchange(Command::kNone, std::memory_order_relaxed);
+    if (cmd == Command::kNone && retry_disable_at_.has_value() &&
+        time_provider_.now() >= *retry_disable_at_) {
+      cmd = Command::kDisable;
+    }
+    if (cmd != Command::kNone) {
+      retry_disable_at_.reset();  // a newer command supersedes the retry
+    }
 
     if (cmd == Command::kEnable) {
       auto status = co_await toggle_.Enable(cx);
       if (!status.ok()) {
         PW_LOG_ERROR("Toggle.Enable() failed: %d",
                      static_cast<int>(status.code()));
+        // Only act if no newer command (e.g. the session already ended)
+        // superseded this enable.
+        if (on_enable_failed_ &&
+            pending_command_.load(std::memory_order_relaxed) ==
+                Command::kNone) {
+          on_enable_failed_();
+        }
       }
     } else if (cmd == Command::kDisable) {
       auto status = co_await toggle_.Disable(cx);
       if (!status.ok()) {
         PW_LOG_ERROR("Toggle.Disable() failed: %d",
                      static_cast<int>(status.code()));
+        // Never give up on switching off: a gateway-switched machine (e.g.
+        // right after boot, before the gateway link is up) would otherwise
+        // stay on until the next session. A newer command cancels the retry.
+        if (pending_command_.load(std::memory_order_relaxed) ==
+            Command::kNone) {
+          retry_disable_at_ = time_provider_.now() + kDisableRetryInterval;
+        }
       }
     }
 
