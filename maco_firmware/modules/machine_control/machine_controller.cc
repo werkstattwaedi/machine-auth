@@ -74,6 +74,17 @@ void MachineController::OnMachineRunning(bool running) {
   }
 }
 
+void MachineController::OnMachineActivity(app_state::MachineActivity activity) {
+  activity_reported_.store(true, std::memory_order_relaxed);
+  auto was = activity_.exchange(activity, std::memory_order_relaxed);
+  if (was != activity) {
+    PW_LOG_INFO("Machine activity: %s",
+                activity == app_state::MachineActivity::kActive   ? "active"
+                : activity == app_state::MachineActivity::kUnknown ? "unknown"
+                                                                    : "idle");
+  }
+}
+
 pw::chrono::SystemClock::duration MachineController::BillableElapsed() const {
   std::lock_guard lock(accumulator_mutex_);
   auto total = accumulated_in_use_;

@@ -63,10 +63,7 @@ class MachineController : public app_state::SessionObserver,
   void OnMachineRunning(bool running);
 
   /// Called by sensors that report activity apart from billable use.
-  void OnMachineActivity(app_state::MachineActivity activity) {
-    activity_.store(activity, std::memory_order_relaxed);
-    activity_reported_.store(true, std::memory_order_relaxed);
-  }
+  void OnMachineActivity(app_state::MachineActivity activity);
 
   app_state::MachineActivity Activity() const override {
     if (!activity_reported_.load(std::memory_order_relaxed)) {
