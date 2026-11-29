@@ -6,6 +6,7 @@
 import asyncio
 import json
 import unittest
+from unittest import mock
 
 import httpx
 
@@ -27,6 +28,7 @@ from maco_gateway.sensing.shelly import (
     power_w,
 )
 from maco_gateway.sensing.shelly_fake import FakeShelly
+from maco_gateway.sensing import service as service_module
 
 GANTRY = "gantry.test"
 SPINDLE = "spindle.test:8102"  # host:port must work too
@@ -199,6 +201,14 @@ class ShellyPowerBackendTest(unittest.IsolatedAsyncioTestCase):
         # Back while still running: billing resumes without a new rise.
         self.net.offline.clear()
         await self._poll_at(7)
+        self.assertEqual(self.backend.state(), SensingState.RUNNING)
+
+    async def test_billable_use_known_while_activity_device_offline(self):
+        await self._poll_at(0, spindle_w=900)
+        await self._poll_at(3)
+        self.net.offline.add(GANTRY)
+        await self._poll_at(5)
+        # The spindle meter still answers: the cut is billed, not paused.
         self.assertEqual(self.backend.state(), SensingState.RUNNING)
 
     async def test_unreachable_actuator_only_does_not_affect_state(self):
@@ -444,6 +454,45 @@ class PowerServiceTest(unittest.IsolatedAsyncioTestCase):
         self._lapse_all()
         await self.svc._sweep()
         self.assertEqual(self.svc._probers, {})
+
+
+    async def test_sweep_during_set_power_keeps_fresh_prober(self):
+        release = asyncio.Event()
+        started = asyncio.Event()
+        orig_factory = self.factory
+
+        def slow_factory(spec):
+            backend = orig_factory(spec)
+            real = backend.set_power
+
+            async def slow_set_power(on):
+                started.set()
+                await release.wait()
+                return await real(on)
+            backend.set_power = slow_set_power
+            return backend
+        self.svc._factory = slow_factory
+
+        task = asyncio.create_task(self.svc.set_power(self._spec(), True))
+        await started.wait()
+        await self.svc._sweep()  # the reaper tick lands inside the request
+        self.assertEqual(len(self.svc._probers), 1)
+        release.set()
+        self.assertEqual(await task, (True, True))
+        self.assertEqual(len(self.svc._probers), 1)
+
+    async def test_set_power_is_bounded(self):
+        def hanging_factory(spec):
+            backend = self.factory(spec)
+
+            async def hang(on):
+                await asyncio.sleep(3600)
+            backend.set_power = hang
+            return backend
+        self.svc._factory = hanging_factory
+        with mock.patch.object(service_module, "SET_POWER_TIMEOUT_S", 0.05):
+            self.assertEqual(await self.svc.set_power(self._spec(), True),
+                             (False, False))
 
 
 class OtherBackendsUnaffectedTest(unittest.IsolatedAsyncioTestCase):

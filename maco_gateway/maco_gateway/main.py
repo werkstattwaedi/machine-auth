@@ -83,6 +83,9 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
 logger = logging.getLogger(__name__)
+# httpx logs every request at INFO; polling two Shellies every 2 s would fill
+# the Pi's journal with ~1 line/s.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 # pw_rpc channel ID for gateway communication
 GATEWAY_CHANNEL_ID = 1

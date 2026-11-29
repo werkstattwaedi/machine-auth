@@ -88,6 +88,13 @@ pw::async2::Coro<pw::Status> MachineController::Run(
   while (true) {
     auto cmd =
         pending_command_.exchange(Command::kNone, std::memory_order_relaxed);
+    if (cmd == Command::kNone && retry_disable_at_.has_value() &&
+        time_provider_.now() >= *retry_disable_at_) {
+      cmd = Command::kDisable;
+    }
+    if (cmd != Command::kNone) {
+      retry_disable_at_.reset();  // a newer command supersedes the retry
+    }
 
     if (cmd == Command::kEnable) {
       auto status = co_await toggle_.Enable(cx);
@@ -107,6 +114,13 @@ pw::async2::Coro<pw::Status> MachineController::Run(
       if (!status.ok()) {
         PW_LOG_ERROR("Toggle.Disable() failed: %d",
                      static_cast<int>(status.code()));
+        // Never give up on switching off: a gateway-switched machine (e.g.
+        // right after boot, before the gateway link is up) would otherwise
+        // stay on until the next session. A newer command cancels the retry.
+        if (pending_command_.load(std::memory_order_relaxed) ==
+            Command::kNone) {
+          retry_disable_at_ = time_provider_.now() + kDisableRetryInterval;
+        }
       }
     }
 

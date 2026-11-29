@@ -135,6 +135,43 @@ TEST_F(MachineControllerTest, ToggleErrorDoesNotCrash) {
   EXPECT_FALSE(toggle_.IsEnabled());
 }
 
+TEST_F(MachineControllerTest, FailedDisableIsRetriedUntilItLands) {
+  // E.g. the boot fail-safe before the gateway link is up (ADR-0054).
+  toggle_.SetEnabled(true);
+  toggle_.SetNextError(pw::Status::Unavailable());
+  StartController();
+  EXPECT_TRUE(toggle_.IsEnabled());
+
+  time_provider_.AdvanceTime(std::chrono::seconds(31));
+  dispatcher_.RunUntilStalled();
+  Tick();
+  EXPECT_FALSE(toggle_.IsEnabled());
+}
+
+TEST_F(MachineControllerTest, NewSessionCancelsDisableRetry) {
+  toggle_.SetEnabled(true);
+  toggle_.SetNextError(pw::Status::Unavailable());
+  StartController();
+
+  controller_->OnSessionStarted(app_state::SessionInfo{});
+  Tick();
+  EXPECT_TRUE(toggle_.IsEnabled());
+  time_provider_.AdvanceTime(std::chrono::seconds(31));
+  dispatcher_.RunUntilStalled();
+  Tick();
+  EXPECT_TRUE(toggle_.IsEnabled());  // the session's Enable stands
+}
+
+TEST_F(MachineControllerTest, FailedEnableReportsOnce) {
+  int failures = 0;
+  controller_->SetOnEnableFailed([&failures] { ++failures; });
+  StartController();
+  toggle_.SetNextError(pw::Status::Unavailable());
+  controller_->OnSessionStarted(app_state::SessionInfo{});
+  Tick();
+  EXPECT_EQ(failures, 1);
+}
+
 // --- Sensor + Controller wiring ---
 
 TEST_F(MachineControllerTest, SensorCallbackUpdatesMachineRunning) {

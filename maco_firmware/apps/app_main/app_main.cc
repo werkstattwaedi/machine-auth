@@ -5,6 +5,8 @@
 
 #include "maco_firmware/apps/app_main/app_main.h"
 
+#include <atomic>
+
 #include "device_config/device_config.h"
 #include "device_secrets/device_secrets.h"
 #include "gateway/gateway_client.h"
@@ -62,6 +64,10 @@ constexpr int kMaxConsecutiveBoots = 4;
 /// relay energized). In every other path — including the close branch below,
 /// which used to leave a latched relay ON — the relay must be driven OFF, so
 /// the caller applies the MachineController's fail-safe boot default.
+/// Set once the SessionController exists; read from the machine controller's
+/// enable-failed callback (ADR-0054).
+std::atomic<maco::app_state::SessionController*> g_session_controller{nullptr};
+
 bool RecoverOrphanedSession(
     maco::session_upload::SessionStore& store,
     maco::app_state::SessionFsm& fsm,
@@ -301,6 +307,15 @@ void AppInit() {
       });
 
   session_fsm.AddObserver(&machine_controller);
+  // Set before Start(): the controller may try a resumed session's Enable on
+  // its first poll, long before the SessionController exists.
+  if (switches_through_gateway) {
+    machine_controller.SetOnEnableFailed([] {
+      if (auto* c = g_session_controller.load(std::memory_order_acquire)) {
+        c->RequestMachineUnavailableEnd();
+      }
+    });
+  }
   machine_controller.Start(pw::System().dispatcher());
   active_sensor->Start(pw::System().dispatcher());
   terminal_ui.SetMachineController(&machine_controller);
@@ -384,10 +399,7 @@ void AppInit() {
           [] { terminal_effects.IdleWarningBeep(); });
       controller.SetEndHold(std::chrono::seconds(gs.end_hold_sec));
     }
-    if (switches_through_gateway) {
-      machine_controller.SetOnEnableFailed(
-          [] { controller.RequestMachineUnavailableEnd(); });
-    }
+    g_session_controller.store(&controller, std::memory_order_release);
     controller.Start(pw::System().dispatcher());
     terminal_ui.SetController(&controller);
 

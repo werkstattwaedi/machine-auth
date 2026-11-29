@@ -347,10 +347,16 @@ class ShellyPowerBackend(SensingBackend):
             self._reachable.get(t.spec.source.host, False) for t in self._trackers)
 
     def state(self) -> SensingState:
+        # A billable signal we can still read and that is on is known use, even
+        # if another (e.g. activity-only) device dropped off the Wi-Fi: billing
+        # it is right, and the terminal must not pause on it.
+        if self._polled and any(
+                t.on and t.spec.role == SignalRole.BILLABLE
+                and self._reachable.get(t.spec.source.host, False)
+                for t in self._trackers):
+            return SensingState.RUNNING
         if not self._signals_reachable():
             return SensingState.UNREACHABLE
-        if any(t.on and t.spec.role == SignalRole.BILLABLE for t in self._trackers):
-            return SensingState.RUNNING
         return SensingState.IDLE
 
     def active(self) -> bool:
@@ -382,6 +388,11 @@ class ShellyPowerBackend(SensingBackend):
         except ShellyError as err:
             logger.warning("shelly power: %s refused set %s: %s",
                            act.host, "on" if on else "off", err)
+            return False, True
+        except ValueError as err:
+            # A misconfigured actuator (not a switch:N component) is a config
+            # error: report it as a refusal instead of an INTERNAL RPC error.
+            logger.error("shelly power: actuator %s: %s", act.host, err)
             return False, True
         self._actuator_output = output
         if output != on:

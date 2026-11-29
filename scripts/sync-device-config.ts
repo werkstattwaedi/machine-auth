@@ -205,6 +205,15 @@ function buildSensingSpec(
       if (control.signals.length > 4) {
         throw new Error("shelly_power takes at most 4 signals (nanopb max_count)");
       }
+      // The terminal decodes the whole DeviceConfig into fixed nanopb buffers;
+      // one oversized string makes that decode fail on the device.
+      if (control.actuator) {
+        checkShellyEndpoint("actuator", control.actuator);
+        if (!control.actuator.component.startsWith("switch:")) {
+          throw new Error(`actuator component must be a switch:N, not ${control.actuator.component}`);
+        }
+      }
+      control.signals.forEach((s, i) => checkShellyEndpoint(`signals[${i}]`, s));
       return {
         backend: {
           $case: "shellyPower" as const,
@@ -228,6 +237,19 @@ function buildSensingSpec(
     }
     default:
       throw new Error(`unknown sensing kind: ${(control as { kind: string }).kind}`);
+  }
+}
+
+// nanopb sizes from proto/particle/device_config.options, minus the terminator.
+const SHELLY_HOST_MAX = 63;
+const SHELLY_COMPONENT_MAX = 15;
+
+function checkShellyEndpoint(what: string, e: ShellyEndpointDoc) {
+  if (!e.host || e.host.length > SHELLY_HOST_MAX) {
+    throw new Error(`${what}.host must be 1..${SHELLY_HOST_MAX} chars: ${JSON.stringify(e.host)}`);
+  }
+  if (!/^[a-z0-9_]+:\d+$/.test(e.component ?? "") || e.component.length > SHELLY_COMPONENT_MAX) {
+    throw new Error(`${what}.component must look like "switch:0" / "pm1:0": ${JSON.stringify(e.component)}`);
   }
 }
 

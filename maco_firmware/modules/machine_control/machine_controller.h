@@ -105,6 +105,9 @@ class MachineController : public app_state::SessionObserver,
   // unauthenticated, and unbilled. Disable() is a no-op when already off, so
   // this costs nothing on a clean boot.
   std::atomic<Command> pending_command_{Command::kDisable};
+  // A failed Disable is retried at this interval until it lands (Run only).
+  static constexpr auto kDisableRetryInterval = std::chrono::seconds(30);
+  std::optional<pw::chrono::SystemClock::time_point> retry_disable_at_;
   std::atomic<bool> machine_running_{false};
   std::atomic<app_state::MachineActivity> activity_{
       app_state::MachineActivity::kIdle};

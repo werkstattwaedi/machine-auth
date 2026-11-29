@@ -34,6 +34,11 @@ REAPER_INTERVAL_S = 5.0
 # A SetPower usually precedes the lease's first acquire; don't call the
 # prober orphaned in between.
 SET_POWER_GRACE_S = DEFAULT_LEASE_TTL_S
+# Bound on one switch request incl. its read-back. Below the terminal's 5 s RPC
+# deadline, so a slow Shelly reports a failure instead of the terminal giving
+# up on a request that may still land; also keeps one dead device from
+# stalling the reaper's sweep of the others.
+SET_POWER_TIMEOUT_S = 4.0
 
 
 @dataclass(frozen=True)
@@ -94,6 +99,10 @@ class _ProberEntry:
     # While unleased, don't evaluate before this (SetPower grace).
     hold_until: float = 0.0
     orphaned: bool = False
+    # Bumped by every terminal SetPower, so the backstop can tell one landed
+    # while its own switch-off was in flight.
+    set_power_seq: int = 0
+    last_requested_on: Optional[bool] = None
 
 
 @dataclass
@@ -168,15 +177,29 @@ class SensingService:
         actuator state no matter which call came first.
         """
         key, entry = await self._entry_for(spec)
+        # Before the first await: the reaper must not take a fresh, unleased
+        # prober away while its switch request is in flight.
+        entry.hold_until = self._now() + SET_POWER_GRACE_S
+        entry.set_power_seq += 1
+        entry.last_requested_on = on
         if not entry.backend.has_actuator():
             logger.warning("sensing: SetPower for %s, which has no actuator", key)
             ok, reachable = False, False
         else:
-            ok, reachable = await entry.backend.set_power(on)
+            ok, reachable = await self._bounded_set_power(entry.backend, on)
         entry.hold_until = self._now() + SET_POWER_GRACE_S
         logger.info("sensing: SetPower %s for %s -> ok=%s reachable=%s",
                     "on" if on else "off", key, ok, reachable)
         return ok, reachable
+
+    @staticmethod
+    async def _bounded_set_power(backend: SensingBackend,
+                                 on: bool) -> Tuple[bool, bool]:
+        try:
+            return await asyncio.wait_for(backend.set_power(on),
+                                          SET_POWER_TIMEOUT_S)
+        except asyncio.TimeoutError:
+            return False, False
 
     async def run_reaper(self) -> None:
         """Periodically drop expired leases and stop orphaned probers."""
@@ -225,8 +248,18 @@ class SensingService:
             limit = self._orphan_off_after(entry)
             if limit <= 0 or backend.idle_seconds() < limit:
                 return
-            ok, reachable = await backend.set_power(False)
-            if entry.refcount > 0:
+            seq = entry.set_power_seq
+            ok, reachable = await self._bounded_set_power(backend, False)
+            if entry.set_power_seq != seq:
+                # A terminal switched it while our request was in flight; which
+                # one the device applied last is unknown, so re-apply the
+                # terminal's request — it owns the machine now.
+                if entry.last_requested_on:
+                    logger.warning("sensing: %s switched on by a terminal during "
+                                   "the orphan power-off; switching on again", key)
+                    await self._bounded_set_power(backend, True)
+                return
+            if entry.refcount > 0 or self._now() < entry.hold_until:
                 # A terminal leased it while the request was in flight; it
                 # owns the machine now and sees the state on its next renew.
                 return

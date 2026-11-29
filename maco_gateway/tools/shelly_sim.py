@@ -8,7 +8,8 @@ Each ``--device NAME:PORT:COMPONENT[,COMPONENT…]`` serves a Gen2+ RPC subset
 (Shelly.GetStatus, Switch.Set, Switch.GetStatus) on 127.0.0.1:PORT. Point the
 machine's ShellyEndpoint hosts at ``localhost:PORT``. Type ``NAME WATTS`` to
 set a device's draw (a switch reports it only while its output is on); switch
-changes from the gateway are printed.
+changes from the gateway are printed. ``NAME offline`` makes a device drop
+every request until ``NAME online``.
 
 Usage:
     bazel run //maco_gateway:shelly_sim -- \\
@@ -27,6 +28,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from maco_gateway.sensing.shelly_fake import FakeShelly
 
 _lock = threading.Lock()
+# Devices that drop every request, to play a Shelly off the Wi-Fi.
+_offline: set = set()
 
 
 def _parse_device(text: str):
@@ -41,6 +44,9 @@ def _parse_device(text: str):
 def _serve(name: str, port: int, fake: FakeShelly) -> ThreadingHTTPServer:
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):  # noqa: N802 — http.server naming
+            if name in _offline:
+                self.close_connection = True
+                return
             with _lock:
                 code, headers, body = fake.handle(
                     "GET", self.path, self.headers.get("Authorization"))
@@ -80,7 +86,8 @@ def main() -> int:
         fakes[name] = fake
         print(f"  {name}: http://localhost:{port}  ({', '.join(comps)})")
 
-    print("Commands: NAME WATTS [COMPONENT] | NAME on|off | status | quit")
+    print("Commands: NAME WATTS [COMPONENT] | NAME on|off | NAME offline|online"
+          " | status | quit")
     while True:
         try:
             line = input("> ").split()
@@ -98,6 +105,10 @@ def main() -> int:
         fake = fakes.get(line[0])
         if fake is None or len(line) < 2:
             print("  unknown device or missing value")
+            continue
+        if line[1] in ("offline", "online"):
+            (_offline.add if line[1] == "offline" else _offline.discard)(line[0])
+            print(f"  {line[0]} {line[1]}")
             continue
         with _lock:
             if line[1] in ("on", "off"):

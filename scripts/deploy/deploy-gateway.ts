@@ -163,15 +163,24 @@ function fetchSecret(secretName: string, projectId: string): string {
   }
 }
 
-/** Like fetchSecret, but a missing secret is null instead of fatal. */
+/**
+ * Like fetchSecret, but a secret that doesn't exist is null instead of fatal.
+ * Any other failure (expired auth, wrong project, network) still aborts: a
+ * gateway deployed without a password it needs would fail every session.
+ */
 function fetchOptionalSecret(secretName: string, projectId: string): string | null {
   try {
     return execSync(
       `gcloud secrets versions access latest --secret=${secretName} --project=${projectId}`,
       { encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] },
     ).trim();
-  } catch {
-    return null;
+  } catch (err) {
+    const stderr = String((err as { stderr?: unknown }).stderr ?? "");
+    if (/NOT_FOUND|not found/i.test(stderr)) {
+      return null;
+    }
+    console.error(`Failed to fetch secret "${secretName}" from project ${projectId}:\n${stderr}`);
+    process.exit(1);
   }
 }
 
