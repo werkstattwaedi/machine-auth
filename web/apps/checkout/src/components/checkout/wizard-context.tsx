@@ -1042,8 +1042,7 @@ export function WizardProvider({
   const totalPriceRef = useRef(0)
   // The close's input — roster and summary — shared by the close and the
   // terminal's prepare step (ADR-0051), which prices exactly what the close
-  // would. Persists a membership's billing address first; null when that
-  // write failed (already toasted).
+  // would.
   const buildClosePayload = useCallback(async () => {
     // Compute the cost breakdown locally for the receipt (the server
     // recomputes authoritatively in closeCheckoutAndGetPayment). The
@@ -1111,30 +1110,10 @@ export function WizardProvider({
         : {}),
     }))
 
-    // A membership generates an invoice that needs a postal address. The
-    // address was captured inline in the membership line item (StepCheckout)
-    // and validated before submit; persist it to the member's user doc so the
-    // invoice resolves it and it's remembered. The server backstop in
-    // closeCheckoutAndGetPayment reads the same field.
-    if (membershipCost > 0 && identifiedUserRef && persons[0]) {
-      const p = persons[0]
-      try {
-        await update(userRef(db, identifiedUserRef.id), {
-          billingAddress: {
-            company: p.billingCompany?.trim() ?? "",
-            street: p.billingStreet?.trim() ?? "",
-            zip: p.billingZip?.trim() ?? "",
-            city: p.billingCity?.trim() ?? "",
-          },
-        })
-      } catch {
-        // Hook already toasted + telemetered (ADR-0025). Abort the submit
-        // like a failed RPC — without this the rejection would escape
-        // submitCheckout's null-on-failure contract and surface as an
-        // unhandled rejection in the route's onSubmit.
-        return null
-      }
-    }
+    // A membership's postal address rides along on the first person's
+    // `billingAddress`; the close saves it to the buyer's user doc (MEM-5).
+    // Not written from here: a kiosk badge session may not write the users
+    // doc (#854), yet pays memberships added on another device.
 
     // Store RAW section amounts (issue #284); the server is authoritative
     // and recomputes both net and discount.
@@ -1148,7 +1127,6 @@ export function WizardProvider({
     }
     return { personsPayload, summary }
   }, [
-    identifiedUserRef,
     items,
     persons,
     feePersons,
@@ -1157,8 +1135,6 @@ export function WizardProvider({
     badgeCatalogId,
     tip,
     visitUsageType,
-    update,
-    db,
   ])
 
   const terminalPayment = useTerminalPayment({ checkoutId, bridge, buildClosePayload })

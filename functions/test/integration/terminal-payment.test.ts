@@ -290,6 +290,62 @@ describe("Wallee terminal payment (Integration)", () => {
       expect(await bills()).to.have.length(0);
     });
 
+    describe("with a membership in the checkout", () => {
+      const ADDRESS = { company: "", street: "Seestrasse 1", zip: "8820", city: "Wädenswil" };
+
+      beforeEach(async () => {
+        const db = getFirestore();
+        await db.doc("catalog/MEMBERSHIP").set({ name: "Mitgliedschaft", active: true });
+        await db.doc("config/catalog-references").set({ membership: db.doc("catalog/MEMBERSHIP") });
+        await seedOpenCheckout("co1");
+        await db.collection("checkouts").doc("co1").collection("items").doc("m").set({
+          workshop: "diverses",
+          description: "Mitgliedschaft — Familie (Jahr)",
+          origin: "manual",
+          catalogId: db.doc("catalog/MEMBERSHIP"),
+          variantId: "family",
+          created: Timestamp.now(),
+          quantity: 1,
+          unitPrice: 70,
+          totalPrice: 70,
+        });
+      });
+
+      function prepareWithAddress() {
+        return prepareTerminalPaymentHandler(
+          request({
+            checkoutId: "co1",
+            persons: [{ ...wirePersons[0], billingAddress: ADDRESS }],
+            summary: { totalPrice: 0, entryFees: 0, machineCost: 0, materialCost: 0, tip: 0 },
+          }) as never,
+        );
+      }
+
+      it("saves the buyer's address with the attempt (MEM-5)", async () => {
+        await prepareWithAddress();
+        const user = (await getFirestore().collection("users").doc(OWNER).get()).data();
+        expect(user?.billingAddress).to.deep.equal(ADDRESS);
+      });
+
+      it("refuses when the buyer already has an active membership (MEM-2)", async () => {
+        const db = getFirestore();
+        const userRef = db.collection("users").doc(OWNER);
+        const membershipRef = db.collection("memberships").doc("m-admin");
+        await membershipRef.set({
+          type: "family",
+          status: "active",
+          validUntil: Timestamp.fromMillis(Date.now() + 365 * 24 * 3600 * 1000),
+          ownerUserId: userRef,
+          members: [userRef],
+          paymentCheckouts: [],
+        });
+        await userRef.update({ activeMembership: membershipRef });
+
+        await expectRejects(prepareWithAddress(), "failed-precondition");
+        expect((await checkout("co1")).terminalAttemptCount).to.equal(undefined);
+      });
+    });
+
     it("hands out a fresh attempt each time and keeps the older ones", async () => {
       await seedOpenCheckout("co1");
       await prepare("co1");

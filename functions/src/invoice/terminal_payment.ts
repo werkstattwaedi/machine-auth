@@ -187,7 +187,8 @@ export const prepareTerminalPaymentHandler = async (
       );
     }
 
-    const { summary, itemDocs } = await priceOpenCheckout(tx, resolved, checkout, data.summary);
+    const { summary, itemDocs, billingAddressToSave } =
+      await priceOpenCheckout(tx, resolved, checkout, data.summary);
     // A free visit has nothing to charge: it closes with "Abschliessen".
     if (summary.totalPrice <= 0) {
       throw new HttpsError("failed-precondition", "Für diesen Besuch ist nichts zu bezahlen.");
@@ -228,6 +229,11 @@ export const prepareTerminalPaymentHandler = async (
       [`terminalAttempts.${attempt}`]: entry,
       terminalAttemptCount: attempt,
     });
+    // Saved with the attempt: the bill Wallee's confirmation mints later
+    // reads the address from the user doc (MEM-5).
+    if (billingAddressToSave && checkout.userId) {
+      tx.update(checkout.userId, { billingAddress: billingAddressToSave });
+    }
     logger.info("terminal_payment_prepared", {
       event: "terminal_payment_prepared",
       checkoutId,
