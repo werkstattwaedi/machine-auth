@@ -2193,6 +2193,23 @@ describe("closeCheckoutAndGetPayment (Integration)", () => {
       expect((await getCheckout(CHECKOUT_ID)).status).to.equal("open");
     });
 
+    it("refuses a company's address without the company name", async () => {
+      const db = getFirestore();
+      await db.collection("users").doc(UID).update({ userType: "firma" });
+      const firmaLine = { ...OWNER_LINE, userType: "firma" };
+
+      await expectHttpsError(
+        () => closeAsBadge({ ...firmaLine, billingAddress: ADDRESS }),
+        "failed-precondition",
+      );
+      expect((await db.collection("users").doc(UID).get()).data()?.billingAddress)
+        .to.equal(undefined);
+
+      await closeAsBadge({ ...firmaLine, billingAddress: { ...ADDRESS, company: "Holz AG" } });
+      expect((await db.collection("users").doc(UID).get()).data()?.billingAddress?.company)
+        .to.equal("Holz AG");
+    });
+
     it("refuses when the buyer already has an active membership (MEM-2)", async () => {
       const db = getFirestore();
       const userRef = db.collection("users").doc(UID);

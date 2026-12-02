@@ -264,14 +264,17 @@ export const ALREADY_MEMBER_MESSAGE =
 
 /**
  * The postal address the buyer's own line carries on the close, trimmed, or
- * null when it is incomplete. The membership line item captures it there.
+ * null when it is incomplete — for a company (whose line's userType the
+ * server already pinned to the profile) that includes the company name, as
+ * the users rules require it. The membership line item captures it there.
  */
 function buyerBillingAddress(
   persons: readonly CheckoutPersonEntity[],
   ownerId: string | null,
 ): BillingAddress | null {
   if (!ownerId) return null;
-  const a = persons.find((p) => p.userRef?.id === ownerId)?.billingAddress;
+  const line = persons.find((p) => p.userRef?.id === ownerId);
+  const a = line?.billingAddress;
   if (!a) return null;
   const address: BillingAddress = {
     company: (a.company ?? "").trim(),
@@ -279,7 +282,20 @@ function buyerBillingAddress(
     zip: (a.zip ?? "").trim(),
     city: (a.city ?? "").trim(),
   };
-  return address.street && address.zip && address.city ? address : null;
+  if (!address.street || !address.zip || !address.city) return null;
+  if (line?.userType === "firma" && !address.company) return null;
+  return address;
+}
+
+function sameAddress(
+  a: BillingAddress,
+  b: { company?: string; street?: string; zip?: string; city?: string } | null,
+): boolean {
+  return !!b &&
+    a.company === (b.company ?? "") &&
+    a.street === b.street &&
+    a.zip === b.zip &&
+    a.city === b.city;
 }
 
 /**
@@ -925,7 +941,8 @@ export interface ResolvedExistingClose {
   persons: CheckoutPersonEntity[];
   configFees: Record<string, Record<string, number>> | null;
   membershipCatalogId: string | null;
-  memberBillingAddress: { street?: string; zip?: string; city?: string } | null;
+  memberBillingAddress:
+    { company?: string; street?: string; zip?: string; city?: string } | null;
 }
 
 export async function resolveExistingClose(
@@ -995,7 +1012,7 @@ export async function resolveExistingClose(
   // transaction; it's the same field the invoice resolver reads.
   const memberBillingAddress = userRef
     ? ((await userRef.get()).data()?.billingAddress as
-        | { street?: string; zip?: string; city?: string }
+        | { company?: string; street?: string; zip?: string; city?: string }
         | undefined) ?? null
     : null;
 
@@ -1107,8 +1124,12 @@ export async function priceOpenCheckout(
     }
     // A membership invoice needs a postal address: the one the buyer just
     // entered, else the one their user doc already has.
-    billingAddressToSave = buyerBillingAddress(resolved.persons, resolved.ownerId);
-    assertMembershipBillingAddress(billingAddressToSave ?? resolved.memberBillingAddress);
+    const entered = buyerBillingAddress(resolved.persons, resolved.ownerId);
+    assertMembershipBillingAddress(entered ?? resolved.memberBillingAddress);
+    // Unchanged addresses aren't rewritten (each terminal attempt prices).
+    if (entered && !sameAddress(entered, resolved.memberBillingAddress)) {
+      billingAddressToSave = entered;
+    }
   }
   logSummaryDivergence(resolved.context, clientSummary, summary);
   return { summary, itemDocs: itemsSnap.docs, billingAddressToSave };
