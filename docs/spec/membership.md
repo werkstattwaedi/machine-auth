@@ -6,12 +6,12 @@ renewal, cancellation and expiry. Terms: see the
 
 ## Purchase
 
-- **MEM-1** A badge tap alone never buys a membership (ACC-4); buying takes a signed-in account, at the kiosk a code entered in the last 15 min (ACC-5), but a membership that already waits in the open checkout (MEM-4) is paid with the rest of that checkout after a badge tap alone too. — ADR-0041, #TBD
+- **MEM-1** A badge tap alone never buys a membership (ACC-4); buying takes a signed-in account, at the kiosk a code entered in the last 15 min (ACC-5), but a membership that already waits in the open checkout (MEM-4) is paid with the rest of that checkout after a badge tap alone too. — ADR-0041, #877
 - **MEM-2** A person with an active membership can't buy another one — renewal is automatic (MEM-24); a person whose membership expired can buy again.
 - **MEM-3** Buying adds the membership to the buyer's open checkout, or opens a purchase-only checkout without a usage fee, and goes straight to the checkout summary.
 - **MEM-4** A checkout holds at most one membership, and while one waits in a checkout that is open or awaiting payment (BIL-49), no other can be bought: the membership page only points to finishing that open checkout, or says that the payment is being confirmed. — #812
 - **MEM-5** A checkout with a membership can't be closed without a complete postal address, and that address is saved to the buyer's profile.
-- **MEM-39** While a checkout's account holder already belongs to an active membership (MEM-2, MEM-20), a checkout of theirs that holds a membership can't be closed and no payment for it can be started at the Wallee terminal (KIO-22); it stays open, and the person is told to remove the membership from it. — #TBD
+- **MEM-39** While a checkout's account holder already belongs to an active membership (MEM-2, MEM-20), a checkout of theirs that holds a membership can't be closed and no payment for it can be started at the Wallee terminal (KIO-22); it stays open, and the person is told to remove the membership from it. — #877
 - **MEM-6** A checkout with a membership can't use the internal usage type. — #284
 - **MEM-7** A membership becomes active when its bill's payment method is committed — by the buyer (CHK-22) or by the provider's confirmation of a verified payment (BIL-39) — not when the payment is booked (BIL-34). — #251, ADR-0051, #757
 - **MEM-8** A membership is valid for one year; a renewal or an admin's extension (MEM-32) adds a year to its end date, or starts the year today if that date has already passed.
@@ -96,7 +96,7 @@ renewal, cancellation and expiry. Terms: see the
 - [NEEDS CLARIFICATION] An expired invitation is refused when joining with a new account but can still be accepted by an existing account until it is cleaned up (MEM-16). Should both refuse it?
 - [NEEDS CLARIFICATION] A family has no member limit. A decision, or an omission?
 - [NEEDS CLARIFICATION] Open invitations aren't shown at check-in, only on the membership page (MEM-19). — #670
-- [NEEDS CLARIFICATION] A person who already belongs to an active membership while a membership still waits in their open checkout is pointed by the membership page only to finishing that checkout (MEM-4, MEM-31), whose close is then refused (MEM-39). Should the page show their membership and tell them to remove the waiting one instead? — #TBD
+- [NEEDS CLARIFICATION] A person who already belongs to an active membership while a membership still waits in their open checkout is pointed by the membership page only to finishing that checkout (MEM-4, MEM-31), whose close is then refused (MEM-39). Should the page show their membership and tell them to remove the waiting one instead? — #877
 
 ## Retired
 
