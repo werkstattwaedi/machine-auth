@@ -25,6 +25,7 @@ import {
   type DocumentReference,
 } from "firebase-admin/firestore";
 import type {
+  BillingAddress,
   CheckoutEntity,
   CheckoutItemEntity,
   CheckoutPersonEntity,
@@ -61,6 +62,7 @@ import { allocateBill } from "./create_bill";
 import {
   assertPaymentMethodAllowed,
   billCommitFields,
+  hasVerifiedMembership,
   isBillCommitted,
 } from "./commit_payment_method";
 import {
@@ -230,11 +232,11 @@ export function assertBadgeItemsBelongToOwner(
 /**
  * A membership generates an invoice, and the invoice PDF silently renders
  * name-only when no billing address is present. So when the cart contains a
- * membership SKU the buyer's user doc MUST carry a complete postal address —
- * captured inline in the checkout membership line item and persisted to the
- * user doc before submit. Server-side backstop (combined-signin refactor) so a
+ * membership SKU the close needs a complete postal address — the one the
+ * buyer's line carries (captured inline in the checkout membership line
+ * item), else the one already on their user doc. Server-side backstop so a
  * client bypassing the inline field can't mint an addressless membership
- * invoice. The invoice resolver reads this same field. Exported for unit tests.
+ * invoice. Exported for unit tests.
  */
 export function assertMembershipBillingAddress(
   address:
@@ -253,6 +255,47 @@ export function assertMembershipBillingAddress(
       "Für eine Mitgliedschaft wird eine Rechnungsadresse benötigt.",
     );
   }
+}
+
+/** Shown when a checkout still holds a membership its buyer no longer needs. */
+export const ALREADY_MEMBER_MESSAGE =
+  "Du hast bereits eine aktive Mitgliedschaft. Bitte entferne die " +
+  "Mitgliedschaft aus dem Checkout.";
+
+/**
+ * The postal address the buyer's own line carries on the close, trimmed, or
+ * null when it is incomplete — for a company (whose line's userType the
+ * server already pinned to the profile) that includes the company name, as
+ * the users rules require it. The membership line item captures it there.
+ */
+function buyerBillingAddress(
+  persons: readonly CheckoutPersonEntity[],
+  ownerId: string | null,
+): BillingAddress | null {
+  if (!ownerId) return null;
+  const line = persons.find((p) => p.userRef?.id === ownerId);
+  const a = line?.billingAddress;
+  if (!a) return null;
+  const address: BillingAddress = {
+    company: (a.company ?? "").trim(),
+    street: (a.street ?? "").trim(),
+    zip: (a.zip ?? "").trim(),
+    city: (a.city ?? "").trim(),
+  };
+  if (!address.street || !address.zip || !address.city) return null;
+  if (line?.userType === "firma" && !address.company) return null;
+  return address;
+}
+
+function sameAddress(
+  a: BillingAddress,
+  b: { company?: string; street?: string; zip?: string; city?: string } | null,
+): boolean {
+  return !!b &&
+    a.company === (b.company ?? "") &&
+    a.street === b.street &&
+    a.zip === b.zip &&
+    a.city === b.city;
 }
 
 /**
@@ -898,7 +941,8 @@ export interface ResolvedExistingClose {
   persons: CheckoutPersonEntity[];
   configFees: Record<string, Record<string, number>> | null;
   membershipCatalogId: string | null;
-  memberBillingAddress: { street?: string; zip?: string; city?: string } | null;
+  memberBillingAddress:
+    { company?: string; street?: string; zip?: string; city?: string } | null;
 }
 
 export async function resolveExistingClose(
@@ -963,12 +1007,12 @@ export async function resolveExistingClose(
     context,
   );
 
-  // The buyer's billing address (used to backstop membership invoices below).
-  // Read outside the transaction — it's the same field the invoice resolver
-  // reads, written by the client before submit.
+  // The buyer's stored billing address — the membership backstop's fallback
+  // when the close carries none (priceOpenCheckout). Read outside the
+  // transaction; it's the same field the invoice resolver reads.
   const memberBillingAddress = userRef
     ? ((await userRef.get()).data()?.billingAddress as
-        | { street?: string; zip?: string; city?: string }
+        | { company?: string; street?: string; zip?: string; city?: string }
         | undefined) ?? null
     : null;
 
@@ -1046,6 +1090,14 @@ export async function priceOpenCheckout(
   summary: CheckoutSummaryEntity;
   /** The item docs it priced, for a terminal attempt's snapshot. */
   itemDocs: FirebaseFirestore.QueryDocumentSnapshot[];
+  /**
+   * The membership buyer's address from the close, for the caller to save
+   * on their user doc with its writes (MEM-5). The server writes it because
+   * a kiosk badge session may not write the users doc itself (#854), and a
+   * membership added earlier, on another device, is paid from such a
+   * session.
+   */
+  billingAddressToSave: BillingAddress | null;
 }> {
   // Load the items subcollection inside the transaction for the
   // server-side recompute.
@@ -1062,13 +1114,25 @@ export async function priceOpenCheckout(
   });
   // Badge association needs an identified owner (see the guard's doc).
   assertBadgeItemsBelongToOwner(items, checkout.userId);
-  // A membership invoice needs a postal address (combined-signin refactor).
-  // The buyer's user doc carries it (written from the inline checkout field).
+  let billingAddressToSave: BillingAddress | null = null;
   if (membershipPresent) {
-    assertMembershipBillingAddress(resolved.memberBillingAddress);
+    // A membership can wait in an open checkout while its buyer becomes a
+    // member another way (an admin, another checkout): closing it would bill
+    // a second one (MEM-2). Read in the transaction, before its writes.
+    if (await hasVerifiedMembership(checkout.userId ?? null, tx)) {
+      throw new HttpsError("failed-precondition", ALREADY_MEMBER_MESSAGE);
+    }
+    // A membership invoice needs a postal address: the one the buyer just
+    // entered, else the one their user doc already has.
+    const entered = buyerBillingAddress(resolved.persons, resolved.ownerId);
+    assertMembershipBillingAddress(entered ?? resolved.memberBillingAddress);
+    // Unchanged addresses aren't rewritten (each terminal attempt prices).
+    if (entered && !sameAddress(entered, resolved.memberBillingAddress)) {
+      billingAddressToSave = entered;
+    }
   }
   logSummaryDivergence(resolved.context, clientSummary, summary);
-  return { summary, itemDocs: itemsSnap.docs };
+  return { summary, itemDocs: itemsSnap.docs, billingAddressToSave };
 }
 
 async function closeExistingCheckout(
@@ -1166,7 +1230,8 @@ async function closeExistingCheckout(
       );
     }
 
-    const { summary } = await priceOpenCheckout(tx, resolved, checkout, args.clientSummary);
+    const { summary, billingAddressToSave } =
+      await priceOpenCheckout(tx, resolved, checkout, args.clientSummary);
 
     const commit = mintCommitted(args.paymentMethod, summary.totalPrice, resolved.context);
     const bill = await allocateBill(tx, db, {
@@ -1193,6 +1258,9 @@ async function closeExistingCheckout(
       // one is a double charge (settleTerminalPayment alerts on it).
       terminalAttempts: FieldValue.delete(),
     });
+    if (billingAddressToSave && checkout.userId) {
+      tx.update(checkout.userId, { billingAddress: billingAddressToSave });
+    }
 
     return {
       bill,

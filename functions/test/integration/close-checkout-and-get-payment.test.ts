@@ -48,6 +48,7 @@ import {
   getFirestore,
 } from "../emulator-helper";
 import {
+  ALREADY_MEMBER_MESSAGE,
   closeCheckoutAndGetPaymentHandler,
   type ClosePersonInput,
 } from "../../src/invoice/close_checkout_and_get_payment";
@@ -69,6 +70,7 @@ interface NewItem {
   origin?: ItemOrigin;
   type?: "machine" | "material";
   catalogId?: string | null;
+  variantId?: string;
   quantity: number;
   unitPrice: number;
   totalPrice: number;
@@ -206,6 +208,7 @@ async function seedCheckout(
       catalogId: item.catalogId
         ? db.collection("catalog").doc(item.catalogId)
         : null,
+      ...(item.variantId ? { variantId: item.variantId } : {}),
       created: now,
       quantity: item.quantity,
       unitPrice: item.unitPrice,
@@ -2115,6 +2118,124 @@ describe("closeCheckoutAndGetPayment (Integration)", () => {
           }),
         "invalid-argument",
       );
+    });
+  });
+
+  // A membership in the checkout (MEM-2, MEM-5). The incident behind these:
+  // a family membership bought on a phone waited in the open checkout, the
+  // buyer became a member through an admin meanwhile, and the kiosk badge
+  // session that tried to pay it was refused writing the address itself.
+  describe("membership in the checkout", () => {
+    const UID = "user-member-close";
+    const CHECKOUT_ID = "co-member-close";
+    const ADDRESS = { company: "", street: "Seestrasse 1", zip: "8820", city: "Wädenswil" };
+    const OWNER_LINE = { ...wire(ADULT), userId: UID };
+
+    beforeEach(async () => {
+      const db = getFirestore();
+      await db.doc("catalog/MEMBERSHIP").set({ name: "Mitgliedschaft", active: true });
+      await db.doc("config/catalog-references").set({
+        membership: db.doc("catalog/MEMBERSHIP"),
+      });
+      await seedUser(UID);
+      await seedCheckout(CHECKOUT_ID, {
+        ownerUid: UID,
+        persons: [{ ...ADULT, userRef: db.collection("users").doc(UID) }],
+        items: [{
+          workshop: "diverses",
+          description: "Mitgliedschaft — Familie (Jahr)",
+          catalogId: "MEMBERSHIP",
+          variantId: "family",
+          quantity: 1,
+          unitPrice: 70,
+          totalPrice: 70,
+        }],
+      });
+    });
+
+    /** Closes as a kiosk badge session, which may not write the users doc. */
+    function closeAsBadge(person: ClosePersonInput) {
+      return call({
+        uid: `tag:${UID}:session`,
+        actsAs: UID,
+        data: {
+          checkoutId: CHECKOUT_ID,
+          usageType: "materialbezug" as UsageType,
+          persons: [person],
+          summary: { totalPrice: 70, entryFees: 0, machineCost: 0, materialCost: 70, tip: 0 },
+        },
+      });
+    }
+
+    it("saves the address the buyer's line carries to their user doc", async () => {
+      await closeAsBadge({ ...OWNER_LINE, billingAddress: ADDRESS });
+
+      const db = getFirestore();
+      expect((await getCheckout(CHECKOUT_ID)).status).to.equal("closed");
+      const user = (await db.collection("users").doc(UID).get()).data();
+      expect(user?.billingAddress).to.deep.equal(ADDRESS);
+    });
+
+    it("falls back to the stored address when the close carries none", async () => {
+      const db = getFirestore();
+      await db.collection("users").doc(UID).update({ billingAddress: ADDRESS });
+
+      await closeAsBadge(OWNER_LINE);
+
+      expect((await getCheckout(CHECKOUT_ID)).status).to.equal("closed");
+    });
+
+    it("refuses without any complete address", async () => {
+      await expectHttpsError(
+        () => closeAsBadge({ ...OWNER_LINE, billingAddress: { ...ADDRESS, zip: " " } }),
+        "failed-precondition",
+      );
+      expect((await getCheckout(CHECKOUT_ID)).status).to.equal("open");
+    });
+
+    it("refuses a company's address without the company name", async () => {
+      const db = getFirestore();
+      await db.collection("users").doc(UID).update({ userType: "firma" });
+      const firmaLine = { ...OWNER_LINE, userType: "firma" };
+
+      await expectHttpsError(
+        () => closeAsBadge({ ...firmaLine, billingAddress: ADDRESS }),
+        "failed-precondition",
+      );
+      expect((await db.collection("users").doc(UID).get()).data()?.billingAddress)
+        .to.equal(undefined);
+
+      await closeAsBadge({ ...firmaLine, billingAddress: { ...ADDRESS, company: "Holz AG" } });
+      expect((await db.collection("users").doc(UID).get()).data()?.billingAddress?.company)
+        .to.equal("Holz AG");
+    });
+
+    it("refuses when the buyer already has an active membership (MEM-2)", async () => {
+      const db = getFirestore();
+      const userRef = db.collection("users").doc(UID);
+      const membershipRef = db.collection("memberships").doc("m-admin");
+      await membershipRef.set({
+        type: "family",
+        status: "active",
+        validUntil: Timestamp.fromMillis(Date.now() + 365 * 24 * 3600 * 1000),
+        ownerUserId: userRef,
+        members: [userRef],
+        paymentCheckouts: [],
+      });
+      await userRef.update({ activeMembership: membershipRef });
+
+      try {
+        await closeAsBadge({ ...OWNER_LINE, billingAddress: ADDRESS });
+        expect.fail("expected the close to be refused");
+      } catch (err) {
+        const e = err as { code?: string; message?: string };
+        expect(e.code).to.equal("failed-precondition");
+        // The checkout shows failed-precondition messages as they are.
+        expect(e.message).to.equal(ALREADY_MEMBER_MESSAGE);
+      }
+      expect((await getCheckout(CHECKOUT_ID)).status).to.equal("open");
+      expect(await listBills()).to.have.length(0);
+      expect((await userRef.get()).data()?.billingAddress).to.equal(undefined);
     });
   });
 
