@@ -1,3 +1,12 @@
+---
+name: deviceos
+description: >-
+  Ambient guidance for Particle DeviceOS HAL usage and Wiring API detection on
+  P2/RTL872x firmware. Use when editing or reviewing firmware that references
+  DeviceOS APIs, Wiring libraries (Wire, Serial, SPI, pinMode, digitalWrite),
+  or hal_* functions.
+---
+
 # DeviceOS Skill
 
 Ambient context for DeviceOS HAL usage and Wiring API detection.

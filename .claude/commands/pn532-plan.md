@@ -10,8 +10,10 @@ You are helping plan a PN532 driver feature implementation. This requires unders
 
 - **Agent reference**: `.claude/agents/pn532-expert.md`
 - **Pre-processed knowledge**: `.claude/agents/pn532-expert/knowledge/overview.md`
-- **Page images**: `.claude/agents/pn532-expert/pages/`
-- **Source PDF**: `docs/proprietary/Pn532um.pdf`
+- **Source PDFs** (in private sibling operations repo):
+  - User Manual: `../machine-auth-operations/docs/proprietary/Pn532um.pdf`
+  - C1 Datasheet: `../machine-auth-operations/docs/proprietary/PN532_C1_ds_2017.pdf`
+  - AN10682: `../machine-auth-operations/docs/proprietary/AN10682_How to use PN533.pdf`
 
 ## Instructions
 
@@ -28,7 +30,7 @@ If requirements are unclear, ask clarifying questions.
 ### Phase 2: Check Documentation
 
 1. Read `.claude/agents/pn532-expert/knowledge/overview.md` for command reference
-2. For specific command details, read relevant page images
+2. For specific command details, read the relevant page ranges from the source PDFs
 3. Always cite page numbers
 
 ### Phase 3: Command Sequence Design

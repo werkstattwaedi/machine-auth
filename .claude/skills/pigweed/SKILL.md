@@ -1,3 +1,11 @@
+---
+name: pigweed
+description: >-
+  Guidance for idiomatic Google Pigweed embedded C++ code. Use when working
+  with pw_* headers, @pigweed// Bazel targets, pw_async2 coroutines, Pigweed
+  facades/backends, or embedded C++ firmware in maco_firmware/.
+---
+
 # Pigweed Idiomatic Code Skill
 
 ## Overview

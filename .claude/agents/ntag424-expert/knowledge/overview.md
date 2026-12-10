@@ -1,8 +1,9 @@
 # NTAG 424 DNA Knowledge Base
 
 ## Sources
-- **NTAG 424 DNA Datasheet** (NT4H2421Gx) Rev 3.0, Jan 2019 (97 pages) → `.claude/agents/ntag424-expert/pages/datasheet/`
-- **AN12196** Rev 1.9, Aug 2024 (60 pages) → `.claude/agents/ntag424-expert/pages/an12196/`
+- **NTAG 424 DNA Datasheet** (NT4H2421Gx) Rev 3.0, Jan 2019 (97 pages) → `../machine-auth-operations/docs/proprietary/NT4H2421Gx (NTAG 424).pdf`
+- **AN12196** Rev 1.9, Aug 2024 (60 pages) → `../machine-auth-operations/docs/proprietary/AN12196_NTAG 424 DNA and NTAG 424 DNA TagTamper features and hints.pdf`
+- **AN10922** Symmetric key diversifications → `../machine-auth-operations/docs/proprietary/AN10922_Symmetric key diversifications.pdf`
 
 Generated: 2026-01-04
 

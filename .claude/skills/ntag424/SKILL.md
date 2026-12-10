@@ -1,3 +1,12 @@
+---
+name: ntag424
+description: >-
+  Expert guidance for NXP NTAG 424 DNA and TagTamper secure NFC tags. Use when
+  working with NTAG424 authentication (AuthenticateEV2), SUN/SDM dynamic
+  messaging, ISO 7816-4 APDUs, CMAC verification, or backend NFC tag
+  verification.
+---
+
 # NTAG 424 DNA Secure NFC Tag Skill
 
 This skill provides expert knowledge for interfacing with NTAG 424 DNA and NTAG 424 DNA TagTamper secure NFC tags.
@@ -29,7 +38,7 @@ Invoke the `ntag424-expert` agent for:
 - Security analysis and cryptographic implementation review
 - Complex SUN/SDM backend verification logic
 
-The agent has access to detailed knowledge in `.claude/agents/ntag424-expert/` and datasheets at `docs/proprietary/`.
+The agent has access to detailed knowledge in `.claude/agents/ntag424-expert/` and datasheets in `../machine-auth-operations/docs/proprietary/`.
 
 ## Proactive Behaviors
 

@@ -7,7 +7,7 @@ Provide an in-depth explanation of a PN532 feature, command, or protocol with pr
 ### 1. Gather Documentation
 
 1. Read knowledge base at `.claude/agents/pn532-expert/knowledge/overview.md`
-2. For specific details, read relevant page images from `.claude/agents/pn532-expert/pages/`
+2. For specific details, inspect the needed pages from `../machine-auth-operations/docs/proprietary/Pn532um.pdf` (and `PN532_C1_ds_2017.pdf` / `AN10682_How to use PN533.pdf`)
 3. Always cite page numbers from the PN532 User Manual
 
 ### 2. Analyze the Topic

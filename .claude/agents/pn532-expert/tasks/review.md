@@ -13,9 +13,10 @@ Conduct a thorough code review focused on PN532 driver implementation and NFC pr
 
 ### 2. Check Against Documentation
 
-- Reference PN532 datasheet: `docs/proprietary/Pn532um.pdf`
+- Reference PN532 User Manual: `../machine-auth-operations/docs/proprietary/Pn532um.pdf`
+- Reference PN532 C1 datasheet: `../machine-auth-operations/docs/proprietary/PN532_C1_ds_2017.pdf`
 - Check knowledge base: `.claude/agents/pn532-expert/knowledge/overview.md`
-- For specific details, read page images from `.claude/agents/pn532-expert/pages/`
+- For specific details, read only the needed page ranges from the PDFs above
 
 ### 3. Identify Issues
 

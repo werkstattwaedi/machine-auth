@@ -7,9 +7,10 @@ Provide an in-depth explanation of an NTAG 424 DNA feature, authentication flow,
 ### 1. Gather Documentation
 
 1. Read knowledge base at `.claude/agents/ntag424-expert/knowledge/overview.md`
-2. For specific details, read relevant page images from:
-   - `.claude/agents/ntag424-expert/pages/datasheet/` (main spec)
-   - `.claude/agents/ntag424-expert/pages/an12196/` (SUN/SDM details)
+2. For specific details, inspect the needed pages from the PDFs in `../machine-auth-operations/docs/proprietary/`:
+   - `NT4H2421Gx (NTAG 424).pdf` (main spec)
+   - `AN12196_NTAG 424 DNA and NTAG 424 DNA TagTamper features and hints.pdf` (SUN/SDM details)
+   - `AN10922_Symmetric key diversifications.pdf` (key diversification)
 3. Always cite document and page numbers
 
 ### 2. Analyze the Topic

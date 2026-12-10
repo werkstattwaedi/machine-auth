@@ -1,3 +1,11 @@
+---
+name: lvgl
+description: >-
+  Guidance for idiomatic LVGL embedded GUI code. Use when working with LVGL
+  headers (lvgl.h), lv_* functions or widgets, embedded UI screens, styles,
+  layouts, or display drivers.
+---
+
 # LVGL Idiomatic Code Skill
 
 ## Overview

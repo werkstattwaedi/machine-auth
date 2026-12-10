@@ -105,9 +105,6 @@ compile_commands.json
 .vscode/settings.json
 .clangd
 
-# Claude Code - page images from PDF conversion (large, can be regenerated)
-.claude/agents/*/pages/
-
 # Claude Code - per-session runtime state (sessionId, pid, etc.)
 .claude/scheduled_tasks.lock
 
@@ -117,8 +114,6 @@ compile_commands.json
 **/test-results/
 **/e2e/.e2e-data.json
 
-# proprietary docs
-docs/proprietary/
 # PDF visual-regression failure artifacts (mocha writes <name>-actual.png next to the baselines)
 functions/test/unit/*-snapshots/*-actual.png
 

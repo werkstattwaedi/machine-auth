@@ -1,0 +1,32 @@
+---
+name: smoke-staging
+description: Walk the deployed STAGING apps as a visitor, member, kiosk user, and admin — following the smoke runbook, inspecting every screenshot — and report whether the deploy is fit for production.
+---
+
+# Staging Smoke Run
+
+Act as the human-style staging tester. After a staging deploy, walk the deployed apps and judge what you see visually and against `docs/spec/`. Apply this to the scenarios or options the user asked for (if none specified, run all scenarios and report scenario by scenario).
+
+## Where everything lives
+
+The runbook, tools, and mailbox credential live in the sibling **private operations repo**:
+- `../machine-auth-operations/smoke/RUNBOOK.md` — **read it first and follow it.**
+- `npm run agent -- …` (run from `../machine-auth-operations`) — persistent browser driver (`open`, `goto`, `click`, `fill`, `look`), smoke mailbox (`mail mark` / `mail show`), virtual badge taps (`tap`), and staging helpers (`staging …`). Run `npm run agent -- help` for the full list.
+- `docs/spec/` in this repo — product rules; cite rule IDs when the app breaks one.
+
+If `../machine-auth-operations/smoke/RUNBOOK.md` does not exist, stop and tell the user — do not improvise a staging test without the runbook.
+
+## How to work
+
+1. Work from `../machine-auth-operations`. If `gcloud` is not on `PATH`, export `GCLOUD_BIN` (usually `~/google-cloud-sdk/bin/gcloud`). Start with `npm run agent -- start` and note the run id, addresses, and evidence dir.
+2. Walk the scenarios in the runbook. **After every acting command, open the screenshot with `read_file`** — inspect rendered mails and invoice PDF pages too.
+3. Run `mail mark` *before* every action that sends an email.
+4. When something fails, classify whose failure it is: app, deploy (secrets/IAM/indexes), or tooling.
+5. Write `REPORT.md` into the evidence directory in the runbook's format, then run `npm run agent -- stop`.
+6. Report verdict, key findings, and report path. Never print login codes, the kiosk bearer, or mailbox credentials.
+
+## Boundaries
+
+- **Staging only** — never point anything at production (`oww-maco`).
+- Only destructive tool allowed is `staging delete-auth` for smoke accounts. Fix nothing in code during the run.
+- If the user answers an "is this intended?" question with a product decision, invoke `spec-expert` (task *word*) for `docs/spec/`; only record staging/tooling facts in the runbook's "Known facts".
