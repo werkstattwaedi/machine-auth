@@ -1,8 +1,9 @@
 # PN532 Knowledge Base
 
-Source: PN532 User Manual (UM0701-02) Rev. 02
+Source: PN532 User Manual (UM0701-02) Rev. 02 (`../machine-auth-operations/docs/proprietary/Pn532um.pdf`)
+Additional PDFs: `../machine-auth-operations/docs/proprietary/PN532_C1_ds_2017.pdf`, `../machine-auth-operations/docs/proprietary/AN10682_How to use PN533.pdf`
 Firmware: V1.6 (PN532/C106)
-Pages: 200 total, stored in `.claude/agents/pn532-expert/pages/`
+Pages: 200 total
 Generated: 2026-01-04
 
 ## Document Map

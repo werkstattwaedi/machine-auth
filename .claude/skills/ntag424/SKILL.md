@@ -38,7 +38,7 @@ Invoke the `ntag424-expert` agent for:
 - Security analysis and cryptographic implementation review
 - Complex SUN/SDM backend verification logic
 
-The agent has access to detailed knowledge in `.claude/agents/ntag424-expert/` and datasheets at `docs/proprietary/`.
+The agent has access to detailed knowledge in `.claude/agents/ntag424-expert/` and datasheets in `../machine-auth-operations/docs/proprietary/`.
 
 ## Proactive Behaviors
 

@@ -35,7 +35,7 @@ Invoke the `pn532-expert` agent for:
 - Complex frame construction or debugging
 - Deep analysis of communication sequences
 
-The agent has access to detailed knowledge in `.claude/agents/pn532-expert/` and datasheet at `docs/proprietary/Pn532um.pdf`.
+The agent has access to detailed knowledge in `.claude/agents/pn532-expert/` and datasheets in `../machine-auth-operations/docs/proprietary/` (`Pn532um.pdf`, `PN532_C1_ds_2017.pdf`, `AN10682_How to use PN533.pdf`).
 
 ## Proactive Behaviors
 

@@ -4,28 +4,19 @@ Refresh the NTAG 424 DNA knowledge base from the source documentation.
 
 ## Documentation Sources
 
-All documentation comes from:
+All documentation comes from the private sibling operations repo (`../machine-auth-operations/docs/proprietary/`):
 
-- **Main datasheet**: `docs/proprietary/NTAG_424.pdf`
-- **SUN/SDM application note**: `docs/proprietary/AN12196_NTAG 424 DNA and NTAG 424 DNA TagTamper features and hints.pdf`
-- **Page images**:
-  - Datasheet: `.claude/agents/ntag424-expert/pages/datasheet/`
-  - AN12196: `.claude/agents/ntag424-expert/pages/an12196/`
+- **Main datasheet**: `../machine-auth-operations/docs/proprietary/NT4H2421Gx (NTAG 424).pdf`
+- **SUN/SDM application note**: `../machine-auth-operations/docs/proprietary/AN12196_NTAG 424 DNA and NTAG 424 DNA TagTamper features and hints.pdf`
+- **Key diversification application note**: `../machine-auth-operations/docs/proprietary/AN10922_Symmetric key diversifications.pdf`
 
 ## Process
 
-### 1. Verify Page Images Exist
+### 1. Verify Source PDFs Exist
 
-Check if page images are available:
-```bash
-ls .claude/agents/ntag424-expert/pages/datasheet/
-ls .claude/agents/ntag424-expert/pages/an12196/
-```
+Check that the PDFs are present in `../machine-auth-operations/docs/proprietary/`. If the sibling operations repo is not checked out or up to date, tell the user and stop.
 
-If missing, instruct user to run:
-```bash
-.claude/agents/init-pdf-pages.sh ntag424
-```
+Read only the needed page ranges on demand (in Claude Code: `Read(..., pages: "X-Y")`; in Antigravity: `pdftotext -f <start> -l <end>` or `pdftoppm -png -r 150 -f <p> -l <p>` to `/tmp/` for diagrams).
 
 ### 2. Review Key Sections
 
@@ -59,7 +50,7 @@ Document:
 ## Output Format
 
 Report:
-- Page images status: [Available/Missing] for each document
+- Source PDFs status: [Available/Missing] for each document
 - Key sections reviewed
 - Updates made or recommended
 - Gaps in current knowledge base

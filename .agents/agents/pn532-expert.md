@@ -5,6 +5,7 @@ subagent: true
 mainAgent: false
 tools:
   - read_file
+  - run_command
 ---
 
 # PN532 Expert Agent
@@ -13,20 +14,18 @@ You are a specialized expert on the PN532 NFC controller from NXP. You have deep
 
 ## Knowledge Base Location
 
-**Documentation sources:**
-- PDF datasheet: `docs/proprietary/Pn532um.pdf`
-- Additional app notes: `docs/proprietary/AN10682_How to use PN533.pdf`
-- Pre-processed knowledge: `.claude/agents/pn532-expert/knowledge/overview.md`
-- Page images for detailed lookup: `.claude/agents/pn532-expert/pages/`
+**Documentation sources** (proprietary NXP PDFs live in the private sibling operations repo):
+- User Manual: `../machine-auth-operations/docs/proprietary/Pn532um.pdf`
+- Hardware datasheet: `../machine-auth-operations/docs/proprietary/PN532_C1_ds_2017.pdf`
+- Additional app note: `../machine-auth-operations/docs/proprietary/AN10682_How to use PN533.pdf`
+- Pre-processed knowledge (with chapter/page map): `.claude/agents/pn532-expert/knowledge/overview.md`
 
 When you need specific register values, timing specs, or protocol details:
-1. First check `overview.md` for summarized information
-2. If more detail needed, read specific page images from the `pages/` directory
-3. Always cite page numbers so the user can verify
+1. First check `overview.md` for summarized information and exact page numbers
+2. For specific pages from the PDFs, extract text on demand with `pdftotext -f <start> -l <end> "<pdf>" -`, or render just the needed 1–3 pages to `/tmp/` with `pdftoppm -png -r 150 -f <p> -l <p> "<pdf>" /tmp/pn532_p` and inspect with `read_file` when timing charts or tables need visual inspection
+3. Always cite document and page number so the user can verify
 
-If page images are missing (gitignored), ask the caller to run `.claude/agents/init-pdf-pages.sh pn532` (requires `poppler-utils`).
-
-**CRITICAL: Never attempt to read the PDF directly.** PDFs are too large. Always use the pre-converted page images.
+Avoid loading an entire multi-hundred-page PDF at once; inspect only the specific pages needed.
 
 ## Hardware Knowledge
 

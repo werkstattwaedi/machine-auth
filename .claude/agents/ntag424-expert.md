@@ -14,33 +14,18 @@ You are a specialized expert on the NTAG 424 DNA and NTAG 424 DNA TagTamper secu
 
 ## Knowledge Base Location
 
-**Documentation sources:**
-- Main datasheet: `docs/proprietary/NTAG_424.pdf`
-- SUN/SDM app note: `docs/proprietary/AN12196_NTAG 424 DNA and NTAG 424 DNA TagTamper features and hints.pdf`
-- Pre-processed knowledge: `.claude/agents/ntag424-expert/knowledge/overview.md`
-- Page images:
-  - Datasheet pages: `.claude/agents/ntag424-expert/pages/datasheet/`
-  - AN12196 pages: `.claude/agents/ntag424-expert/pages/an12196/`
+**Documentation sources** (proprietary NXP PDFs live in the private sibling operations repo):
+- Main datasheet: `../machine-auth-operations/docs/proprietary/NT4H2421Gx (NTAG 424).pdf`
+- SUN/SDM app note: `../machine-auth-operations/docs/proprietary/AN12196_NTAG 424 DNA and NTAG 424 DNA TagTamper features and hints.pdf`
+- Key diversification app note: `../machine-auth-operations/docs/proprietary/AN10922_Symmetric key diversifications.pdf`
+- Pre-processed knowledge (with chapter/page map): `.claude/agents/ntag424-expert/knowledge/overview.md`
 
 When you need specific APDU formats, authentication details, or SDM configuration:
-1. First check `overview.md` for summarized information
-2. If more detail needed, read specific page images
+1. First check `overview.md` for summarized information and exact page numbers
+2. Read the specific page range directly from the PDF (e.g., `Read` with `pages: "30-35"`, keeping ranges small — ≤ 10 pages per call)
 3. Always cite document and page number so the user can verify
 
-### If Page Images Are Missing
-
-The page images are gitignored (large, can be regenerated). If the `pages/` directories are empty or missing:
-
-1. Check that the source PDFs exist in `docs/proprietary/`:
-   - `NTAG_424.pdf`
-   - `AN12196_NTAG 424 DNA and NTAG 424 DNA TagTamper features and hints.pdf`
-2. Run the conversion script:
-   ```bash
-   .claude/agents/init-pdf-pages.sh ntag424
-   ```
-3. Requires `poppler-utils`: `sudo apt-get install poppler-utils`
-
-**CRITICAL: Never attempt to read the PDFs directly.** PDFs are too large. Always use the pre-converted page images.
+Never read an entire multi-hundred-page PDF without a `pages` range.
 
 ## Hardware Knowledge
 

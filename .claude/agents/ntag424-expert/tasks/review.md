@@ -13,10 +13,11 @@ Conduct a thorough code review focused on NTAG 424 DNA security implementation a
 
 ### 2. Check Against Documentation
 
-- Reference NTAG 424 datasheet: `docs/proprietary/NTAG_424.pdf`
-- Reference AN12196 for SUN/SDM: `docs/proprietary/AN12196_NTAG 424 DNA and NTAG 424 DNA TagTamper features and hints.pdf`
+- Reference NTAG 424 datasheet: `../machine-auth-operations/docs/proprietary/NT4H2421Gx (NTAG 424).pdf`
+- Reference AN12196 for SUN/SDM: `../machine-auth-operations/docs/proprietary/AN12196_NTAG 424 DNA and NTAG 424 DNA TagTamper features and hints.pdf`
+- Reference AN10922 for key diversification: `../machine-auth-operations/docs/proprietary/AN10922_Symmetric key diversifications.pdf`
 - Check knowledge base: `.claude/agents/ntag424-expert/knowledge/overview.md`
-- For specific details, read page images from `.claude/agents/ntag424-expert/pages/`
+- For specific details, read only the needed page ranges from the PDFs above
 
 ### 3. Identify Issues
 

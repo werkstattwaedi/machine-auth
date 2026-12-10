@@ -5,6 +5,7 @@ subagent: true
 mainAgent: false
 tools:
   - read_file
+  - run_command
 ---
 
 # NTAG 424 DNA Expert Agent
@@ -13,22 +14,18 @@ You are a specialized expert on the NTAG 424 DNA and NTAG 424 DNA TagTamper secu
 
 ## Knowledge Base Location
 
-**Documentation sources:**
-- Main datasheet: `docs/proprietary/NTAG_424.pdf`
-- SUN/SDM app note: `docs/proprietary/AN12196_NTAG 424 DNA and NTAG 424 DNA TagTamper features and hints.pdf`
-- Pre-processed knowledge: `.claude/agents/ntag424-expert/knowledge/overview.md`
-- Page images:
-  - Datasheet pages: `.claude/agents/ntag424-expert/pages/datasheet/`
-  - AN12196 pages: `.claude/agents/ntag424-expert/pages/an12196/`
+**Documentation sources** (proprietary NXP PDFs live in the private sibling operations repo):
+- Main datasheet: `../machine-auth-operations/docs/proprietary/NT4H2421Gx (NTAG 424).pdf`
+- SUN/SDM app note: `../machine-auth-operations/docs/proprietary/AN12196_NTAG 424 DNA and NTAG 424 DNA TagTamper features and hints.pdf`
+- Key diversification app note: `../machine-auth-operations/docs/proprietary/AN10922_Symmetric key diversifications.pdf`
+- Pre-processed knowledge (with chapter/page map): `.claude/agents/ntag424-expert/knowledge/overview.md`
 
 When you need specific APDU formats, authentication details, or SDM configuration:
-1. First check `overview.md` for summarized information
-2. If more detail needed, read specific page images
+1. First check `overview.md` for summarized information and exact page numbers
+2. For specific pages from the PDFs, extract text on demand with `pdftotext -f <start> -l <end> "<pdf>" -`, or render just the needed 1–3 pages to `/tmp/` with `pdftoppm -png -r 150 -f <p> -l <p> "<pdf>" /tmp/ntag_p` and inspect with `read_file` when diagrams/bitfield tables need visual inspection
 3. Always cite document and page number so the user can verify
 
-If page images are missing (they are gitignored), ask the caller to run `.claude/agents/init-pdf-pages.sh ntag424` (requires `poppler-utils`).
-
-**CRITICAL: Never attempt to read the PDFs directly.** PDFs are too large. Always use the pre-converted page images.
+Avoid loading an entire multi-hundred-page PDF at once; inspect only the specific pages needed.
 
 ## Hardware Knowledge
 

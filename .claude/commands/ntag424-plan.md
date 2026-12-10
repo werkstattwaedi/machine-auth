@@ -10,9 +10,10 @@ You are helping plan an NTAG 424 DNA implementation. This requires deep understa
 
 - **Agent reference**: `.claude/agents/ntag424-expert.md`
 - **Pre-processed knowledge**: `.claude/agents/ntag424-expert/knowledge/overview.md`
-- **Page images**:
-  - Datasheet: `.claude/agents/ntag424-expert/pages/datasheet/`
-  - AN12196: `.claude/agents/ntag424-expert/pages/an12196/`
+- **Source PDFs** (in private sibling operations repo):
+  - Datasheet: `../machine-auth-operations/docs/proprietary/NT4H2421Gx (NTAG 424).pdf`
+  - AN12196: `../machine-auth-operations/docs/proprietary/AN12196_NTAG 424 DNA and NTAG 424 DNA TagTamper features and hints.pdf`
+  - AN10922: `../machine-auth-operations/docs/proprietary/AN10922_Symmetric key diversifications.pdf`
 
 ## Instructions
 
