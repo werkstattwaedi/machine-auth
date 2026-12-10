@@ -8,6 +8,10 @@ What the team sees and does in the admin app. Terms: see the
 - **ADM-1** The admin app marks a checkout awaiting payment (BIL-49) as such, shows the amount the Wallee terminal approved, and can list only those checkouts. — #812
 - **ADM-15** The correction of a visit (BIL-21) offers *Freiwilligengruppe* and *Interne Nutzung* only on the account holder's line, each only while the account holder's account is in that type's Workspace group (ADM-11), and *Interne Nutzung* only while nobody else is on the visit (CHK-52), as the server requires (CHK-53); every other usage type is offered on every line, a volunteer's own included (unlike CHK-51). — ADR-0053
 
+## Machine sessions
+
+- **ADM-19** Wherever the admin app shows a machine session's duration — in the *Nutzungen* list, and with the last machine session on a person's page and on a machine's page — that duration is how long the session lasted. — #490
+
 ## Workspace groups
 
 - **ADM-11** Every hour, and whenever an admin starts it, a sync sets for each account whether it is in the *Freiwilligengruppe* and whether it is in the *Interne Nutzung* group, by whether the account's e-mail address is in that Workspace group. — ADR-0053
