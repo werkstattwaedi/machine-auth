@@ -178,7 +178,18 @@ void SetEndpoint(maco_proto_particle_ShellyEndpoint& e, const char* host,
 }
 
 // The seed's CNC (scripts/seed-data/seed-public/machines.json).
+// Host of a CNC Shelly: the fake from shelly_sim unless the environment
+// names a real device (e.g. MACO_SIM_CNC_GANTRY=cnc-control.maco.internal).
+const char* SimShellyHost(const char* env, const char* fake) {
+  const char* host = std::getenv(env);
+  return (host != nullptr && host[0] != '\0') ? host : fake;
+}
+
 void AddSimCncMachine(maco_proto_particle_DeviceConfig& cfg) {
+  const char* gantry_host =
+      SimShellyHost("MACO_SIM_CNC_GANTRY", "127.0.0.1:8101");
+  const char* spindle_host =
+      SimShellyHost("MACO_SIM_CNC_SPINDLE", "127.0.0.1:8102");
   auto& m = cfg.machines[cfg.machines_count++];
   std::strncpy(m.id.value, "RinNN3ulmVFrwNGSfzE3", sizeof(m.id.value) - 1);
   m.has_id = true;
@@ -195,18 +206,18 @@ void AddSimCncMachine(maco_proto_particle_DeviceConfig& cfg) {
   g.spec.which_backend = maco_proto_particle_SensingSpec_shelly_power_tag;
   auto& sp = g.spec.backend.shelly_power;
   sp.has_actuator = true;
-  SetEndpoint(sp.actuator, "127.0.0.1:8101", "switch:0");
+  SetEndpoint(sp.actuator, gantry_host, "switch:0");
   sp.signals_count = 2;
   auto& spindle = sp.signals[0];
   spindle.has_source = true;
-  SetEndpoint(spindle.source, "127.0.0.1:8102", "pm1:0");
+  SetEndpoint(spindle.source, spindle_host, "pm1:0");
   spindle.role = maco_proto_particle_PowerSignalRole_POWER_SIGNAL_ROLE_BILLABLE;
   spindle.threshold_w = 40;
   spindle.rise_sec = 3;
   spindle.fall_sec = 10;
   auto& gantry = sp.signals[1];
   gantry.has_source = true;
-  SetEndpoint(gantry.source, "127.0.0.1:8101", "switch:0");
+  SetEndpoint(gantry.source, gantry_host, "switch:0");
   gantry.role = maco_proto_particle_PowerSignalRole_POWER_SIGNAL_ROLE_ACTIVITY;
   gantry.threshold_w = 85;
   gantry.rise_sec = 2;
