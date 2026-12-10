@@ -63,7 +63,12 @@ async def _run(targets, password: str, seconds: int) -> None:
                 try:
                     cell = f"{power_w(status, comp):8.1f} W"
                 except ShellyError as err:
-                    cell = f"[{err}]"
+                    # A wrong component name is the usual first-day mistake:
+                    # show which metering components the device does have.
+                    have = ", ".join(sorted(
+                        k for k in status
+                        if k.split(":")[0] in ("switch", "pm1", "em", "em1")))
+                    cell = f"[{err}; device has: {have or 'none'}]"
                 output = switch_output(status, comp)
                 if output is not None:
                     cell += " on " if output else " off"
