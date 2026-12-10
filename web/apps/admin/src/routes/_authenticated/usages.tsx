@@ -21,7 +21,7 @@ import { PageLoading } from "@modules/components/page-loading"
 import { PageHeader } from "@/components/admin/page-header"
 import { ActiveFilterChip } from "@/components/admin/active-filter-chip"
 import { formatDateTime } from "@modules/lib/format"
-import { formatDuration } from "@/lib/duration"
+import { formatBilledDuration } from "@/lib/duration"
 import { usageCheckoutId } from "@/lib/usage-helpers"
 import {
   Table,
@@ -181,7 +181,7 @@ function UsagesTable({
                   )}
                 </TableCell>
                 <TableCell className="tabular-nums">
-                  {formatDuration(usage.startTime, usage.endTime)}
+                  {formatBilledDuration(usage)}
                 </TableCell>
                 <TableCell className="text-right">
                   {checkoutId ? (

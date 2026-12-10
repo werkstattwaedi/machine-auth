@@ -10,7 +10,7 @@ What the team sees and does in the admin app. Terms: see the
 
 ## Machine sessions
 
-- **ADM-19** Wherever the admin app shows a machine session's duration — in the *Nutzungen* list, and with the last machine session on a person's page and on a machine's page — that duration is how long the session lasted. — #490
+- **ADM-19** Wherever the admin app shows a machine session's duration — in the *Nutzungen* list, and with the last machine session on a person's page and on a machine's page — that duration is the session's billed time (MAC-10), not how long the session lasted. — #490, #873
 
 ## Workspace groups
 
