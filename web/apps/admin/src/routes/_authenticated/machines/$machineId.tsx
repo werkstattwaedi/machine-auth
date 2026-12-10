@@ -38,7 +38,7 @@ import {
 import { BlockMachineDialog } from "@/components/machine/block-machine-dialog"
 import { machineStatus } from "@/lib/machine-status"
 import { formatDate, formatDateTime } from "@modules/lib/format"
-import { formatDuration } from "@/lib/duration"
+import { formatBilledDuration } from "@/lib/duration"
 import { Badge } from "@modules/components/ui/badge"
 import { Button } from "@modules/components/ui/button"
 import { Card, CardContent } from "@modules/components/ui/card"
@@ -306,7 +306,7 @@ function MachineOverview({
           value={lastUsage ? formatDate(lastUsage.startTime) : "–"}
           hint={
             lastUsage
-              ? `${resolveRef(userNames, lastUsage.userId)} · ${formatDuration(lastUsage.startTime, lastUsage.endTime)}`
+              ? `${resolveRef(userNames, lastUsage.userId)} · ${formatBilledDuration(lastUsage)}`
               : undefined
           }
           link={

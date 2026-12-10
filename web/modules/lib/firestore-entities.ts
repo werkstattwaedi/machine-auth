@@ -222,6 +222,10 @@ export interface UsageMachineDoc extends AuditFields {
   startTime?: Timestamp
   endTime?: Timestamp
   endReason?: string | null
+  /** In-use time reported by a sensed machine (MAC-10). */
+  activeSeconds?: number
+  /** Billed time, frozen at upload; absent on legacy records. Read via `billedSecondsOf`. */
+  billableSeconds?: number
   checkoutItemRef?: DocumentReference<CheckoutItemDoc> | null
   /** Linked but never billed (BIL-42): arrived after a verified payment priced the checkout. */
   notBilledReason?: "after_verified_payment"

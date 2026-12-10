@@ -57,10 +57,16 @@ vi.mock("@modules/lib/firestore", () => ({
               {
                 id: "u1",
                 machine: { id: "laser" },
-                startTime: { toDate: () => SESSION_START },
+                startTime: {
+                  toDate: () => SESSION_START,
+                  toMillis: () => SESSION_START.getTime(),
+                },
                 endTime: {
                   toDate: () => new Date(SESSION_START.getTime() + 98 * 60_000),
+                  toMillis: () => SESSION_START.getTime() + 98 * 60_000,
                 },
+                // A sensed machine: 98 min logged in, 41 min in use.
+                billableSeconds: 41 * 60,
               },
             ]
           : [],
@@ -107,5 +113,20 @@ describe("NfcUsageDetails in a badge session (issue #648)", () => {
     })
     // The session row renders (start time of the one usage record).
     expect(screen.getByText("14:02")).toBeTruthy()
+  })
+
+  it("shows each session's billed time, not its length (CHK-45, #873)", async () => {
+    render(
+      <NfcMachineItemRow
+        item={{ ...item, quantity: 41 / 60, totalPrice: 13.65 }}
+        checkoutId="checkout-1"
+        ownerRef={{ id: "badge-user" } as never}
+      />,
+    )
+    await userEvent.click(screen.getByLabelText("Aufklappen"))
+
+    const session = screen.getByText("14:02").closest("tr")!
+    expect(session.textContent).toContain("41 Min")
+    expect(session.textContent).not.toContain("98 Min")
   })
 })
