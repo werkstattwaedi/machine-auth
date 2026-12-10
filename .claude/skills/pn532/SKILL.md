@@ -1,3 +1,12 @@
+---
+name: pn532
+description: >-
+  Expert guidance for the NXP PN532 NFC controller driver. Use when working
+  with PN532 frames, commands (InListPassiveTarget, InDataExchange,
+  SAMConfiguration), I2C/SPI/HSU interfaces, or ISO14443/MIFARE/NDEF controller
+  communication.
+---
+
 # PN532 NFC Controller Skill
 
 This skill provides expert knowledge for interfacing with the PN532 NFC controller.
