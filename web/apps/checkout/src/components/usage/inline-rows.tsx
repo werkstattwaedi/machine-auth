@@ -13,6 +13,7 @@ import {
   usageMachineCollection,
 } from "@modules/lib/firestore-helpers"
 import { useDb } from "@modules/lib/firebase-context"
+import { billedSecondsOf } from "@modules/lib/machine-usage"
 import {
   workshopColor,
   type PricingConfig,
@@ -168,14 +169,15 @@ function NfcUsageDetails({
             )}
             {group.entries.map((rec) => {
               const start = rec.startTime?.toDate()
-              const end = rec.endTime?.toDate()
               const machineName = rec.machine
                 ? (machines.get(rec.machine.id) ?? rec.machine.id)
                 : "–"
+              // The billed time, not the session length: on a sensed
+              // machine only the in-use time is billed, and the sessions
+              // add up to the row above, to rounding (CHK-45, #873).
+              const billedSeconds = billedSecondsOf(rec)
               const durationMin =
-                start && end
-                  ? Math.round((end.getTime() - start.getTime()) / 60000)
-                  : null
+                billedSeconds != null ? Math.round(billedSeconds / 60) : null
               const timeStr = start
                 ? start.toLocaleTimeString("de-CH", {
                     hour: "2-digit",

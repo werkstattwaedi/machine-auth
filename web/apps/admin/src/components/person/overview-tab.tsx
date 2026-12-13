@@ -25,7 +25,7 @@ import type {
 import { useLookup, resolveRef } from "@modules/lib/lookup"
 import { billTotals } from "@/lib/bill-status"
 import { formatCHF, formatDate, formatDateTime } from "@modules/lib/format"
-import { formatDuration } from "@/lib/duration"
+import { formatBilledDuration } from "@/lib/duration"
 import { Clock, MoveRight } from "lucide-react"
 import { grantedPermissionIds } from "@oww/shared"
 
@@ -145,7 +145,7 @@ export function PersonOverviewTab({
           value={lastUsage ? formatDate(lastUsage.startTime) : "–"}
           hint={
             lastUsage
-              ? `${resolveRef(machines, lastUsage.machine)} · ${formatDuration(lastUsage.startTime, lastUsage.endTime)}`
+              ? `${resolveRef(machines, lastUsage.machine)} · ${formatBilledDuration(lastUsage)}`
               : undefined
           }
           link={
