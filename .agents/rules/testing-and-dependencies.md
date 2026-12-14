@@ -1,5 +1,6 @@
 ---
-trigger: always_on
+trigger: model_decision
+description: "Pre-commit and CI test suites, port-block broker, Firebase emulator gotchas, Playwright visual regression screenshots, staging smoke runs, and npm dependency maintenance exceptions (web/, functions/, shared/, checkout-kiosk/, scripts/, firestore/)."
 ---
 
 # Testing & Dependency Maintenance

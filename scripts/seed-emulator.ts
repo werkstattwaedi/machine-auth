@@ -36,14 +36,13 @@ import { fileURLToPath } from "url";
 import { initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore, Timestamp, type DocumentReference } from "firebase-admin/firestore";
+import { resolveOperationsDir } from "./ops-dir.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const projectRoot = resolve(__dirname, "..");
 const publicSeedDir = join(__dirname, "seed-data", "seed-public");
 
-const opsDir =
-  process.env.OPERATIONS_CONFIG_DIR ||
-  resolve(projectRoot, "..", "machine-auth-operations");
+const opsDir = resolveOperationsDir(projectRoot);
 const opsSeedDir = join(opsDir, "scripts", "seed-data");
 const fixturesDir = existsSync(join(opsSeedDir, "permissions.json"))
   ? opsSeedDir

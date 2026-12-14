@@ -18,6 +18,7 @@
 //   75 (EX_TEMPFAIL)  — every CI block is currently held; caller may retry
 
 import { spawn, spawnSync } from "node:child_process";
+import { resolveOperationsDir } from "./ops-dir.ts";
 import { createServer } from "node:net";
 import {
   copyFileSync,
@@ -260,9 +261,7 @@ async function main(): Promise<never> {
   // invocations skip this entirely; the parent already handled it.
   const restoreEnvFiles: Array<() => void> = [];
   if (!process.env.PORT_BLOCK) {
-    const configDir =
-      process.env.OPERATIONS_CONFIG_DIR ||
-      resolve(projectRoot, "..", "machine-auth-operations");
+    const configDir = resolveOperationsDir(projectRoot);
     const configPath = resolve(configDir, "config.jsonc");
     if (existsSync(configPath)) {
       const gen = spawnSync(

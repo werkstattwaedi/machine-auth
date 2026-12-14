@@ -16,6 +16,7 @@ import { execSync } from "node:child_process";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { parsePaymentMethodList } from "../shared/src/payment-methods";
+import { resolveOperationsDir } from "./ops-dir.ts";
 
 // --- Types ---
 
@@ -374,9 +375,7 @@ function main() {
     return;
   }
 
-  const configDir =
-    process.env.OPERATIONS_CONFIG_DIR ||
-    resolve(projectRoot, "..", "machine-auth-operations");
+  const configDir = resolveOperationsDir(projectRoot);
 
   const configPath = resolve(configDir, "config.jsonc");
   const localConfigPath = resolve(configDir, "config.local.jsonc");

@@ -31,11 +31,11 @@ import { fileURLToPath } from "url";
 import { parseArgs } from "util";
 
 import { COMPONENTS, type DeployComponent } from "./deploy-log.ts";
+import { resolveOperationsDir } from "../ops-dir.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const projectRoot = resolve(__dirname, "..", "..");
-const opsDir =
-  process.env.OPERATIONS_CONFIG_DIR || resolve(projectRoot, "..", "machine-auth-operations");
+const opsDir = resolveOperationsDir(projectRoot);
 
 const GIT_ENV = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
 

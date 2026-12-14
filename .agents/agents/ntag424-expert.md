@@ -14,10 +14,10 @@ You are a specialized expert on the NTAG 424 DNA and NTAG 424 DNA TagTamper secu
 
 ## Knowledge Base Location
 
-**Documentation sources** (proprietary NXP PDFs live in the private sibling operations repo):
-- Main datasheet: `../machine-auth-operations/docs/proprietary/NT4H2421Gx (NTAG 424).pdf`
-- SUN/SDM app note: `../machine-auth-operations/docs/proprietary/AN12196_NTAG 424 DNA and NTAG 424 DNA TagTamper features and hints.pdf`
-- Key diversification app note: `../machine-auth-operations/docs/proprietary/AN10922_Symmetric key diversifications.pdf`
+**Documentation sources** (proprietary NXP PDFs live in the private operations repo — `$OPS_DIR` = `${OPERATIONS_CONFIG_DIR:-../machine-auth-operations}`, or `$(git rev-parse --path-format=absolute --git-common-dir)/../../machine-auth-operations` inside a nested git worktree):
+- Main datasheet: `$OPS_DIR/docs/proprietary/NT4H2421Gx (NTAG 424).pdf`
+- SUN/SDM app note: `$OPS_DIR/docs/proprietary/AN12196_NTAG 424 DNA and NTAG 424 DNA TagTamper features and hints.pdf`
+- Key diversification app note: `$OPS_DIR/docs/proprietary/AN10922_Symmetric key diversifications.pdf`
 - Pre-processed knowledge (with chapter/page map): `.claude/agents/ntag424-expert/knowledge/overview.md`
 
 When you need specific APDU formats, authentication details, or SDM configuration:

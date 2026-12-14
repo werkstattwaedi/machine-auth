@@ -78,11 +78,11 @@ import {
 import { buildVersion } from "./build-version.ts";
 import { readRunningDevices } from "./device-status-read.ts";
 import { opsRevision, overrideRequested, preflightProblems } from "./deploy-preflight.ts";
+import { resolveOperationsDir } from "../ops-dir.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const projectRoot = resolve(__dirname, "..", "..");
-const opsDir =
-  process.env.OPERATIONS_CONFIG_DIR || resolve(projectRoot, "..", "machine-auth-operations");
+const opsDir = resolveOperationsDir(projectRoot);
 const LOG_REL = "deploys/log.jsonl";
 const STATE_REL = "STATE.md";
 const ATTRIBUTES_LINE = "deploys/log.jsonl merge=union";

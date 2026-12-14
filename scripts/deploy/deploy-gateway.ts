@@ -72,12 +72,11 @@ import { buildVersion } from "./build-version.ts";
 import { enforcePreflight } from "./deploy-preflight.ts";
 import { recordDeploy } from "./deploy-record.ts";
 import { ensureReleaseOrExit } from "./release.ts";
+import { resolveOperationsDir } from "../ops-dir.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const projectRoot = resolve(__dirname, "..", "..");
-const configDir =
-  process.env.OPERATIONS_CONFIG_DIR ||
-  resolve(projectRoot, "..", "machine-auth-operations");
+const configDir = resolveOperationsDir(projectRoot);
 
 // --- Config helpers (same as generate-env.ts) ---
 

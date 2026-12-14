@@ -2,7 +2,7 @@
 
 **Note:** This document provides AI-specific development context (patterns, commands, gotchas). For architectural decisions and requirements, see [`docs/`](docs/README.md).
 
-Domain-specific invariants, testing, and operations rules live in companion rule files (loaded automatically by both Antigravity via `.agents/rules/` and Claude Code via `@` imports in `CLAUDE.md`):
+Domain-specific invariants, testing, and operations rules live in companion rule files (loaded on demand in Antigravity via `.agents/rules/` and always imported in Claude Code via `@` in `CLAUDE.md`):
 - [`.agents/rules/billing-and-commerce.md`](.agents/rules/billing-and-commerce.md) — catalog import, price-list QR, payment methods, billing & corrections, Wallee terminal, transactional mail
 - [`.agents/rules/auth-privacy-and-ops.md`](.agents/rules/auth-privacy-and-ops.md) — member identity, login rate limits, kiosk step-up, usage groups, permission grants, edoobox courses, data protection/statistics, deploy record & deploy steps, client version gate, staging test hooks
 - [`.agents/rules/testing-and-dependencies.md`](.agents/rules/testing-and-dependencies.md) — pre-commit & CI test suites, port-block broker, Playwright screenshots, staging smoke run, Firestore emulator gotchas, dependency maintenance exceptions
@@ -47,6 +47,18 @@ This is a comprehensive IoT machine authentication system featuring secure NFC-b
 - `./pw ...` → No IDE changes (use for flash, sanitizers)
 
 See [`docs/adr/0009-local-build-flash-tooling.md`](docs/adr/0009-local-build-flash-tooling.md) for details.
+
+### Worktrees
+
+`git worktree add` leaves all submodules uninitialized (0 bytes), so web/functions/kiosk worktrees are lightweight by default. Bootstrap a fresh worktree with `scripts/wt-init.sh`:
+
+```bash
+scripts/wt-init.sh             # JS/TS workspaces + generate-env (no submodules)
+scripts/wt-init.sh --firmware  # Firmware/gateway build submodules via --reference (skips 3.5 GB particle docs)
+scripts/wt-init.sh --all       # Both JS/TS workspaces and firmware submodules
+```
+
+Scripts resolve `machine-auth-operations` automatically via `OPERATIONS_CONFIG_DIR`, direct sibling, or main-checkout sibling (`git rev-parse --git-common-dir`), so worktrees at any nesting depth work without extra env config.
 
 ### Documentation Structure
 
