@@ -62,7 +62,7 @@ def main() -> int:
     try:
         payload = json.load(sys.stdin)
     except Exception:
-        print("{}")
+        print(json.dumps({"decision": "ask"}))
         return 0
 
     tool_call = payload.get("toolCall") or {}
@@ -73,7 +73,7 @@ def main() -> int:
     if reason:
         print(json.dumps({"decision": "force_ask", "reason": reason}))
     else:
-        print("{}")
+        print(json.dumps({"decision": "ask"}))
     return 0
 
 

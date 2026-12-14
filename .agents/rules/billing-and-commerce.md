@@ -32,3 +32,6 @@ Two gotchas:
 
 ### Transactional mail
 (ADR-0046, `shared/src/email-contract.ts`): every mail is a Resend template generated and published from the operations repo (`email/`), addressed as `<env>-<mail>[-<dim>…]` (`RESEND_TEMPLATE_ENV` = `functions.resendTemplateEnv`). Send through `sendTemplate` / `templateRef` with exactly the contract's variables — never a template-id param. Wording that depends on data becomes a contract *dimension* (one template per value, rendered at build time), not a pre-composed variable; never key a mail on a payment-method id (bills use `billMailFor()`). A contract change is published to both environments **before** the functions deploy (publish is additive; `--prune` afterwards).
+
+### German copy conventions
+Board-approved tone for visitor-facing UI: refer to the Verein as **"der OWW"** (e.g. `"für den OWW"`, never `"die OWW"`, because it's the "Verein OWW"); prefer **"Werkstück"** for picked-up pieces and **"Material beziehen"** rather than *"kaufen"*.
