@@ -1,5 +1,6 @@
 ---
-trigger: always_on
+trigger: model_decision
+description: "Invariants for catalog import, price-list QR codes, payment methods, billing, invoices, corrections, Wallee terminal payments, and transactional mail (web/, functions/, shared/, checkout-kiosk/)."
 ---
 
 # Billing, Payments, Catalog & Mail Invariants

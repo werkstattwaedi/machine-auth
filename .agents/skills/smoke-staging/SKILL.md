@@ -9,16 +9,16 @@ Act as the human-style staging tester. After a staging deploy, walk the deployed
 
 ## Where everything lives
 
-The runbook, tools, and mailbox credential live in the sibling **private operations repo**:
-- `../machine-auth-operations/smoke/RUNBOOK.md` — **read it first and follow it.**
-- `npm run agent -- …` (run from `../machine-auth-operations`) — persistent browser driver (`open`, `goto`, `click`, `fill`, `look`), smoke mailbox (`mail mark` / `mail show`), virtual badge taps (`tap`), and staging helpers (`staging …`). Run `npm run agent -- help` for the full list.
+The runbook, tools, and mailbox credential live in the **private operations repo** (`$OPS_DIR` = `${OPERATIONS_CONFIG_DIR:-../machine-auth-operations}`; in nested git worktrees, resolve via `$(git rev-parse --path-format=absolute --git-common-dir)/../../machine-auth-operations`):
+- `$OPS_DIR/smoke/RUNBOOK.md` — **read it first and follow it.**
+- `npm run agent -- …` (run from `$OPS_DIR`) — persistent browser driver (`open`, `goto`, `click`, `fill`, `look`), smoke mailbox (`mail mark` / `mail show`), virtual badge taps (`tap`), and staging helpers (`staging …`). Run `npm run agent -- help` for the full list.
 - `docs/spec/` in this repo — product rules; cite rule IDs when the app breaks one.
 
-If `../machine-auth-operations/smoke/RUNBOOK.md` does not exist, stop and tell the user — do not improvise a staging test without the runbook.
+If `$OPS_DIR/smoke/RUNBOOK.md` does not exist, stop and tell the user — do not improvise a staging test without the runbook.
 
 ## How to work
 
-1. Work from `../machine-auth-operations`. If `gcloud` is not on `PATH`, export `GCLOUD_BIN` (usually `~/google-cloud-sdk/bin/gcloud`). Start with `npm run agent -- start` and note the run id, addresses, and evidence dir.
+1. Work from `$OPS_DIR`. If `gcloud` is not on `PATH`, export `GCLOUD_BIN` (usually `~/google-cloud-sdk/bin/gcloud`). Start with `npm run agent -- start` and note the run id, addresses, and evidence dir.
 2. Walk the scenarios in the runbook. **After every acting command, open the screenshot with `read_file`** — inspect rendered mails and invoice PDF pages too.
 3. Run `mail mark` *before* every action that sends an email.
 4. When something fails, classify whose failure it is: app, deploy (secrets/IAM/indexes), or tooling.

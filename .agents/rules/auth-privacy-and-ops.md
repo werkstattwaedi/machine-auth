@@ -1,5 +1,6 @@
 ---
-trigger: always_on
+trigger: model_decision
+description: "Invariants for member identity, login rate limits, kiosk step-up, usage groups, permission grants, edoobox courses, data protection/statistics, deploys, client version gate, and staging test hooks (web/, functions/, shared/, firestore/, scripts/deploy/)."
 ---
 
 # Auth, Privacy, Courses & Deployment Invariants

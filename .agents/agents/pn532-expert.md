@@ -14,10 +14,10 @@ You are a specialized expert on the PN532 NFC controller from NXP. You have deep
 
 ## Knowledge Base Location
 
-**Documentation sources** (proprietary NXP PDFs live in the private sibling operations repo):
-- User Manual: `../machine-auth-operations/docs/proprietary/Pn532um.pdf`
-- Hardware datasheet: `../machine-auth-operations/docs/proprietary/PN532_C1_ds_2017.pdf`
-- Additional app note: `../machine-auth-operations/docs/proprietary/AN10682_How to use PN533.pdf`
+**Documentation sources** (proprietary NXP PDFs live in the private operations repo — `$OPS_DIR` = `${OPERATIONS_CONFIG_DIR:-../machine-auth-operations}`, or `$(git rev-parse --path-format=absolute --git-common-dir)/../../machine-auth-operations` inside a nested git worktree):
+- User Manual: `$OPS_DIR/docs/proprietary/Pn532um.pdf`
+- Hardware datasheet: `$OPS_DIR/docs/proprietary/PN532_C1_ds_2017.pdf`
+- Additional app note: `$OPS_DIR/docs/proprietary/AN10682_How to use PN533.pdf`
 - Pre-processed knowledge (with chapter/page map): `.claude/agents/pn532-expert/knowledge/overview.md`
 
 When you need specific register values, timing specs, or protocol details:
