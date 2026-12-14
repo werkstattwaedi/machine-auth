@@ -264,6 +264,11 @@ If an issue requires a significant workaround (global state hacks, skipping func
 
 This allows deciding together whether to accept the workaround, find a better solution, adjust the design, or defer the feature.
 
+**GitHub native PR stacks:**
+- Inspect stacks with `gh api repos/werkstattwaedi/machine-auth/stacks/<n>` (`gh pr view` / `gh issue view` cannot resolve stack numbers).
+- Merge stacked PRs bottom-up via `gh api -X PUT repos/werkstattwaedi/machine-auth/pulls/<n>/merge-async -f merge_method=merge -f merge_action=direct_merge` (`gh pr merge` is refused on stacked PRs), waiting for each PR to merge and the next PR to retarget/rebase before merging it.
+- Stacked PRs not targeting `main` do not auto-trigger the Tests workflow — dispatch manually with `gh workflow run test.yml --ref <branch> -f update_snapshots=false`.
+
 ## Codestyle
 
 **Copyright Header (all new files):**
