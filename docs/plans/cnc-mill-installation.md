@@ -40,8 +40,9 @@ All commands from the `machine-auth` root, on a laptop in the workshop LAN.
    rerun with that. Switch the 1PM on by hand (Shelly app/web UI), then write
    down the watts for: computer idle, gantry jogging fast, spindle off, spindle
    at low and at working speed. Pick thresholds between the bands
-   (gantry: between idle and moving, first estimate 85 W; spindle: above its
-   idle, well below low speed, first estimate 50 W).
+   (measured 2026-12-15 and now the script's defaults: gantry 54–58 W idle,
+   70–115 W jogging → 65 W, rise 0, fall 5; spindle 6 W at rest, 146–286 W
+   cutting → 50 W, rise 1, fall 3; default polling).
 3. **Deploy the gateway** (it must know `shelly_power` before any terminal
    asks for it; the laser keeps working on the new gateway):
    `npx tsx scripts/deploy/deploy-gateway.ts --host maker1@maco-gateway.internal`,
