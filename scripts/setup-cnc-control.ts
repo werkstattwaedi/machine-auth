@@ -12,7 +12,7 @@
 //
 //   FIREBASE_PROJECT_ID=oww-maco npx tsx scripts/setup-cnc-control.ts \
 //     --spindle-host cnc-spindle.maco.internal [--spindle-component em1:0] \
-//     [--spindle-w 50] [--gantry-w 85] [--commit]
+//     [--spindle-w 50] [--gantry-w 65] [--commit]
 //
 // Then push it to the terminal: npm run sync-config -- <maco id> --prod
 // (scripts/sync-device-config.ts validates the hosts/components again).
@@ -29,14 +29,21 @@ const { values: args } = parseArgs({
     "gantry-host": { type: "string", default: "cnc-control.maco.internal" },
     "spindle-host": { type: "string" },
     "spindle-component": { type: "string", default: "em1:0" },
-    // Spindle running = billable use. Its own feed idles near 0 W.
+    // Measured 2026-12-15: spindle feed ~6 W at rest, 146–286 W cutting
+    // (no dips), back to 6 W within a second of stopping.
     "spindle-w": { type: "string", default: "50" },
-    "spindle-rise": { type: "string", default: "3" },
-    "spindle-fall": { type: "string", default: "5" },
-    // Computer + gantry: ~70 W idle, ~100 W moving fast (first estimate).
-    "gantry-w": { type: "string", default: "85" },
-    "gantry-rise": { type: "string", default: "2" },
-    "gantry-fall": { type: "string", default: "10" },
+    "spindle-rise": { type: "string", default: "1" },
+    "spindle-fall": { type: "string", default: "3" },
+    // Computer + gantry: 54–58 W idle (steppers holding), 60–66 W slow
+    // cutting feeds, 70–115 W jogging/rapids in bursts of 2–5 s — so react on
+    // the first reading above (rise 0); a false "active" only resets the timer.
+    "gantry-w": { type: "string", default: "65" },
+    "gantry-rise": { type: "string", default: "0" },
+    "gantry-fall": { type: "string", default: "5" },
+    // 0 = defaults (gateway polls the Shellies every 2 s, the terminal
+    // renews every 3 s). One value sets both, so keep it unset: with rise 0
+    // and fall 5 a 2 s burst is still seen by both.
+    "poll-sec": { type: "string", default: "0" },
     // 30 min idle, warned 5 min before, beeping every minute (homing is lost
     // when the power goes); Stopp needs OK held 3 s.
     "idle-sec": { type: "string", default: "1800" },
@@ -65,6 +72,7 @@ const CONTROL = {
   idleWarningSec: num("warning-sec"),
   idleWarningRepeatSec: num("repeat-sec"),
   endHoldSec: num("end-hold-sec"),
+  ...(num("poll-sec") > 0 ? { pollIntervalSec: num("poll-sec") } : {}),
   actuator: gantry,
   signals: [
     {
