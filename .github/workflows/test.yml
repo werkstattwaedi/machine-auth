@@ -24,15 +24,15 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: package-lock.json
 
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 25
@@ -102,13 +102,13 @@ jobs:
       any: ${{ steps.select.outputs.any }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # Need the base commit to diff against; the default depth-1 checkout
           # of the PR merge ref doesn't have it.
           fetch-depth: 0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
 
@@ -199,15 +199,15 @@ jobs:
         include: ${{ fromJSON(needs.select.outputs.matrix) }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: package-lock.json
 
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 25
@@ -264,7 +264,7 @@ jobs:
       # corresponding `e2e/*.spec.ts-snapshots/` path to update a baseline.
       - name: Upload Playwright traces + screenshots
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           # Artifact names must be unique across matrix legs, and a shard
           # ("1/4") can't appear in one — slashes are illegal.
@@ -280,7 +280,7 @@ jobs:
       # (`unzip -o updated-snapshots-*.zip`), then commit and push.
       - name: Upload regenerated snapshot baselines
         if: always() && inputs.update_snapshots == true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: updated-snapshots-${{ matrix.app }}-${{ strategy.job-index }}
           path: web/apps/${{ matrix.app }}/e2e/**/*-snapshots/**
