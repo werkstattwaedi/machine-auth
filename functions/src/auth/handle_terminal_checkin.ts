@@ -7,7 +7,7 @@ import {
   TerminalCheckinResponse,
 } from "../proto/firebase_rpc/auth.js";
 import * as logger from "firebase-functions/logger";
-import * as admin from "firebase-admin";
+import { getFirestore } from "firebase-admin/firestore";
 import {
   CheckoutEntity,
   MachineEntity,
@@ -89,8 +89,7 @@ export async function handleTerminalCheckin(
 
   try {
     // Look up token directly by document ID
-    const tokenDoc = await admin
-      .firestore()
+    const tokenDoc = await getFirestore()
       .collection("tokens")
       .doc(tokenIdHex)
       .get();
@@ -126,8 +125,7 @@ export async function handleTerminalCheckin(
 
     // Enforce machine.requiredPermission. AND semantics: user must hold every
     // listed permission. Empty/missing requiredPermission = unrestricted.
-    const machineDoc = await admin
-      .firestore()
+    const machineDoc = await getFirestore()
       .collection("machine")
       .doc(machineId)
       .get();
@@ -173,8 +171,7 @@ export async function handleTerminalCheckin(
     // the web banner agree on what counts as "yesterday's" visit. Same-day
     // open checkouts and users without any open checkout are unaffected.
     const now = new Date();
-    const openCheckoutsQuery = await admin
-      .firestore()
+    const openCheckoutsQuery = await getFirestore()
       .collection("checkouts")
       .where("userId", "==", userDoc.ref)
       .where("status", "==", "open")
@@ -228,8 +225,7 @@ export async function handleTerminalCheckin(
 
     // Check for recent completed authentication that can be reused
     const reuseCutoff = new Date(Date.now() - AUTH_REUSE_WINDOW_MS);
-    const recentAuthQuery = await admin
-      .firestore()
+    const recentAuthQuery = await getFirestore()
       .collection("authentications")
       .where("tokenId", "==", tokenDoc.ref)
       .where("inProgressAuth", "==", null) // Only completed auths

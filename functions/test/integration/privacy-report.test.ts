@@ -7,8 +7,8 @@
  */
 
 import { expect } from "chai";
-import * as admin from "firebase-admin";
-import { Timestamp } from "firebase-admin/firestore";
+import { getAuth } from "firebase-admin/auth";
+import { getFirestore, Timestamp, type Firestore } from "firebase-admin/firestore";
 import {
   setupEmulator,
   clearFirestore,
@@ -27,17 +27,17 @@ function ts(iso: string): Timestamp {
 describe("privacy report (integration)", function () {
   this.timeout(20000);
 
-  let db: admin.firestore.Firestore;
+  let db: Firestore;
 
   before(async () => {
     await setupEmulator();
-    db = admin.firestore();
+    db = getFirestore();
   });
 
   beforeEach(async () => {
     await clearFirestore();
     try {
-      await admin.auth().deleteUser("u1");
+      await getAuth().deleteUser("u1");
     } catch {
       // absent — fine
     }
@@ -48,7 +48,7 @@ describe("privacy report (integration)", function () {
   });
 
   async function seed(): Promise<void> {
-    await admin.auth().createUser({ uid: "u1", email: "u1@example.com" });
+    await getAuth().createUser({ uid: "u1", email: "u1@example.com" });
     const u1 = db.doc("users/u1");
     const u2 = db.doc("users/u2");
     await u1.set({
@@ -210,7 +210,7 @@ describe("privacy report (integration)", function () {
     await seed();
     const report = await buildPrivacyReport(
       { uid: "u1" },
-      { db, auth: admin.auth() }
+      { db, auth: getAuth() }
     );
 
     expect((report.subject as { uid: string }).uid).to.equal("u1");
@@ -294,7 +294,7 @@ describe("privacy report (integration)", function () {
     });
     const report = await buildPrivacyReport(
       { email: "walkin@example.com" },
-      { db, auth: admin.auth() }
+      { db, auth: getAuth() }
     );
     expect((report.subject as { kind: string }).kind).to.equal("walk-in");
     expect(report.user).to.equal(null);

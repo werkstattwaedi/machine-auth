@@ -104,21 +104,13 @@ New screenshot tests automatically run at both viewports — no extra configurat
 ## Dependency Maintenance
 
 `npm audit` is not gated in CI, but Dependabot is active — so an unfixable
-finding will keep resurfacing. Two standing exceptions, both dev-only:
+finding will keep resurfacing. Standing exceptions:
 
-**`ts-deepmerge` (moderate, via `firebase-functions-test`) — do NOT override.**
-`firebase-functions-test` calls it as `ts_deepmerge_1.default(...)`, but
-ts-deepmerge switched from a default export to a named `{ merge }` export in
-v3. Forcing `^8` satisfies the advisory and breaks the test harness at
-runtime (`default is not a function`). It only merges test-authored CloudEvent
-fixtures, so the prototype-override DoS is not reachable. Wait for
-`firebase-functions-test` to bump it upstream.
-
-**`diff` (low, via `mocha`) — pinned by a scoped override.** mocha still
-declares `diff: ^7.0.0` and the fix landed in 8.0.3, so the root `overrides`
-block carries `"mocha": { "diff": "^8.0.4" }`. Drop it once mocha widens its
-range. mocha's diff usage is assertion-failure rendering, not `parsePatch`
-on untrusted input.
+**`electron` 45+ (via `checkout-kiosk`) — stay on 44.x until `nan` supports Electron 45's V8.**
+`nfc-pcsc` pulls in `@pokusew/pcsclite` which compiles against `nan`; `nan@2.30.0`
+fails `electron-rebuild` on Electron 45 (`v8::Object::SetPrototypeV2` /
+`AccessorNameSetterCallbackV2`). Keep `checkout-kiosk` on `44.x` until `nan`
+ships V8 compatibility or `@pokusew/pcsclite` migrates off `nan`.
 
 **Playwright bumps move the bundled Chromium**, which can invalidate the
 `e2e/*.spec.ts-snapshots/` baselines. Regenerate them with the `update_snapshots`

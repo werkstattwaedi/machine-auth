@@ -71,7 +71,8 @@ function printCounts(label: string, counts: Record<FieldClass, number>) {
 }
 
 async function main() {
-  const admin = await import("firebase-admin");
+  const { initializeApp } = await import("firebase-admin/app");
+  const { getFirestore } = await import("firebase-admin/firestore");
 
   const projectId = process.env.FIREBASE_PROJECT_ID;
   if (!projectId) {
@@ -89,8 +90,8 @@ async function main() {
     );
   }
 
-  admin.initializeApp({ projectId });
-  const db = admin.firestore();
+  initializeApp({ projectId });
+  const db = getFirestore();
 
   // `select` keeps every other profile field out of this process.
   const snap = await db.collection("users").select("phone", "email").get();

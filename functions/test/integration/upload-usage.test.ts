@@ -18,8 +18,7 @@
  */
 
 import { expect } from "chai";
-import { Timestamp } from "firebase-admin/firestore";
-import * as admin from "firebase-admin";
+import { Timestamp, type QueryDocumentSnapshot } from "firebase-admin/firestore";
 import {
   setupEmulator,
   clearFirestore,
@@ -139,13 +138,13 @@ async function seedBaseFixtures(opts: { extraMachineId?: string } = {}): Promise
   });
 }
 
-async function getUsageMachineDocs(): Promise<admin.firestore.QueryDocumentSnapshot[]> {
+async function getUsageMachineDocs(): Promise<QueryDocumentSnapshot[]> {
   const db = getFirestore();
   const snap = await db.collection("usage_machine").get();
   return snap.docs;
 }
 
-async function getCheckoutItem(): Promise<admin.firestore.QueryDocumentSnapshot | null> {
+async function getCheckoutItem(): Promise<QueryDocumentSnapshot | null> {
   const db = getFirestore();
   const checkouts = await db.collection("checkouts").where("status", "==", "open").get();
   if (checkouts.empty) return null;

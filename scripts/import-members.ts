@@ -53,7 +53,8 @@ import { config as loadEnv } from "dotenv";
 import * as fs from "fs";
 import * as path from "path";
 import { fileURLToPath } from "url";
-import type { firestore } from "firebase-admin";
+import type { Auth } from "firebase-admin/auth";
+import type { Firestore } from "firebase-admin/firestore";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const argv = process.argv.slice(2);
@@ -319,12 +320,11 @@ function checkDuplicates(rows: ParsedRow[], skipped: SkippedRow[]): ParsedRow[] 
 }
 
 async function checkExistingAccounts(
-  admin: typeof import("firebase-admin"),
-  db: firestore.Firestore,
+  auth: Auth,
+  db: Firestore,
   rows: ParsedRow[],
   skipped: SkippedRow[]
 ): Promise<ParsedRow[]> {
-  const auth = admin.auth();
   const existingEmails = new Set<string>();
 
   // Auth lookup, batched (getUsers accepts up to 100 identifiers).
@@ -414,11 +414,10 @@ function printReport(args: {
 }
 
 async function applyImport(
-  admin: typeof import("firebase-admin"),
-  db: firestore.Firestore,
+  auth: Auth,
+  db: Firestore,
   rows: ParsedRow[]
 ) {
-  const auth = admin.auth();
   const { Timestamp } = await import("firebase-admin/firestore");
   const now = Timestamp.now();
   const lastPaidAt = Timestamp.fromDate(MEMBERSHIP_START);
@@ -501,7 +500,9 @@ async function main() {
       "Usage: npx tsx scripts/import-members.ts <export.txt> [--prod] [--apply]"
     );
   }
-  const admin = await import("firebase-admin");
+  const { cert, getApps, initializeApp } = await import("firebase-admin/app");
+  const { getAuth } = await import("firebase-admin/auth");
+  const { getFirestore } = await import("firebase-admin/firestore");
 
   const projectId = process.env.FIREBASE_PROJECT_ID;
   if (!projectId) {
@@ -523,30 +524,31 @@ async function main() {
     }, Mode: ${APPLY ? "APPLY" : "dry run"}`
   );
 
-  if (!admin.apps.length) {
+  if (!getApps().length) {
     const serviceAccountPath = process.env.GOOGLE_APPLICATION_CREDENTIALS;
     if (emulatorHost) {
-      admin.initializeApp({ projectId });
+      initializeApp({ projectId });
     } else if (serviceAccountPath && fs.existsSync(serviceAccountPath)) {
       console.log(`Using service account: ${serviceAccountPath}`);
       const serviceAccount = JSON.parse(
         fs.readFileSync(serviceAccountPath, "utf8")
       );
-      admin.initializeApp({
-        credential: admin.credential.cert(serviceAccount),
+      initializeApp({
+        credential: cert(serviceAccount),
         projectId,
       });
     } else {
       console.log("Using Application Default Credentials");
-      admin.initializeApp({ projectId });
+      initializeApp({ projectId });
     }
   }
-  const db = admin.firestore();
+  const db = getFirestore();
+  const auth = getAuth();
 
   const { text, encoding } = decodeFile(inputFile);
   const { rows, skipped, totalDataLines } = await parseRows(text);
   const deduped = checkDuplicates(rows, skipped);
-  const toImport = await checkExistingAccounts(admin, db, deduped, skipped);
+  const toImport = await checkExistingAccounts(auth, db, deduped, skipped);
 
   printReport({ encoding, totalDataLines, toImport, skipped });
 
@@ -556,7 +558,7 @@ async function main() {
   }
 
   console.log(`\nApplying: creating ${toImport.length} members...`);
-  await applyImport(admin, db, toImport);
+  await applyImport(auth, db, toImport);
 }
 
 main().catch((err) => {

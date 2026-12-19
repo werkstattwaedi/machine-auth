@@ -2,8 +2,15 @@ import {
   initializeTestEnvironment,
   RulesTestEnvironment,
 } from "@firebase/rules-unit-testing";
-import * as admin from "firebase-admin";
-import { Timestamp } from "firebase-admin/firestore";
+import { getApps, initializeApp } from "firebase-admin/app";
+import { getAuth } from "firebase-admin/auth";
+import {
+  getFirestore as getAdminFirestore,
+  Timestamp,
+  type DocumentReference,
+  type Firestore,
+} from "firebase-admin/firestore";
+import { getStorage } from "firebase-admin/storage";
 
 let testEnv: RulesTestEnvironment;
 
@@ -41,8 +48,8 @@ export async function setupEmulator(): Promise<RulesTestEnvironment> {
   // Initialize Firebase Admin SDK to connect to emulator. The bucket name
   // only has to be *a* name for the Storage emulator (it creates buckets on
   // first write); production resolves it from FIREBASE_CONFIG instead.
-  if (!admin.apps.length) {
-    admin.initializeApp({
+  if (!getApps().length) {
+    initializeApp({
       projectId,
       storageBucket: `${projectId}.firebasestorage.app`,
     });
@@ -59,7 +66,7 @@ export async function setupEmulator(): Promise<RulesTestEnvironment> {
 
 /** The default bucket on the Storage emulator. */
 export function getBucket() {
-  return admin.storage().bucket();
+  return getStorage().bucket();
 }
 
 /**
@@ -92,7 +99,7 @@ export async function teardownEmulator(): Promise<void> {
  * Convert string references to DocumentReferences
  * Special handling for permissions array - converts permission IDs to references
  */
-function convertReferencesToDocRefs(obj: any, db: admin.firestore.Firestore, key?: string): any {
+function convertReferencesToDocRefs(obj: any, db: Firestore, key?: string): any {
   if (typeof obj === 'string' && obj.startsWith('/')) {
     // It's a reference path like "/users/abc123" - convert to DocumentReference
     return db.doc(obj);
@@ -105,7 +112,7 @@ function convertReferencesToDocRefs(obj: any, db: admin.firestore.Firestore, key
         const ref =
           typeof item === 'string'
             ? db.doc(item.startsWith('/') ? item : `/permission/${item}`)
-            : (item as admin.firestore.DocumentReference);
+            : (item as DocumentReference);
         grants[ref.id] = { permission: ref, grantedAt: null, grantedBy: null, source: 'legacy' };
       }
       return grants;
@@ -134,7 +141,7 @@ export async function seedTestData(data: {
   machines?: Record<string, any>;
   authentications?: Record<string, any>;
 }): Promise<void> {
-  const db = admin.firestore();
+  const db = getAdminFirestore();
 
   // Seed permissions first (other collections may reference them)
   if (data.permissions) {
@@ -190,7 +197,7 @@ export async function seedTestData(data: {
  * Get a Firestore instance connected to the emulator
  */
 export function getFirestore() {
-  return admin.firestore();
+  return getAdminFirestore();
 }
 
 /**
@@ -208,7 +215,7 @@ export async function importIdleBareUser(
 ): Promise<void> {
   const hoursAgo = (h: number) =>
     new Date(Date.now() - h * 60 * 60 * 1000).toUTCString();
-  const result = await admin.auth().importUsers([
+  const result = await getAuth().importUsers([
     {
       uid,
       email,

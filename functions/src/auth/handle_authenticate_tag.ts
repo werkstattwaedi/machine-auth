@@ -7,8 +7,7 @@ import {
 } from "../proto/firebase_rpc/auth.js";
 import { Key } from "../proto/common.js";
 import * as logger from "firebase-functions/logger";
-import * as admin from "firebase-admin";
-import { Timestamp } from "firebase-admin/firestore";
+import { getFirestore, Timestamp } from "firebase-admin/firestore";
 import { diversifyKey, KeyName } from "../ntag/key_diversification";
 import { authorizeStep1 } from "../ntag/authorize";
 import { toKeyBytes } from "../ntag/bytebuffer_util";
@@ -56,8 +55,7 @@ export async function handleAuthenticateTag(
   const tokenIdHex = uid.toString("hex");
 
   // Look up token to verify it exists
-  const tokenDoc = await admin
-    .firestore()
+  const tokenDoc = await getFirestore()
     .collection("tokens")
     .doc(tokenIdHex)
     .get();
@@ -98,10 +96,9 @@ export async function handleAuthenticateTag(
   // that auto-deletes abandoned in-progress auth docs holding secret RND
   // material. The handshake completes in seconds; 5 min is generous slack.
   // ttlAt is cleared on successful completion in handleCompleteTagAuth.
-  const authId = admin.firestore().collection("authentications").doc().id;
+  const authId = getFirestore().collection("authentications").doc().id;
   const now = Timestamp.now();
-  await admin
-    .firestore()
+  await getFirestore()
     .collection("authentications")
     .doc(authId)
     .set({

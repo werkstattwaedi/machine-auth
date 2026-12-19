@@ -78,7 +78,8 @@ export function lastGrantFromAudit(
 }
 
 async function main() {
-  const admin = await import("firebase-admin")
+  const { getApps, initializeApp } = await import("firebase-admin/app")
+  const { FieldPath, getFirestore, Timestamp } = await import("firebase-admin/firestore")
 
   const projectId = process.env.FIREBASE_PROJECT_ID
   if (!projectId) throw new Error("FIREBASE_PROJECT_ID not set")
@@ -90,10 +91,9 @@ async function main() {
     )
   }
   console.log(`Project: ${projectId}, Target: ${emulatorHost ?? "REAL PROJECT"}, Dry-run: ${DRY_RUN}`)
-  if (!admin.apps.length) admin.initializeApp({ projectId })
+  if (!getApps().length) initializeApp({ projectId })
 
-  const db = admin.firestore()
-  const { Timestamp } = admin.firestore
+  const db = getFirestore()
 
   let scanned = 0
   let migrated = 0
@@ -104,7 +104,7 @@ async function main() {
 
   let last: FirebaseFirestore.QueryDocumentSnapshot | null = null
   for (;;) {
-    let query = db.collection("users").orderBy(admin.firestore.FieldPath.documentId()).limit(PAGE)
+    let query = db.collection("users").orderBy(FieldPath.documentId()).limit(PAGE)
     if (last) query = query.startAfter(last)
     const snap = await query.get()
     if (snap.empty) break
@@ -164,7 +164,7 @@ async function main() {
     // client wrote with the old shape during the run).
     let after: FirebaseFirestore.QueryDocumentSnapshot | null = null
     for (;;) {
-      let query = db.collection("users").orderBy(admin.firestore.FieldPath.documentId()).limit(PAGE)
+      let query = db.collection("users").orderBy(FieldPath.documentId()).limit(PAGE)
       if (after) query = query.startAfter(after)
       const snap = await query.get()
       if (snap.empty) break

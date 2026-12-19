@@ -97,26 +97,27 @@ function resolveTarget(projectId: string): CallTarget {
 }
 
 async function mintIdToken(target: CallTarget): Promise<string> {
-  const admin = await import("firebase-admin");
-  if (!admin.apps.length) {
+  const { cert, getApps, initializeApp } = await import("firebase-admin/app");
+  const { getAuth } = await import("firebase-admin/auth");
+  if (!getApps().length) {
     const serviceAccountPath = process.env.GOOGLE_APPLICATION_CREDENTIALS;
     if (!PROD_MODE) {
-      admin.initializeApp({ projectId: target.projectId });
+      initializeApp({ projectId: target.projectId });
     } else if (serviceAccountPath && fs.existsSync(serviceAccountPath)) {
       const serviceAccount = JSON.parse(
         fs.readFileSync(serviceAccountPath, "utf8")
       );
-      admin.initializeApp({
-        credential: admin.credential.cert(serviceAccount),
+      initializeApp({
+        credential: cert(serviceAccount),
         projectId: target.projectId,
       });
     } else {
-      admin.initializeApp({ projectId: target.projectId });
+      initializeApp({ projectId: target.projectId });
     }
   }
-  const customToken = await admin
-    .auth()
-    .createCustomToken("privacy-cli", { admin: true });
+  const customToken = await getAuth().createCustomToken("privacy-cli", {
+    admin: true,
+  });
   const res = await fetch(target.signInUrl, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
