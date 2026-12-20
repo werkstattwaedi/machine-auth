@@ -26,7 +26,9 @@ question people keep asking, goes here.
 An analyst needs, on the project: **read** access to the `stats` dataset
 (a `READER` entry in its sharing settings), **`roles/bigquery.jobUser`** to
 run queries, and — to chat with the data agent —
-**`roles/geminidataanalytics.dataAgentUser`** on the agent. Grants are made
+**`roles/geminidataanalytics.dataAgentUser`** on the agent plus
+**`roles/cloudaicompanion.user`** (*Gemini for Google Cloud User*) on the
+project, which turns on Gemini in the console but grants no data access. Grants are made
 by hand by a project owner and noted in the operations repo
 (`docs/gcp-projects.md`). Grant on the dataset, never on a single view:
 `setup-bigquery.ts` re-creates a view when its table gained a column, and a
