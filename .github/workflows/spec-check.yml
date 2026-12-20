@@ -65,7 +65,7 @@ jobs:
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: steps.pr.outputs.skip != 'true'
         with:
           ref: ${{ steps.pr.outputs.head }}
@@ -128,7 +128,7 @@ jobs:
                  | "- \(.tool_name) \(.tool_input | tostring | .[0:200])"' "$RUNNER_TEMP/events.json"
           echo "## Final message"
           jq -r '.[] | select(.type == "result") | .result // ""' "$RUNNER_TEMP/events.json"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && steps.pr.outputs.skip != 'true' && steps.claude.outputs.execution_file != '' }}
         with:
           name: spec-check-transcript
