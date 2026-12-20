@@ -44,7 +44,10 @@ import { config as loadEnv } from "dotenv";
 import * as fs from "fs";
 import * as path from "path";
 import { fileURLToPath } from "url";
-import type { firestore } from "firebase-admin";
+import type {
+  DocumentReference,
+  QueryDocumentSnapshot,
+} from "firebase-admin/firestore";
 import type { UserRecord } from "firebase-admin/auth";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -196,8 +199,11 @@ async function main() {
       "Usage: npx tsx scripts/grant-permission-from-xlsx.ts <file.xlsx> [--permission <id>] [--prod] [--apply]"
     );
   }
-  const admin = await import("firebase-admin");
-  const { FieldValue, Timestamp } = await import("firebase-admin/firestore");
+  const { cert, getApps, initializeApp } = await import("firebase-admin/app");
+  const { getAuth } = await import("firebase-admin/auth");
+  const { FieldValue, getFirestore, Timestamp } = await import(
+    "firebase-admin/firestore"
+  );
   const { findUserDocByEmail, isBareAuthRecord } = await import(
     "../functions/src/auth/identity"
   );
@@ -222,22 +228,22 @@ async function main() {
       `Mode: ${APPLY ? "APPLY" : "dry run"}`
   );
 
-  if (!admin.apps.length) {
+  if (!getApps().length) {
     const sa = process.env.GOOGLE_APPLICATION_CREDENTIALS;
     if (!emulatorHost && sa && fs.existsSync(sa)) {
-      admin.initializeApp({
-        credential: admin.credential.cert(JSON.parse(fs.readFileSync(sa, "utf8"))),
+      initializeApp({
+        credential: cert(JSON.parse(fs.readFileSync(sa, "utf8"))),
         projectId,
       });
     } else {
-      admin.initializeApp({ projectId });
+      initializeApp({ projectId });
     }
   }
-  const db = admin.firestore();
-  const auth = admin.auth();
+  const db = getFirestore();
+  const auth = getAuth();
 
   // Resolve the permission.
-  let permRef: firestore.DocumentReference;
+  let permRef: DocumentReference;
   if (PERMISSION_ID) {
     permRef = db.collection("permission").doc(PERMISSION_ID);
     const snap = await permRef.get();
@@ -263,7 +269,7 @@ async function main() {
   // --apply will do.
   const plans: Plan[] = [...skipped];
   for (const row of rows) {
-    let doc: firestore.QueryDocumentSnapshot | null;
+    let doc: QueryDocumentSnapshot | null;
     try {
       doc = await findUserDocByEmail(db, row.email);
     } catch {
@@ -271,7 +277,7 @@ async function main() {
       continue;
     }
     if (doc) {
-      const perms = (doc.get("permissions") as firestore.DocumentReference[] | undefined) ?? [];
+      const perms = (doc.get("permissions") as DocumentReference[] | undefined) ?? [];
       if (perms.some((p) => p.isEqual(permRef))) {
         plans.push({ kind: "has", row, uid: doc.id });
       } else {

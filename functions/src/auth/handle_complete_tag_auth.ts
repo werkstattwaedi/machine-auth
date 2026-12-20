@@ -8,7 +8,7 @@ import {
 } from "../proto/firebase_rpc/auth.js";
 import { Key } from "../proto/common.js";
 import * as logger from "firebase-functions/logger";
-import * as admin from "firebase-admin";
+import { getFirestore } from "firebase-admin/firestore";
 import { diversifyKey, KeyName } from "../ntag/key_diversification";
 import { authorizeStep2 } from "../ntag/authorize";
 import { toKeyBytes } from "../ntag/bytebuffer_util";
@@ -75,8 +75,7 @@ export async function handleCompleteTagAuth(
 
   try {
     // Get authentication record
-    const authDoc = await admin
-      .firestore()
+    const authDoc = await getFirestore()
       .collection("authentications")
       .doc(authId)
       .get();
@@ -128,8 +127,7 @@ export async function handleCompleteTagAuth(
     // Clear the crypto state (auth is now complete). Also clear ttlAt so
     // Firestore TTL does not GC the completed record (the abandoned-record
     // hygiene policy only targets in-progress docs).
-    await admin
-      .firestore()
+    await getFirestore()
       .collection("authentications")
       .doc(authId)
       .update({
@@ -158,8 +156,7 @@ export async function handleCompleteTagAuth(
 
     // Delete the authentication record on failure
     try {
-      await admin
-        .firestore()
+      await getFirestore()
         .collection("authentications")
         .doc(authId)
         .delete();

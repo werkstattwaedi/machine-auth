@@ -8,8 +8,8 @@
  */
 
 import { expect } from "chai";
-import * as admin from "firebase-admin";
-import { Timestamp } from "firebase-admin/firestore";
+import { getFirestore, Timestamp, type Firestore } from "firebase-admin/firestore";
+import { getStorage } from "firebase-admin/storage";
 import {
   setupEmulator,
   clearFirestore,
@@ -29,11 +29,11 @@ function ts(iso: string): Timestamp {
 describe("privacy trim (integration)", function () {
   this.timeout(20000);
 
-  let db: admin.firestore.Firestore;
+  let db: Firestore;
 
   before(async () => {
     await setupEmulator();
-    db = admin.firestore();
+    db = getFirestore();
   });
 
   beforeEach(async () => {
@@ -229,7 +229,7 @@ describe("privacy trim (integration)", function () {
 
     // PDF escrow: moved, not deleted.
     expect((await getBucket().file("invoices/b-old.pdf").exists())[0]).to.equal(false);
-    const archive = admin.storage().bucket("oww-maco-invoice-archive");
+    const archive = getStorage().bucket("oww-maco-invoice-archive");
     expect((await archive.file("invoices/b-old.pdf").exists())[0]).to.equal(true);
     expect(outcome.archivedPdfs).to.equal(1);
 
@@ -270,8 +270,7 @@ describe("privacy trim (integration)", function () {
     await seedFreshWatermarks();
     // Simulate: previous run copied to the archive, crashed before source
     // delete. The retry must treat "already archived" as success.
-    await admin
-      .storage()
+    await getStorage()
       .bucket("oww-maco-invoice-archive")
       .file("invoices/b-old.pdf")
       .save(Buffer.from("%PDF-old"));

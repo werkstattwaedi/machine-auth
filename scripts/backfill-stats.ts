@@ -47,7 +47,8 @@ loadEnv({
 });
 
 async function main() {
-  const admin = await import("firebase-admin");
+  const { cert, getApps, initializeApp } = await import("firebase-admin/app");
+  const { getFirestore } = await import("firebase-admin/firestore");
 
   const projectId = process.env.FIREBASE_PROJECT_ID;
   if (!projectId) {
@@ -74,22 +75,22 @@ async function main() {
     `Project: ${projectId}, Target: ${emulatorHost ?? "PRODUCTION"}, Dry-run: ${DRY_RUN}`
   );
 
-  if (!admin.apps.length) {
+  if (!getApps().length) {
     const serviceAccountPath = process.env.GOOGLE_APPLICATION_CREDENTIALS;
     if (emulatorHost) {
-      admin.initializeApp({ projectId });
+      initializeApp({ projectId });
     } else if (serviceAccountPath && fs.existsSync(serviceAccountPath)) {
       console.log(`Using service account: ${serviceAccountPath}`);
       const serviceAccount = JSON.parse(
         fs.readFileSync(serviceAccountPath, "utf8")
       );
-      admin.initializeApp({
-        credential: admin.credential.cert(serviceAccount),
+      initializeApp({
+        credential: cert(serviceAccount),
         projectId,
       });
     } else {
       console.log("Using Application Default Credentials");
-      admin.initializeApp({ projectId });
+      initializeApp({ projectId });
     }
   }
 
@@ -102,7 +103,7 @@ async function main() {
   const datasetId = process.env.STATS_DATASET ?? "stats";
   const countingSink = DRY_RUN ? new CountingSink() : null;
   const sink = countingSink ?? (await makeBigQuerySink(datasetId, projectId));
-  const db = admin.firestore();
+  const db = getFirestore();
   // Dry-run: in-memory cursor only — the real export_state stays untouched.
   const stateStore = DRY_RUN ? memoryStateStore(db) : undefined;
 

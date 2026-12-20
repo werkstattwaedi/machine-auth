@@ -4,9 +4,15 @@ import {
   MachineUsage,
 } from "../proto/firebase_rpc/usage.js";
 import * as logger from "firebase-functions/logger";
-import * as admin from "firebase-admin";
 import * as crypto from "crypto";
-import { Timestamp, FieldValue } from "firebase-admin/firestore";
+import {
+  getFirestore,
+  Timestamp,
+  FieldValue,
+  type DocumentReference,
+  type Firestore,
+  type QueryDocumentSnapshot,
+} from "firebase-admin/firestore";
 import {
   defaultOwnerUsageType,
   deriveVisitUsageType,
@@ -61,7 +67,7 @@ export async function handleUploadUsage(
     throw new Error("Missing machine ID in usage history");
   }
 
-  const db = admin.firestore();
+  const db = getFirestore();
   const machineRef = db.collection("machine").doc(machineId);
 
   // Load machine doc to get workshop for denormalization
@@ -197,8 +203,8 @@ function deriveUsageId(authId: string, machineId: string, checkInUnix: number): 
  * 6. Set usage_machine.checkoutItemRef to the checkout item
  */
 async function accumulateUsageIntoCheckout(
-  db: admin.firestore.Firestore,
-  machineRef: admin.firestore.DocumentReference,
+  db: Firestore,
+  machineRef: DocumentReference,
   machineData: MachineEntity | null,
   newRecords: MachineUsage[],
 ): Promise<void> {
@@ -256,9 +262,9 @@ async function accumulateUsageIntoCheckout(
 }
 
 async function accumulateForUser(
-  db: admin.firestore.Firestore,
+  db: Firestore,
   userId: string,
-  catalogRef: admin.firestore.DocumentReference,
+  catalogRef: DocumentReference,
   catalogData: CatalogEntity,
   workshop: string,
 ): Promise<void> {
@@ -324,7 +330,7 @@ async function accumulateForUser(
     .limit(1)
     .get();
 
-  let checkoutRef: admin.firestore.DocumentReference;
+  let checkoutRef: DocumentReference;
   if (checkoutsQuery.empty) {
     checkoutRef = db.collection("checkouts").doc();
     await checkoutRef.set({
@@ -370,7 +376,7 @@ async function accumulateForUser(
 
   // Query all unlinked usage for this user across machines sharing this catalog template
   // Firestore 'in' operator supports max 30 values per query
-  const unlinkedDocs: admin.firestore.QueryDocumentSnapshot[] = [];
+  const unlinkedDocs: QueryDocumentSnapshot[] = [];
   let totalHours = 0;
   for (let i = 0; i < machineRefs.length; i += 30) {
     const chunk = machineRefs.slice(i, i + 30);
@@ -401,7 +407,7 @@ async function accumulateForUser(
   totalHours = Math.round(totalHours * 100) / 100;
   const totalPrice = Math.round(totalHours * unitPrice * 100) / 100;
 
-  let itemRef: admin.firestore.DocumentReference;
+  let itemRef: DocumentReference;
   if (itemsQuery.empty) {
     itemRef = await checkoutRef.collection("items").add({
       workshop,
@@ -488,8 +494,8 @@ export function ownerSwitchForMachineTime(
  * concurrent edit with the roster read earlier.
  */
 async function switchOwnerForMachineTime(
-  db: admin.firestore.Firestore,
-  checkoutRef: admin.firestore.DocumentReference,
+  db: Firestore,
+  checkoutRef: DocumentReference,
   ownerUsageType: UsageType,
 ): Promise<void> {
   await db.runTransaction(async (tx) => {

@@ -37,7 +37,8 @@ loadEnv({
 });
 
 async function main() {
-  const admin = await import("firebase-admin");
+  const { initializeApp } = await import("firebase-admin/app");
+  const { getFirestore } = await import("firebase-admin/firestore");
 
   const projectId = process.env.FIREBASE_PROJECT_ID;
   if (!projectId) {
@@ -55,8 +56,8 @@ async function main() {
     );
   }
 
-  admin.initializeApp({ projectId });
-  const db = admin.firestore();
+  initializeApp({ projectId });
+  const db = getFirestore();
 
   const snap = await db.collection("catalog").get();
   const byCode = new Map<string, Array<{ id: string; name: string }>>();

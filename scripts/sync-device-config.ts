@@ -102,9 +102,10 @@ interface MachineData {
 }
 
 async function getFirestoreData(deviceId: string) {
-  const admin = await import("firebase-admin");
+  const { cert, getApps, initializeApp } = await import("firebase-admin/app");
+  const { getFirestore } = await import("firebase-admin/firestore");
 
-  if (!admin.apps.length) {
+  if (!getApps().length) {
     const projectId = process.env.FIREBASE_PROJECT_ID;
     if (!projectId) {
       throw new Error("FIREBASE_PROJECT_ID not set in .env file");
@@ -118,23 +119,23 @@ async function getFirestoreData(deviceId: string) {
     const serviceAccountPath = process.env.GOOGLE_APPLICATION_CREDENTIALS;
     if (emulatorHost) {
       // Emulator doesn't need credentials
-      admin.initializeApp({ projectId });
+      initializeApp({ projectId });
     } else if (serviceAccountPath && fs.existsSync(serviceAccountPath)) {
       console.log(`Using service account: ${serviceAccountPath}`);
       const serviceAccount = JSON.parse(
         fs.readFileSync(serviceAccountPath, "utf8")
       );
-      admin.initializeApp({
-        credential: admin.credential.cert(serviceAccount),
+      initializeApp({
+        credential: cert(serviceAccount),
         projectId,
       });
     } else {
       console.log("Using Application Default Credentials");
-      admin.initializeApp({ projectId });
+      initializeApp({ projectId });
     }
   }
 
-  const db = admin.firestore();
+  const db = getFirestore();
 
   console.log(`Reading maco/${deviceId}...`);
   const macoDoc = await db.collection("maco").doc(deviceId).get();

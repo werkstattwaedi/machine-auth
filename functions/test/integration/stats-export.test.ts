@@ -8,8 +8,7 @@
  */
 
 import { expect } from "chai";
-import * as admin from "firebase-admin";
-import { Timestamp } from "firebase-admin/firestore";
+import { getFirestore, Timestamp, type Firestore } from "firebase-admin/firestore";
 import {
   setupEmulator,
   clearFirestore,
@@ -35,11 +34,11 @@ function ts(iso: string): Timestamp {
 describe("stats export (integration)", function () {
   this.timeout(10000);
 
-  let db: admin.firestore.Firestore;
+  let db: Firestore;
 
   before(async () => {
     await setupEmulator();
-    db = admin.firestore();
+    db = getFirestore();
   });
 
   beforeEach(async () => {

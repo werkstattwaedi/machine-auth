@@ -58,8 +58,8 @@ const FORMAT_MARKER = "shifted-v1";
 const CHUNK = 400; // Firestore batch limit is 500
 
 async function main() {
-  const admin = await import("firebase-admin");
-  const { FieldValue } = await import("firebase-admin/firestore");
+  const { cert, getApps, initializeApp } = await import("firebase-admin/app");
+  const { FieldValue, getFirestore } = await import("firebase-admin/firestore");
 
   const projectId = process.env.FIREBASE_PROJECT_ID;
   if (!projectId) {
@@ -79,24 +79,24 @@ async function main() {
     `Project: ${projectId}, Target: ${emulatorHost ?? "PRODUCTION"}, Dry-run: ${DRY_RUN}`,
   );
 
-  if (!admin.apps.length) {
+  if (!getApps().length) {
     const serviceAccountPath = process.env.GOOGLE_APPLICATION_CREDENTIALS;
     if (emulatorHost) {
-      admin.initializeApp({ projectId });
+      initializeApp({ projectId });
     } else if (serviceAccountPath && fs.existsSync(serviceAccountPath)) {
       console.log(`Using service account: ${serviceAccountPath}`);
       const serviceAccount = JSON.parse(fs.readFileSync(serviceAccountPath, "utf8"));
-      admin.initializeApp({
-        credential: admin.credential.cert(serviceAccount),
+      initializeApp({
+        credential: cert(serviceAccount),
         projectId,
       });
     } else {
       console.log("Using Application Default Credentials");
-      admin.initializeApp({ projectId });
+      initializeApp({ projectId });
     }
   }
 
-  const db = admin.firestore();
+  const db = getFirestore();
   const configRef = db.doc("config/billing");
   const configSnap = await configRef.get();
   const config = configSnap.data() ?? {};

@@ -10,8 +10,9 @@
  */
 
 import { expect } from "chai";
-import * as admin from "firebase-admin";
-import { Timestamp } from "firebase-admin/firestore";
+import { getAuth } from "firebase-admin/auth";
+import { getFirestore, Timestamp, type Firestore } from "firebase-admin/firestore";
+import { getStorage } from "firebase-admin/storage";
 import {
   setupEmulator,
   clearFirestore,
@@ -56,11 +57,11 @@ async function expectHttpsError(
 describe("privacy erase (integration)", function () {
   this.timeout(20000);
 
-  let db: admin.firestore.Firestore;
+  let db: Firestore;
 
   before(async () => {
     await setupEmulator();
-    db = admin.firestore();
+    db = getFirestore();
     process.env.STATS_SUBJECT_SALT = SALT;
   });
 
@@ -68,7 +69,7 @@ describe("privacy erase (integration)", function () {
     await clearFirestore();
     await clearStorage();
     try {
-      await admin.auth().deleteUser("u1");
+      await getAuth().deleteUser("u1");
     } catch {
       // not present — fine
     }
@@ -81,7 +82,7 @@ describe("privacy erase (integration)", function () {
   function deps(sink = new InMemorySink()): EraseDeps & { sink: InMemorySink } {
     return {
       db,
-      auth: admin.auth(),
+      auth: getAuth(),
       salt: SALT,
       sink,
       actorUid: "admin-1",
@@ -90,7 +91,7 @@ describe("privacy erase (integration)", function () {
 
   /** Full graph for subject u1 plus bystander u2. */
   async function seedGraph(): Promise<void> {
-    await admin.auth().createUser({ uid: "u1", email: "u1@example.com" });
+    await getAuth().createUser({ uid: "u1", email: "u1@example.com" });
     const u1 = db.doc("users/u1");
     const u2 = db.doc("users/u2");
     await u1.set({
@@ -319,13 +320,13 @@ describe("privacy erase (integration)", function () {
     expect((await db.doc("memberships/m-u1-old").get()).exists).to.equal(false);
     expect((await db.doc("memberships/m-u1-old/invites/inv2").get()).exists).to.equal(false);
     await expectHttpsError(
-      admin.auth().getUser("u1") as unknown as Promise<unknown>,
+      getAuth().getUser("u1") as unknown as Promise<unknown>,
       "auth/user-not-found"
     );
 
     // PDF moved to the archive bucket, gone from the live bucket.
     expect((await getBucket().file("invoices/b1.pdf").exists())[0]).to.equal(false);
-    const archive = admin.storage().bucket("oww-maco-invoice-archive");
+    const archive = getStorage().bucket("oww-maco-invoice-archive");
     expect((await archive.file("invoices/b1.pdf").exists())[0]).to.equal(true);
 
     // u2's checkout survives with Erika's persons[] entry redacted and the
@@ -429,7 +430,7 @@ describe("privacy erase (integration)", function () {
   });
 
   for (const [name, seed] of Object.entries({
-    "open checkout": async (db2: admin.firestore.Firestore) => {
+    "open checkout": async (db2: Firestore) => {
       await db2.doc("checkouts/co-open").set({
         userId: db2.doc("users/u1"),
         status: "open",
@@ -442,7 +443,7 @@ describe("privacy erase (integration)", function () {
       });
     },
     // Paid at the Wallee terminal, Wallee's confirmation pending (#812).
-    "checkout awaiting payment": async (db2: admin.firestore.Firestore) => {
+    "checkout awaiting payment": async (db2: Firestore) => {
       await db2.doc("checkouts/co-await").set({
         userId: db2.doc("users/u1"),
         status: "awaiting_payment",
@@ -454,7 +455,7 @@ describe("privacy erase (integration)", function () {
         modifiedAt: Timestamp.now(),
       });
     },
-    "person in someone else's checkout awaiting payment": async (db2: admin.firestore.Firestore) => {
+    "person in someone else's checkout awaiting payment": async (db2: Firestore) => {
       await db2.doc("checkouts/co-await-other").set({
         userId: db2.doc("users/someone-else"),
         status: "awaiting_payment",
@@ -466,7 +467,7 @@ describe("privacy erase (integration)", function () {
         modifiedAt: Timestamp.now(),
       });
     },
-    "unpaid bill": async (db2: admin.firestore.Firestore) => {
+    "unpaid bill": async (db2: Firestore) => {
       await db2.doc("bills/b-open").set({
         userId: db2.doc("users/u1"),
         referenceNumber: 260101,
@@ -477,7 +478,7 @@ describe("privacy erase (integration)", function () {
         paidVia: null,
       });
     },
-    "active owned membership": async (db2: admin.firestore.Firestore) => {
+    "active owned membership": async (db2: Firestore) => {
       await db2.doc("memberships/m-u1").set({
         type: "single",
         status: "active",
