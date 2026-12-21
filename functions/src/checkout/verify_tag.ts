@@ -31,6 +31,7 @@ import {
   landsOnGreeting,
   loadVisitsForGreeting,
 } from "./kiosk_greeting";
+import { loadGreetingMaterial } from "../greetings/choose_greeting";
 import { mintBadgeVoucher } from "../badge/voucher";
 import type { TokenEntity, UserEntity } from "../types/firestore_entities";
 
@@ -242,6 +243,9 @@ export async function handleVerifyTagCheckout(
   // rejection unhandled.
   profile.catch(() => undefined);
   const ownVisits = loadVisitsForGreeting(userRef);
+  // Started for every tap, before it is known whether this one greets: two
+  // small reads, against a wait at the end.
+  const material = loadGreetingMaterial(now);
 
   // Step 3: Verify SDM read counter is monotonically increasing (replay defense).
   // We read+write atomically so two concurrent requests with the same counter
@@ -283,6 +287,7 @@ export async function handleVerifyTagCheckout(
           activeMembership: payload.activeMembership,
           visits,
           badgeUngreeted,
+          material,
           now,
         })
       : null,

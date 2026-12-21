@@ -2,55 +2,39 @@
 // SPDX-License-Identifier: MIT
 
 import { expect } from "chai";
-import {
-  builtInContent,
-  fillContent,
-  landsOnGreeting,
-  type GreetingContent,
-} from "./kiosk_greeting";
+import { DEFAULT_GREETING_TINT } from "@oww/shared";
+import { landsOnGreeting, withCountdown } from "./kiosk_greeting";
+import type { ChosenGreeting } from "../greetings/choose_greeting";
 import type { OwnVisit } from "./greeting_context";
 
-const ctx = (
-  presenceDays: number,
-  situation?: "firstBadge" | "newBadge" | "membership"
-) => ({ firstName: "Mira", presenceDays, dayNumber: presenceDays + 1, situation });
+const CHOSEN: ChosenGreeting = {
+  layout: "standard",
+  title: "Hoi Mira!",
+  line: "Schön, bisch da.",
+  tiles: null,
+  illustrationSvg: null,
+  tint: DEFAULT_GREETING_TINT,
+};
 
-describe("fillContent", () => {
+describe("withCountdown", () => {
   it("gives newcomers 8 s and the how-to, and regulars 5 s", () => {
-    const fifthDay = fillContent(ctx(4), builtInContent(undefined));
-    expect(fifthDay.countdownSeconds).to.equal(8);
-    expect(fifthDay.howto).to.be.a("string");
-    const sixthDay = fillContent(ctx(5), builtInContent(undefined));
-    expect(sixthDay.countdownSeconds).to.equal(5);
-    expect(sixthDay.howto).to.equal(null);
+    expect(withCountdown(CHOSEN, "So geht's", null, 4)).to.deep.equal({
+      ...CHOSEN,
+      countdownSeconds: 8,
+      howto: "So geht's",
+    });
+    expect(withCountdown(CHOSEN, "So geht's", "newBadge", 5)).to.deep.equal({
+      ...CHOSEN,
+      countdownSeconds: 5,
+      howto: null,
+    });
   });
 
   it("never counts down on a first badge, whatever the content", () => {
-    for (const content of [
-      builtInContent("firstBadge"),
-      builtInContent(undefined),
-    ]) {
-      const g = fillContent(ctx(0, "firstBadge"), content);
-      expect(g.countdownSeconds).to.equal(null);
-      expect(g.howto).to.equal(null);
+    for (const layout of ["standard", "wimpel", "steps"] as const) {
+      const greeting = withCountdown({ ...CHOSEN, layout }, "So geht's", "firstBadge", 0);
+      expect(greeting).to.deep.include({ countdownSeconds: null, howto: null });
     }
-  });
-
-  it("fills every slot", () => {
-    const content: GreetingContent = {
-      ...builtInContent(undefined),
-      layout: "steps",
-      text: {
-        title: "Hoi {name}!",
-        line: "Tag {n}",
-        tiles: [{ heading: "{n}", text: "{name}" }],
-      },
-    };
-    expect(fillContent(ctx(9), content)).to.deep.include({
-      title: "Hoi Mira!",
-      line: "Tag 10",
-      tiles: [{ heading: "10", text: "Mira" }],
-    });
   });
 });
 

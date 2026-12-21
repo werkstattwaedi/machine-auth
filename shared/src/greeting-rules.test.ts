@@ -215,6 +215,15 @@ describe("pickGreeting", () => {
     expect(pickGreeting(ctx(), [])).toBeNull()
   })
 
+  it("shows a first badge only what was written for it", () => {
+    const everyday = rule("everyday")
+    const first = ctx({ situation: "firstBadge", dayNumber: 1 })
+    expect(pickGreeting(first, [everyday, rule("day-1", { when: { dayNumber: [1] } })])).toBeNull()
+    const explains = rule("first", { rank: 1, when: { situation: "firstBadge" } })
+    expect(matchingGreetingRules(first, [everyday, explains]).map((r) => r.id)).toEqual(["first"])
+    expect(pickGreeting(ctx({ situation: "newBadge" }), [everyday])?.rule.id).toBe("everyday")
+  })
+
   it("stays the same all day and doesn't depend on the rules' order", () => {
     const rules = [rule("a", { texts: texts(3) }), rule("b", { weight: 2 }), rule("c")]
     const morning = pickGreeting(ctx(), rules)

@@ -13,6 +13,8 @@
 import { businessDayKey, workshopHour } from "./business-day"
 import { hasOwn, isIntegerIn, isPlainObject } from "./greeting-util"
 import {
+  BUILT_IN_FIRST_BADGE,
+  BUILT_IN_GREETING,
   GREETING_LAYOUTS,
   type GreetingDate,
   type GreetingLayoutId,
@@ -369,6 +371,10 @@ export function isKnownGreetingRule(rule: unknown): rule is GreetingRule {
 /**
  * Every active rule that matches, the winning rank first — the ones after it
  * are the competitors the editor's preview lists.
+ *
+ * On a badge's first screen only rules written for it take part. An everyday
+ * «Los gaht's!» would match too once the first-badge rule is switched off,
+ * and the newcomer would never learn how a visit starts (KIO-37).
  */
 export function matchingGreetingRules(
   ctx: GreetingContext,
@@ -376,7 +382,11 @@ export function matchingGreetingRules(
 ): GreetingRuleWithId[] {
   return rules
     .filter(
-      (rule) => isKnownGreetingRule(rule) && rule.active && matchesGreetingWhen(rule.when, ctx)
+      (rule) =>
+        isKnownGreetingRule(rule) &&
+        rule.active &&
+        (ctx.situation !== "firstBadge" || rule.when.situation === "firstBadge") &&
+        matchesGreetingWhen(rule.when, ctx)
     )
     .sort((a, b) => a.rank - b.rank || compareStrings(a.id, b.id))
 }
@@ -397,6 +407,16 @@ export function pickGreeting(
     matching.filter((rule) => rule.rank === matching[0].rank)
   )
   return walk[((ctx.dayNumber % walk.length) + walk.length) % walk.length]
+}
+
+/** What to show when `pickGreeting` finds nothing (KIO-37, KIO-41). */
+export function builtInGreeting(situation: GreetingSituation | null | undefined): {
+  layout: GreetingLayoutId
+  text: GreetingText
+} {
+  return situation === "firstBadge"
+    ? { layout: "steps", text: BUILT_IN_FIRST_BADGE }
+    : { layout: "standard", text: BUILT_IN_GREETING }
 }
 
 /**

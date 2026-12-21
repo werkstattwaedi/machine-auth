@@ -26,7 +26,7 @@ built-in texts) plus this table. Change it only together with everyone using it.
 | `greeting_illustrations/{id}` | `GreetingIllustration` + `modifiedBy`, `modifiedAt` |
 | `config/greetings` | `GreetingSettings` |
 | `config/greetingsVersion` | `{ version: number }`, incremented by every write above |
-| `config/greetingWeather` | `WeatherMeasurement` + `fetchedAt`, function-written |
+| `config/greetingWeather` | `WeatherMeasurement` + `fetchedAt`, `attemptedAt`, function-written; measurement fields null until a first fetch succeeded |
 | `tokens/{id}.firstGreetedAt` | Timestamp, function-written |
 | `users/{id}.celebratedMembershipId` | string, function-written |
 

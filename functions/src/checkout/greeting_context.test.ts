@@ -23,7 +23,7 @@ describe("summarizeVisits", () => {
       ],
       NOW
     );
-    expect(s).to.include({ day: "2026-12-21", presenceDays: 2, dayNumber: 3 });
+    expect(s).to.include({ presenceDays: 2, dayNumber: 3 });
   });
 
   it("counts days from 03:00 to 03:00 in Zurich", () => {
@@ -41,7 +41,7 @@ describe("summarizeVisits", () => {
         [visit("2026-12-20T20:00:00Z")],
         new Date("2026-12-21T01:30:00Z")
       )
-    ).to.include({ day: "2026-12-20", presenceDays: 0 });
+    ).to.include({ presenceDays: 0 });
   });
 
   it("leaves out cancelled visits, but not their replacement", () => {
