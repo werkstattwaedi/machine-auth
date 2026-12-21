@@ -74,7 +74,7 @@ describe("validateGreetingSvg", () => {
     });
 
     it("counts bytes, not characters, against the limit", () => {
-      const fill = (n: number) => wrap(`<text>${"ä".repeat(n)}</text>`);
+      const fill = (n: number) => wrap(`<!--${"ä".repeat(n)}-->`);
       const room = Math.floor((MAX_SVG_BYTES - Buffer.byteLength(fill(0))) / 2);
       expect(validateGreetingSvg(fill(room)).ok).to.equal(true);
       expect(refusal(fill(room + 1))).to.match(/100 KB/);
@@ -153,8 +153,8 @@ describe("validateGreetingSvg", () => {
       "url with a CSS escape": [css(".a{fill:u\\72l(//evil.example)}"), /Backslash/],
       "a CSS escape in an attribute": [wrap('<rect fill="u\\72l(//evil.example)"/>'), /Backslash/],
       "a CSS escape in a style attribute": [wrap('<g style="f\\69ll:red"/>'), /Backslash/],
-      "image-set": [css('.a{mask:image-set("a.png" 1x)}'), /image-set/],
-      "-webkit-image-set": [css('.a{mask:-webkit-image-set("a.png" 1x)}'), /image-set/],
+      "image-set": [css('.a{fill:image-set("a.png" 1x)}'), /image-set/],
+      "-webkit-image-set": [css('.a{fill:-webkit-image-set("a.png" 1x)}'), /image-set/],
       "src()": [css('.a{fill:src("a")}'), /src\(\)/],
       "url in a variable": [css(".a{--x:url(#g);fill:var(--x)}", GRADIENT), /CSS-Variablen/],
       "url in keyframes": [css("@keyframes k{to{fill:url(#g)}}", GRADIENT), /@keyframes/],
@@ -176,7 +176,7 @@ describe("validateGreetingSvg", () => {
       "an unknown property": [css(".a{background:red}"), /background/],
       "filter": [css(".a{filter:blur(9px)}"), /filter/],
       "behavior": [wrap('<g style="behavior:x"/>'), /behavior/],
-      "expression()": [css(".a{width:expression(alert(1))}"), /expression/],
+      "expression()": [css(".a{opacity:expression(alert(1))}"), /expression/],
       "nested rules": [css(".a{.b{fill:red}}"), /Klammern/],
       "an unclosed rule": [css(".a{fill:red"), /Klammern/],
       "a stray bracket": [css(".a{fill:red}}"), /Klammern/],
@@ -229,9 +229,74 @@ describe("validateGreetingSvg", () => {
       "deep nesting": [wrap("<g>".repeat(40) + "</g>".repeat(40)), /verschachtelt/],
       "variables made of variables": [css(".a{--a:1;--b:var(--a) var(--a)}"), /--b/],
       "huge numbers": [wrap('<path d="M0 0H1e9"/>'), /zu gross/],
-      "tiny dashes": [wrap('<path d="M0 0H9" stroke-dasharray=".0001"/>'), /zu kurz/],
+      "tiny dashes": [wrap('<path d="M0 0H9" stroke-dasharray=".00001"/>'), /zu aufwendig/],
       "tiny dashes behind a variable": [css(".a{--d:.0001;stroke-dasharray:var(--d)}"), /nur Zahlen/],
-      "a huge pathLength": [wrap('<path d="M0 0H9" pathLength="99999"/>'), /pathLength/],
+      "a huge pathLength": [
+        wrap(`<path id="a" d="M0 0H9" pathLength="99999" stroke-dasharray="1"/>${'<use href="#a"/>'.repeat(9)}`),
+        /zu aufwendig/,
+      ],
+      "fine dashes, repeated": [
+        wrap(`<path id="a" d="M0 0H300V200H0V0" stroke-dasharray=".1"/>${'<use href="#a"/>'.repeat(100)}`),
+        /zu aufwendig/,
+      ],
+      "fine dashes that a repeated path inherits": [
+        wrap(
+          `<path id="a" class="x" d="M0 0H300V200H0V0"/><g style="stroke-dasharray:.1">${'<use href="#a"/>'.repeat(100)}</g>`
+        ),
+        /zu aufwendig/,
+      ],
+      "fine dashes from a class": [
+        css(".a{stroke-dasharray:0,0,0,.1}", '<g class="a"><path d="M0 0H9000V9000"/></g>'),
+        /zu aufwendig/,
+      ],
+      "dashes along mirrored curves": [
+        wrap(`<path d="M0 0Q9999 9999 0 0${"T0 0".repeat(500)}" stroke-dasharray="1"/>`),
+        /zu aufwendig/,
+      ],
+      "dashes of nothing": [wrap('<path stroke-dasharray="0 0"/>'), /alle null/],
+      "dashes in keyframes": [css("@keyframes k{to{stroke-dasharray:1}}"), /keyframes/],
+      "a long path, repeated": [
+        wrap(`<path id="a" d="M0 0${"L9 9".repeat(6000)}"/>${'<use href="#a"/>'.repeat(1900)}`),
+        /zu aufwendig/,
+      ],
+      "a long path from the stylesheet": [css(".a{d:path('M0 0')}"), /«d»/],
+      "a long value in the stylesheet": [css(`.a{offset-path:path("${"M0 0".repeat(200)}")}`), /zu lang/],
+      "many animations at once": [css(`.a{animation:${"k 1s,".repeat(9)}k 1s}`), /höchstens 4/],
+      "a gradient of many colours": [
+        wrap(`<linearGradient id="g">${"<stop/>".repeat(40)}</linearGradient>`),
+        /32 Farben/,
+      ],
+      "a mask on every level by inherit": [
+        wrap(
+          `<mask id="m"><rect/></mask><g mask="url(#m)">${'<g mask="inherit">'.repeat(10)}<rect/>${"</g>".repeat(11)}`
+        ),
+        /«mask»/,
+      ],
+    });
+
+    for (const property of ["mask", "clip-path"]) {
+      for (const value of ["inherit", "INHERIT", "unset", "revert", "revert-layer", "var(--q)", "var(--q,inherit)", "url(#m) var(--q)"]) {
+        it(`${property}: ${value}`, () => {
+          const mask = '<clipPath id="m"><rect/></clipPath><g class="a"/>';
+          for (const svg of [
+            wrap(`${mask}<g ${property}="${value}"/>`),
+            wrap(`${mask}<g style="--q:inherit;${property}:${value}"/>`),
+            css(`.a{${property.toUpperCase()}:${value}}`, mask),
+            css(`.a{${property}/**/:/**/${value} !important}`, mask),
+            css(`@keyframes k{to{${property}:${value}}}`, mask),
+          ]) {
+            expect(refusal(svg), svg).to.match(/«(mask|clip-path)» darf nur/);
+          }
+        });
+      }
+    }
+
+    it("accepts dashes as pictures use them", () => {
+      const lines = '<path class="a" pathLength="1" d="M0 0L300 200"/>'.repeat(50);
+      expect(refusal(css(".a{stroke-dasharray:1 1.2}", lines))).to.equal("(accepted)");
+      expect(
+        refusal(wrap('<path d="M10 200H300V20S40 9 20 200" stroke-dasharray="4 3"/>'.repeat(9)))
+      ).to.equal("(accepted)");
     });
 
     it("stays fast on input made to backtrack", function () {
