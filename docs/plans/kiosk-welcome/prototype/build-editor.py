@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 # Copyright Offene Werkstatt Wädenswil
 # SPDX-License-Identifier: MIT
-"""Builds editor.html from editor.src.html, the motif blocks of motive.html, the logo
+"""Builds editor.html from editor.src.html, the motif blocks of the seed (scripts/seed-data/greetings), the logo
 of ablauf.html and the greeting catalog. Usage: build-editor.py <lucide icons dir>"""
 import json, pathlib, re, sys
 here = pathlib.Path(__file__).parent
-src, mot = (here / "editor.src.html").read_text(), (here / "motive.html").read_text()
+seed = here / "../../../../scripts/seed-data/greetings"
+src, mot = (here / "editor.src.html").read_text(), (seed / "motive.html").read_text()
 css = [m for m in re.findall(r"<style>\n?(.*?)</style>", mot, re.S) if "@keyframes ga-pop" in m]
 js = re.search(r"<script>\n?(.*?)</script>\s*<script>", mot, re.S)[1]
 logo = re.search(r'const LOGO = "([^"]+)"', (here / "ablauf.html").read_text())[1]
-g = json.loads((here / "../greetings/greetings.json").read_text())
+g = json.loads((seed / "greetings.json").read_text())
 
 NAMES = {"membership": "Mitgliedschaft", "new-badge": "Neues Badge", "milestone-5": "5. Besuch", "milestone-10": "10. und 25. Besuch", "milestone-50": "50. und 75. Besuch", "milestone-100": "Ab 100 Besuchen",
   "day-keramik": "Welttag der Keramik", "day-holz": "Welttag des Holzes", "day-kunst": "Welttag der Kunst", "day-idee": "Tag der Kreativität", "day-licht": "Tag des Lichts", "day-handwerk": "Welttag des Handwerks", "day-stricken": "Tag des Strickens", "day-stein": "Tag der Geodiversität", "day-reparatur": "Reparaturtag", "day-freiwillige": "Tag der Freiwilligen",

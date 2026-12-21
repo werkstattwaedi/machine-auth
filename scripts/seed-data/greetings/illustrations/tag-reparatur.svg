@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="ga a-tag-reparatur" viewBox="0 0 320 240">
+<style>
+.ga { --pop: cubic-bezier(.34, 1.56, .64, 1); --out: cubic-bezier(.22, .9, .3, 1); --calm: cubic-bezier(.45, 0, .55, 1); --in: cubic-bezier(.55, 0, 1, .45);
+overflow: hidden; animation: ga-in .35s var(--out) both; }
+.ga .tw { transform-box: fill-box; transform-origin: center; }
+.ga .tw { animation: ga-twin .45s var(--pop) both, ga-tw 3.2s var(--calm) infinite; }
+.ga .late { animation: n-fade .5s var(--out) 1.9s both; }
+.ga .seam { stroke-dasharray: 1 1.2; animation: n-draw 1.1s var(--out) both; }
+.a-tag-reparatur .half-l { transform-origin: 120px 196px; animation: n-hl 1.1s var(--calm) .4s both; }
+.a-tag-reparatur .half-r { transform-origin: 190px 196px; animation: n-hr 1.1s var(--calm) .4s both; }
+.a-tag-reparatur .seam { animation-delay: 1.5s; }
+.a-tag-reparatur .s2 { animation-delay: 2.1s; animation-duration: .5s; }
+.a-tag-reparatur .steam { animation: n-steam 3.4s var(--calm) 2.6s infinite; }
+.a-tag-reparatur .st2 { animation-delay: 3.1s; }
+@keyframes ga-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes ga-twin { from { opacity: 0; transform: scale(0); } }
+@keyframes ga-tw { 0%, 100% { opacity: 1; transform: scale(1) rotate(0); } 50% { opacity: .35; transform: scale(.65) rotate(45deg); } }
+@keyframes n-fade { from { opacity: 0; } }
+@keyframes n-draw { 0% { stroke-dashoffset: 1.1; opacity: 0; } 5% { opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 1; } }
+@keyframes n-hl { 0%, 35% { transform: translateX(-16px) rotate(-7deg); } }
+@keyframes n-hr { 0%, 35% { transform: translateX(16px) rotate(7deg); } }
+@keyframes n-steam { 0%, 100% { transform: translateY(0); opacity: 1; } 50% { transform: translateY(-6px); opacity: .5; } }
+</style><ellipse cx="160" cy="200" rx="66" ry="6" fill="#53303c" opacity=".28"/>
+<defs><clipPath id="Lg1"><path d="M60 60H146.8V94L160 116L142 138L166 160L150 198V210H60Z"/></clipPath><clipPath id="Rg1"><path d="M260 60H146V94L160 116L142 138L166 160L150 198V210H260Z"/></clipPath></defs>
+<g class="half-l"><g clip-path="url(#Lg1)"><path d="M196 112H210A24 24 0 0 1 210 160H194" fill="none" stroke="#86425c" stroke-width="13"/>
+<path d="M102 88H202V172Q202 196 178 196H126Q102 196 102 172Z" fill="#a44d6e"/>
+<path d="M182 88H202V172Q202 196 178 196H160Q182 192 182 168Z" fill="#86425c"/>
+<path d="M116 112V160" stroke="#bb7a92" stroke-width="7" stroke-linecap="round"/>
+<ellipse cx="152" cy="88" rx="50" ry="11" fill="#bb7a92"/><ellipse cx="152" cy="89" rx="41" ry="7" fill="#53303c"/></g></g>
+<g class="half-r"><g clip-path="url(#Rg1)"><path d="M196 112H210A24 24 0 0 1 210 160H194" fill="none" stroke="#86425c" stroke-width="13"/>
+<path d="M102 88H202V172Q202 196 178 196H126Q102 196 102 172Z" fill="#a44d6e"/>
+<path d="M182 88H202V172Q202 196 178 196H160Q182 192 182 168Z" fill="#86425c"/>
+<path d="M116 112V160" stroke="#bb7a92" stroke-width="7" stroke-linecap="round"/>
+<ellipse cx="152" cy="88" rx="50" ry="11" fill="#bb7a92"/><ellipse cx="152" cy="89" rx="41" ry="7" fill="#53303c"/></g></g>
+<path class="seam" pathLength="1" d="M146 98L160 116L142 138L166 160L150 195" fill="none" stroke="#ffde80" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/>
+<path class="seam s2" pathLength="1" d="M142 138L122 146M166 160L184 152" fill="none" stroke="#ffde80" stroke-width="5" stroke-linecap="round"/>
+<g class="late" style="animation-delay:2.4s" fill="none" stroke="#b6cbd0" stroke-width="5" stroke-linecap="round"><path class="steam" d="M136 68C128 58 144 52 136 40"/><path class="steam st2" d="M166 68C158 58 174 52 166 40"/></g>
+<g transform="translate(244 84) scale(0.9)"><path class="tw" d="M0 -10 C1 -3 3 -1 10 0 C3 1 1 3 0 10 C-1 3 -3 1 -10 0 C-3 -1 -1 -3 0 -10Z" fill="#a44d6e" style="animation-delay:2.5s"/></g></svg>

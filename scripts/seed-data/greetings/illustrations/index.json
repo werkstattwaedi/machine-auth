@@ -1,0 +1,142 @@
+[
+  {
+    "id": "default",
+    "name": "Werkzeugwand",
+    "tint": "#f6edd8"
+  },
+  {
+    "id": "holz",
+    "name": "Hobel",
+    "tint": "#f6edd8"
+  },
+  {
+    "id": "metall",
+    "name": "Hammer und Amboss",
+    "tint": "#e5e6e5"
+  },
+  {
+    "id": "keramik",
+    "name": "Töpferscheibe",
+    "tint": "#f4e3d8"
+  },
+  {
+    "id": "textil",
+    "name": "Nähmaschine",
+    "tint": "#dde8e2"
+  },
+  {
+    "id": "glas-perle",
+    "name": "Glasperle am Brenner",
+    "tint": "#f2ded6"
+  },
+  {
+    "id": "stein-schleifen",
+    "name": "Schleifrad",
+    "tint": "#e8e8e1"
+  },
+  {
+    "id": "schmuck",
+    "name": "Ring",
+    "tint": "#dde9d8"
+  },
+  {
+    "id": "malen",
+    "name": "Pinsel und Leinwand",
+    "tint": "#eee3e5"
+  },
+  {
+    "id": "makerspace",
+    "name": "3D-Drucker",
+    "tint": "#e9d8d5"
+  },
+  {
+    "id": "first-badge",
+    "name": "Badge",
+    "tint": "#dde8e2"
+  },
+  {
+    "id": "membership",
+    "name": "Mitgliedschaft",
+    "tint": "#f2ded6"
+  },
+  {
+    "id": "milestone",
+    "name": "Pokal",
+    "tint": "#f6edd8"
+  },
+  {
+    "id": "kurs",
+    "name": "Kurs",
+    "tint": "#f6edd8"
+  },
+  {
+    "id": "tag-keramik",
+    "name": "Glasierte Schale",
+    "tint": "#f4e3d8"
+  },
+  {
+    "id": "tag-holz",
+    "name": "Baumscheibe",
+    "tint": "#f6edd8"
+  },
+  {
+    "id": "tag-kunst",
+    "name": "Farbpalette",
+    "tint": "#eee3e5"
+  },
+  {
+    "id": "tag-idee",
+    "name": "Glühbirne",
+    "tint": "#f6edd8"
+  },
+  {
+    "id": "tag-licht",
+    "name": "Prisma",
+    "tint": "#f2ded6"
+  },
+  {
+    "id": "tag-handwerk",
+    "name": "Werkzeug im Topf",
+    "tint": "#dde9d8"
+  },
+  {
+    "id": "tag-stricken",
+    "name": "Wollknäuel",
+    "tint": "#dde8e2"
+  },
+  {
+    "id": "tag-stein",
+    "name": "Geode",
+    "tint": "#e8e8e1"
+  },
+  {
+    "id": "tag-reparatur",
+    "name": "Geflickte Tasse",
+    "tint": "#e9d8d5"
+  },
+  {
+    "id": "tag-freiwillige",
+    "name": "Hände mit Herz",
+    "tint": "#f6edd8"
+  },
+  {
+    "id": "regen",
+    "name": "Regen",
+    "tint": "#e5e6e5"
+  },
+  {
+    "id": "hitze",
+    "name": "Glacé",
+    "tint": "#f4e3d8"
+  },
+  {
+    "id": "schnee",
+    "name": "Schneemann",
+    "tint": "#e8e8e1"
+  },
+  {
+    "id": "frost",
+    "name": "Eiszapfen",
+    "tint": "#e5e6e5"
+  }
+]

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="ga a-tag-licht" viewBox="0 0 320 240">
+<style>
+.ga { --pop: cubic-bezier(.34, 1.56, .64, 1); --out: cubic-bezier(.22, .9, .3, 1); --calm: cubic-bezier(.45, 0, .55, 1); --in: cubic-bezier(.55, 0, 1, .45);
+overflow: hidden; animation: ga-in .35s var(--out) both; }
+.ga .pop { transform-box: fill-box; transform-origin: center; }
+.ga .pop { animation: ga-pop .7s var(--pop) .15s both; }
+.ga .late { animation: n-fade .5s var(--out) 1.9s both; }
+.ga .ray-in { stroke-dasharray: 1 1.2; animation: n-draw 1.1s var(--out) both; }
+.a-tag-licht .ray-in { animation-duration: .6s; animation-delay: .7s; }
+.a-tag-licht .late { animation-delay: 1.2s; animation-duration: .25s; }
+.a-tag-licht .fan { animation: n-fan .9s var(--out) 1.35s both; }
+@keyframes ga-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes ga-pop { from { opacity: 0; transform: scale(.4); } }
+@keyframes n-fade { from { opacity: 0; } }
+@keyframes n-draw { 0% { stroke-dashoffset: 1.1; opacity: 0; } 5% { opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 1; } }
+@keyframes n-fan { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+</style><ellipse cx="154" cy="190" rx="66" ry="6" fill="#6e413f" opacity=".28"/>
+<g class="fan"><path d="M176.0 100.0L280.5 71.3A110 110 0 0 1 287.6 87.1L179.0 106.8Z" fill="#e77676"/><path d="M178.9 106.6L287.4 86.4A110 110 0 0 1 292.0 103.1L181.8 113.4Z" fill="#f39a83"/><path d="M181.7 113.1L291.9 102.5A110 110 0 0 1 293.9 119.6L184.7 120.0Z" fill="#ffde80"/><path d="M184.6 119.7L293.9 119.0A110 110 0 0 1 293.3 136.3L187.5 126.5Z" fill="#4dc685"/><path d="M187.4 126.3L293.4 135.6A110 110 0 0 1 290.2 152.6L190.4 133.1Z" fill="#4dbdc6"/><path d="M190.3 132.9L290.4 152.0A110 110 0 0 1 284.7 168.3L193.3 139.7Z" fill="#8baddc"/><path d="M193.1 139.4L284.9 167.7A110 110 0 0 1 276.8 183.0L196.1 146.3Z" fill="#cb9cdc"/></g>
+<path class="ray-in" pathLength="1" d="M30 156L122 122" stroke="#ffde80" stroke-width="10" stroke-linecap="round"/>
+<g class="pop">
+<path d="M148 48L176 40L226 166L200 186Z" fill="#8baddc"/>
+<path d="M148 48L88 186H200Z" fill="#a8c2e5"/>
+<path d="M148 48L88 186H108L154 76Z" fill="#cbdaef"/>
+</g>
+<path class="late" d="M122 122L183 116 193 140Z" fill="#fff0c6"/></svg>

@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="ga a-stein-schleifen" viewBox="0 0 320 240">
+<style>
+.ga { --pop: cubic-bezier(.34, 1.56, .64, 1); --out: cubic-bezier(.22, .9, .3, 1); --calm: cubic-bezier(.45, 0, .55, 1); --in: cubic-bezier(.55, 0, 1, .45);
+overflow: hidden; animation: ga-in .35s var(--out) both; }
+.ga .tw { transform-box: fill-box; transform-origin: center; }
+.ga .tw { animation: ga-twin .45s var(--pop) both, ga-tw 3.2s var(--calm) infinite; }
+.ga .splash, .ga .rough { transform-box: fill-box; transform-origin: center; }
+.a-stein-schleifen .wheel { animation: ga-spin .9s linear .3s 4 both; }
+.a-stein-schleifen .press { animation: n-press 2.8s var(--calm) .3s both; }
+.a-stein-schleifen .rough { opacity: 0; animation: n-rough 1.7s linear .8s both; }
+.a-stein-schleifen .splash { opacity: 0; animation: n-splash .9s var(--out) 3 both; }
+@keyframes ga-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes ga-twin { from { opacity: 0; transform: scale(0); } }
+@keyframes ga-tw { 0%, 100% { opacity: 1; transform: scale(1) rotate(0); } 50% { opacity: .35; transform: scale(.65) rotate(45deg); } }
+@keyframes ga-spin { to { transform: rotate(360deg); } }
+@keyframes n-press { 0% { transform: translate(26px, 10px); } 18%, 72% { transform: translate(-4px, -1px); } 45% { transform: translate(-4px, 5px); } 100% { transform: translate(0, 0); } }
+@keyframes n-rough { 0% { opacity: 1; } 100% { opacity: 0; transform: scale(.85); } }
+@keyframes n-splash { 0% { opacity: 0; transform: translate(-20px, 50px); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(6px, -4px); } }
+</style>
+<ellipse cx="150" cy="202" rx="94" ry="6" fill="#515c5d" opacity=".28"/>
+<path d="M66 198L80 168H172L186 198Z" fill="#515c5d"/>
+<g transform="translate(126 114)">
+<circle r="66" fill="#82979c"/><circle r="55" fill="#9ebac0"/>
+<g class="wheel"><path transform="rotate(0)" d="M0-46A46 46 0 0 1 18-42" fill="none" stroke="#d3e0e3" stroke-width="5" stroke-linecap="round"/><path transform="rotate(60)" d="M0-46A46 46 0 0 1 18-42" fill="none" stroke="#d3e0e3" stroke-width="5" stroke-linecap="round"/><path transform="rotate(120)" d="M0-46A46 46 0 0 1 18-42" fill="none" stroke="#d3e0e3" stroke-width="5" stroke-linecap="round"/><path transform="rotate(180)" d="M0-46A46 46 0 0 1 18-42" fill="none" stroke="#d3e0e3" stroke-width="5" stroke-linecap="round"/><path transform="rotate(240)" d="M0-46A46 46 0 0 1 18-42" fill="none" stroke="#d3e0e3" stroke-width="5" stroke-linecap="round"/><path transform="rotate(300)" d="M0-46A46 46 0 0 1 18-42" fill="none" stroke="#d3e0e3" stroke-width="5" stroke-linecap="round"/></g>
+<circle r="24" fill="#d3e0e3"/><circle r="10" fill="#515c5d"/>
+<path d="M-74 14A75 75 0 0 1 44-61" fill="none" stroke="#515c5d" stroke-width="13" stroke-linecap="round"/>
+</g>
+<g class="press">
+<path d="M216 122L280 152" stroke="#cdb46a" stroke-width="13" stroke-linecap="round"/><path d="M224 126L242 134" stroke="#776a43" stroke-width="19"/>
+<g transform="translate(212 119) rotate(25)"><path d="M-19-8L-8-28H12L20-12V14L10 29H-9L-19 10Z" fill="#cb9cdc"/><path d="M-8-28H12L20-12L4-13Z" fill="#e8d2ef"/><path d="M-19-8L-8-28L4-13L-4 12L-19 10Z" fill="#d8b5e5"/><path d="M-19 10L-4 12L10 29H-9Z" fill="#a580b2"/><path d="M20-12V14L10 29L-4 12L4-13Z" fill="#cb9cdc"/>
+<path class="rough" d="M-21-9L-12-30-1-33 14-30 23-13 21 2 23 16 11 32-3 30-13 32-22 12Z" fill="#515c5d"/></g>
+</g>
+<g transform="translate(204 78) scale(.6)"><path class="splash" d="M0-11C5-3 8 1 8 5A8 8 0 0 1-8 5C-8 1-5-3 0-11Z" fill="#8baddc" style="animation-delay:0.00s"/></g><g transform="translate(220 62) scale(.6)"><path class="splash" d="M0-11C5-3 8 1 8 5A8 8 0 0 1-8 5C-8 1-5-3 0-11Z" fill="#8baddc" style="animation-delay:0.25s"/></g><g transform="translate(196 54) scale(.6)"><path class="splash" d="M0-11C5-3 8 1 8 5A8 8 0 0 1-8 5C-8 1-5-3 0-11Z" fill="#8baddc" style="animation-delay:0.50s"/></g><g transform="translate(236 84) scale(.6)"><path class="splash" d="M0-11C5-3 8 1 8 5A8 8 0 0 1-8 5C-8 1-5-3 0-11Z" fill="#8baddc" style="animation-delay:0.70s"/></g>
+<g transform="translate(252 96) scale(1)"><path class="tw" d="M0 -10 C1 -3 3 -1 10 0 C3 1 1 3 0 10 C-1 3 -3 1 -10 0 C-3 -1 -1 -3 0 -10Z" fill="#9ebac0" style="animation-delay:2.9s"/></g></svg>

@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="ga a-keramik" viewBox="0 0 320 240">
+<style>
+.ga { --pop: cubic-bezier(.34, 1.56, .64, 1); --out: cubic-bezier(.22, .9, .3, 1); --calm: cubic-bezier(.45, 0, .55, 1); --in: cubic-bezier(.55, 0, 1, .45);
+overflow: hidden; animation: ga-in .35s var(--out) both; }
+.a-keramik .pot { transform-box: fill-box; transform-origin: center bottom; animation: k-pot 1.4s var(--out) .15s both; }
+.a-keramik .pot .glint { animation: k-glint 1.2s linear .2s 3 both; }
+.a-keramik > g > .spin { animation: k-slide44 1.2s linear .2s 3 both; }
+@keyframes ga-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes k-pot { 0% { transform: scale(1.35, .25); } 60% { transform: scale(.97, 1.04); } 100% { transform: scale(1); } }
+@keyframes k-glint { from { transform: translateX(0); } to { transform: translateX(-150px); } }
+@keyframes k-slide44 { to { transform: translateX(-44px); } }
+</style>
+<ellipse cx="160" cy="206" rx="108" ry="6" fill="#734f45" opacity=".28"/>
+<defs>
+<clipPath id="potg1"><path d="M118 178C104 148 110 122 132 108 140 102 140 92 134 84H186C180 92 180 102 188 108 210 122 216 148 202 178Z"/></clipPath>
+<clipPath id="wheelg1"><ellipse cx="160" cy="188" rx="108" ry="18"/></clipPath>
+</defs>
+<ellipse cx="160" cy="188" rx="108" ry="18" fill="#9ebac0"/>
+<g clip-path="url(#wheelg1)"><g class="spin"><rect x="28" y="194" width="18" height="6" rx="3" fill="#82979c"/><rect x="72" y="194" width="18" height="6" rx="3" fill="#82979c"/><rect x="116" y="194" width="18" height="6" rx="3" fill="#82979c"/><rect x="160" y="194" width="18" height="6" rx="3" fill="#82979c"/><rect x="204" y="194" width="18" height="6" rx="3" fill="#82979c"/><rect x="248" y="194" width="18" height="6" rx="3" fill="#82979c"/><rect x="292" y="194" width="18" height="6" rx="3" fill="#82979c"/><rect x="336" y="194" width="18" height="6" rx="3" fill="#82979c"/></g></g>
+<ellipse cx="160" cy="180" rx="108" ry="18" fill="#d3e0e3"/>
+<g class="pot">
+<path d="M118 178C104 148 110 122 132 108 140 102 140 92 134 84H186C180 92 180 102 188 108 210 122 216 148 202 178Z" fill="#f39a83"/>
+<g clip-path="url(#potg1)">
+<path d="M150 80H230V180H176C192 150 190 120 166 108 158 102 158 92 164 84Z" fill="#c47e6c" opacity=".4"/>
+<path d="M100 103Q160 112 220 103M100 121Q160 132 220 121M100 140Q160 152 220 140M100 159Q160 171 220 159" fill="none" stroke="#c47e6c" stroke-width="4"/>
+<rect class="glint" x="226" y="80" width="12" height="100" fill="#ffffff" opacity=".3"/>
+<rect x="126" y="80" width="10" height="100" fill="#ffffff" opacity=".25"/>
+</g>
+<ellipse cx="160" cy="84" rx="26" ry="6" fill="#734f45"/>
+</g></svg>

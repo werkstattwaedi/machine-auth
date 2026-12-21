@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="ga a-malen" viewBox="0 0 320 240">
+<style>
+.ga { --pop: cubic-bezier(.34, 1.56, .64, 1); --out: cubic-bezier(.22, .9, .3, 1); --calm: cubic-bezier(.45, 0, .55, 1); --in: cubic-bezier(.55, 0, 1, .45);
+overflow: hidden; animation: ga-in .35s var(--out) both; }
+.a-malen .s1, .a-malen .s2 { stroke-dasharray: 1 1; animation: ku-draw 1.5s var(--calm) .55s both; }
+.a-malen .s2 { animation-duration: 1.2s; animation-delay: 2.5s; }
+.a-malen .brush { offset-path: path("M244 76Q170 76 84 140C110 96 140 96 160 128S210 164 236 122Q170 40 92 92C130 72 170 72 200 86S226 96 236 90Q242 82 244 76"); offset-rotate: 0deg; animation: ml-brush 4.2s var(--calm) both; }
+@keyframes ga-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes ku-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes ml-brush { 0% { offset-distance: 0%; } 13.095% { offset-distance: 24.825%; } 48.81% { offset-distance: 52.826%; } 59.524% { offset-distance: 76.256%; } 88.095% { offset-distance: 97.707%; } 100% { offset-distance: 100%; } }
+</style><ellipse cx="160" cy="204" rx="100" ry="6" fill="#635068" opacity=".28"/>
+<path d="M104 202L132 44M216 202L188 44" stroke="#cdb46a" stroke-width="7" stroke-linecap="round"/>
+<rect x="62" y="56" width="196" height="124" rx="4" fill="#f4efe6"/>
+<rect x="56" y="178" width="208" height="8" rx="3" fill="#cdb46a"/>
+<path class="s1" d="M84 140C110 96 140 96 160 128S210 164 236 122" pathLength="1" fill="none" stroke="#cb9cdc" stroke-width="16" stroke-linecap="round" />
+<path class="s2" d="M92 92C130 72 170 72 200 86S226 96 236 90" pathLength="1" fill="none" stroke="#ffde80" stroke-width="12" stroke-linecap="round" />
+<g class="brush">
+<g transform="rotate(-35)"><rect x="-5" y="-74" width="10" height="52" rx="5" fill="#cdb46a"/><rect x="-7" y="-26" width="14" height="12" fill="#9ebac0"/><path d="M-7 -14h14l-4 15h-6Z" fill="#635068"/></g>
+</g></svg>

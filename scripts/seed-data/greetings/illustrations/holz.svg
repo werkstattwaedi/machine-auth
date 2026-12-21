@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="ga a-holz" viewBox="0 0 320 240">
+<style>
+.ga { --pop: cubic-bezier(.34, 1.56, .64, 1); --out: cubic-bezier(.22, .9, .3, 1); --calm: cubic-bezier(.45, 0, .55, 1); --in: cubic-bezier(.55, 0, 1, .45);
+overflow: hidden; animation: ga-in .35s var(--out) both; }
+.a-holz .lift, .a-holz .planed { transform-box: fill-box; transform-origin: center; }
+.a-holz .plane { animation: h-plane 1.8s .35s 2 both; }
+.a-holz .lift { transform-origin: right bottom; animation: h-lift 1.8s var(--calm) .35s 2 both; }
+.a-holz .shaving { stroke-dasharray: 1 1; animation: h-shave 1.8s linear .35s 2 both; }
+.a-holz .planed { transform-origin: left center; animation: h-planed 1.8s var(--calm) .35s 2 both; }
+.ga .late { animation: n-fade .5s var(--out) 1.9s both; }
+@keyframes ga-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes h-plane { 0% { transform: translateX(0); animation-timing-function: var(--calm); } 47% { transform: translateX(96px); } 53% { transform: translateX(96px); animation-timing-function: var(--calm); } 86%, 100% { transform: translateX(0); } }
+@keyframes h-lift { 0%, 50% { transform: translateY(0) rotate(0); } 58%, 80% { transform: translateY(-8px) rotate(3deg); } 90%, 100% { transform: translateY(0) rotate(0); } }
+@keyframes h-shave { 0% { stroke-dashoffset: 1; opacity: 1; transform: translate(0, 0); } 45% { stroke-dashoffset: 0; } 52% { opacity: 1; transform: translate(0, 0); } 62% { opacity: 0; transform: translate(-6px, 10px); } 100% { stroke-dashoffset: 0; opacity: 0; transform: translate(-6px, 10px); } }
+@keyframes h-planed { 0% { transform: scaleX(0); opacity: .9; } 47% { transform: scaleX(1); } 88% { opacity: .9; } 100% { transform: scaleX(1); opacity: 0; } }
+@keyframes n-fade { from { opacity: 0; } }
+</style>
+<ellipse cx="160" cy="205" rx="132" ry="6" fill="#776a43" opacity=".28"/>
+<rect x="28" y="180" width="264" height="22" rx="4" fill="#ffe6a0"/>
+<rect x="28" y="194" width="264" height="8" rx="3" fill="#cdb46a"/>
+<rect class="planed" x="66" y="180" width="140" height="4" fill="#fff0c6"/>
+<path d="M40 188h52M118 190h70M214 187h60" stroke="#cdb46a" stroke-width="2.5" stroke-linecap="round"/>
+<g class="plane"><g class="lift">
+<path class="shaving" pathLength="1" d="M161 166c-3-12-10-24-21-31-9-6-19 0-16 8 3 6 11 5 10-1" fill="none" stroke="#ffde80" stroke-width="7" stroke-linecap="round"/>
+<rect x="66" y="164" width="140" height="16" rx="4" fill="#cdb46a"/>
+<rect x="66" y="174" width="140" height="6" rx="2" fill="#776a43"/>
+<path fill-rule="evenodd" d="M78 164C74 144 84 128 101 127 114 126 120 136 117 148L112 164ZM92 158C91 148 95 140 102 140 108 140 109 146 107 152L105 158Z" fill="#776a43"/>
+<path d="M158 166L134 126 124 130 146 166Z" fill="#9ebac0"/>
+<path d="M150 160L132 130 124 134 140 160Z" fill="#1d1d1b"/>
+<ellipse cx="186" cy="152" rx="11" ry="13" fill="#776a43"/>
+</g></g>
+<g fill="none" stroke="#ffde80" stroke-width="5.5" stroke-linecap="round">
+<path class="late" style="animation-delay:3.5s" d="M232 178c-3-11 13-16 17-6 2 7-7 10-10 4"/>
+<path class="late" style="animation-delay:3.7s" d="M262 178c-2-8 9-11 12-4 1 5-5 7-7 3"/>
+</g></svg>

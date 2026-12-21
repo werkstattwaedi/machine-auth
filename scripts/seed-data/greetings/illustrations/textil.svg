@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="ga a-textil" viewBox="0 0 320 240">
+<style>
+.ga { --pop: cubic-bezier(.34, 1.56, .64, 1); --out: cubic-bezier(.22, .9, .3, 1); --calm: cubic-bezier(.45, 0, .55, 1); --in: cubic-bezier(.55, 0, 1, .45);
+overflow: hidden; animation: ga-in .35s var(--out) both; }
+.a-textil .wheel { transform-box: fill-box; transform-origin: center; }
+.a-textil .needle { animation: tx-needle .5s .3s 7 both; }
+.a-textil .feed { animation: tx-feed .5s .3s 7 both; }
+.a-textil .wheel { animation: ga-spin .5s linear .3s 7 both; }
+@keyframes ga-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes ga-spin { to { transform: rotate(360deg); } }
+@keyframes tx-needle { 0% { transform: translateY(-10px); animation-timing-function: var(--in); } 20%, 45% { transform: translateY(4px); animation-timing-function: var(--calm); } 70%, 100% { transform: translateY(-10px); } }
+@keyframes tx-feed { 0%, 48% { transform: translateX(0); animation-timing-function: var(--calm); } 95%, 100% { transform: translateX(-12px); } }
+</style>
+<ellipse cx="160" cy="190" rx="116" ry="6" fill="#305d5f" opacity=".28"/>
+<defs><clipPath id="fabg1"><rect x="30" y="150" width="260" height="16"/></clipPath>
+<clipPath id="sewng1"><rect x="30" y="150" width="72" height="16"/></clipPath></defs>
+<rect x="56" y="166" width="212" height="22" rx="6" fill="#305d5f"/>
+<rect x="216" y="70" width="34" height="94" rx="8" fill="#4dbdc6"/>
+<path d="M86 64c0-10 8-16 18-16h134c10 0 16 6 16 16v24H86Z" fill="#4dbdc6"/>
+<rect x="84" y="60" width="38" height="66" rx="8" fill="#4dbdc6"/>
+<circle cx="258" cy="84" r="17" fill="#305d5f"/>
+<g transform="translate(258 84)"><g class="wheel"><path d="M0-10V10M-10 0H10" stroke="#afe1e5" stroke-width="3" stroke-linecap="round"/></g></g>
+<rect x="162" y="34" width="8" height="16" rx="2" fill="#9ebac0"/><rect x="156" y="28" width="20" height="10" rx="3" fill="#ffde80"/>
+<g clip-path="url(#fabg1)"><rect x="10" y="150" width="300" height="16" fill="#f39a83"/></g>
+<g clip-path="url(#sewng1)"><g class="feed"><path d="M10 158H300" stroke="#ffffff" stroke-width="3" stroke-dasharray="7 5"/></g></g>
+<g class="needle"><rect x="98" y="124" width="8" height="18" rx="2" fill="#9ebac0"/><rect x="101" y="140" width="2.5" height="16" fill="#515c5d"/></g></svg>
