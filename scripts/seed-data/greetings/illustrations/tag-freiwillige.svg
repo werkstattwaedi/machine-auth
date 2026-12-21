@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="ga a-tag-freiwillige" viewBox="0 0 320 240">
+<style>
+.ga { --pop: cubic-bezier(.34, 1.56, .64, 1); --out: cubic-bezier(.22, .9, .3, 1); --calm: cubic-bezier(.45, 0, .55, 1); --in: cubic-bezier(.55, 0, 1, .45);
+overflow: hidden; animation: ga-in .35s var(--out) both; }
+.ga .tw { transform-box: fill-box; transform-origin: center; }
+.ga .tw { animation: ga-twin .45s var(--pop) both, ga-tw 3.2s var(--calm) infinite; }
+.ga .grow { transform-box: fill-box; transform-origin: center; }
+.ga .grow { animation: n-grow .55s var(--pop) both; }
+.a-tag-freiwillige .arm { animation: n-arm .8s var(--pop) both; }
+@keyframes ga-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes ga-twin { from { opacity: 0; transform: scale(0); } }
+@keyframes ga-tw { 0%, 100% { opacity: 1; transform: scale(1) rotate(0); } 50% { opacity: .35; transform: scale(.65) rotate(45deg); } }
+@keyframes n-grow { from { opacity: 0; transform: scale(0); } }
+@keyframes n-arm { from { transform: translateY(170px); } }
+</style><ellipse cx="160" cy="202" rx="112" ry="6" fill="#776a43" opacity=".28"/>
+<defs><clipPath id="upg1"><rect x="20" y="0" width="280" height="184"/></clipPath></defs>
+<g clip-path="url(#upg1)"><g transform="translate(94 92)"><g class="arm" style="animation-delay:0.20s"><g transform="rotate(-8 0 130) scale(1.25 1.25)">
+<rect x="-12" y="46" width="24" height="110" fill="#4dbdc6"/><rect x="4" y="46" width="8" height="110" fill="#429aa0"/>
+<rect x="-16" y="40" width="32" height="13" rx="5" fill="#305d5f"/>
+<rect x="-25" y="12" width="11" height="27" rx="5.500" transform="rotate(-30 -15 38)" fill="#7aced4"/>
+<rect x="-16" y="-9" width="7.100" height="23" rx="3.550" fill="#afe1e5"/><rect x="-7.7" y="-16" width="7.100" height="30" rx="3.550" fill="#afe1e5"/><rect x="0.6" y="-14" width="7.100" height="28" rx="3.550" fill="#afe1e5"/><rect x="8.9" y="-6" width="7.100" height="20" rx="3.550" fill="#afe1e5"/>
+<rect x="-16" y="6" width="32" height="38" rx="9" fill="#afe1e5"/>
+<path d="M-16 36V30Q0 40 16 30V35Q16 44 7 44H-7Q-16 44-16 36Z" fill="#7aced4"/>
+<g transform="translate(0 25) scale(1.45)"><path class="grow" d="M0 6C-9 0-9-8-3-9-1-9 0-7 0-6 0-7 1-9 3-9 9-8 9 0 0 6Z" fill="#e77676" style="animation-delay:1.20s"/></g>
+</g></g></g><g transform="translate(226 96)"><g class="arm" style="animation-delay:0.50s"><g transform="rotate(8 0 130) scale(-1.25 1.25)">
+<rect x="-12" y="46" width="24" height="110" fill="#4dc685"/><rect x="4" y="46" width="8" height="110" fill="#42a16e"/>
+<rect x="-16" y="40" width="32" height="13" rx="5" fill="#306145"/>
+<rect x="-25" y="12" width="11" height="27" rx="5.500" transform="rotate(-30 -15 38)" fill="#7ad4a4"/>
+<rect x="-16" y="-9" width="7.100" height="23" rx="3.550" fill="#afe5c8"/><rect x="-7.7" y="-16" width="7.100" height="30" rx="3.550" fill="#afe5c8"/><rect x="0.6" y="-14" width="7.100" height="28" rx="3.550" fill="#afe5c8"/><rect x="8.9" y="-6" width="7.100" height="20" rx="3.550" fill="#afe5c8"/>
+<rect x="-16" y="6" width="32" height="38" rx="9" fill="#afe5c8"/>
+<path d="M-16 36V30Q0 40 16 30V35Q16 44 7 44H-7Q-16 44-16 36Z" fill="#7ad4a4"/>
+<g transform="translate(0 25) scale(1.45)"><path class="grow" d="M0 6C-9 0-9-8-3-9-1-9 0-7 0-6 0-7 1-9 3-9 9-8 9 0 0 6Z" fill="#e77676" style="animation-delay:1.50s"/></g>
+</g></g></g><g transform="translate(160 70)"><g class="arm" style="animation-delay:0.35s"><g transform="rotate(0 0 130) scale(1.25 1.25)">
+<rect x="-12" y="46" width="24" height="110" fill="#f39a83"/><rect x="4" y="46" width="8" height="110" fill="#c47e6c"/>
+<rect x="-16" y="40" width="32" height="13" rx="5" fill="#734f45"/>
+<rect x="-25" y="12" width="11" height="27" rx="5.500" transform="rotate(-30 -15 38)" fill="#f6b3a2"/>
+<rect x="-16" y="-9" width="7.100" height="23" rx="3.550" fill="#fad2c7"/><rect x="-7.7" y="-16" width="7.100" height="30" rx="3.550" fill="#fad2c7"/><rect x="0.6" y="-14" width="7.100" height="28" rx="3.550" fill="#fad2c7"/><rect x="8.9" y="-6" width="7.100" height="20" rx="3.550" fill="#fad2c7"/>
+<rect x="-16" y="6" width="32" height="38" rx="9" fill="#fad2c7"/>
+<path d="M-16 36V30Q0 40 16 30V35Q16 44 7 44H-7Q-16 44-16 36Z" fill="#f6b3a2"/>
+<g transform="translate(0 25) scale(1.45)"><path class="grow" d="M0 6C-9 0-9-8-3-9-1-9 0-7 0-6 0-7 1-9 3-9 9-8 9 0 0 6Z" fill="#e77676" style="animation-delay:1.35s"/></g>
+</g></g></g></g>
+<rect x="46" y="180" width="228" height="18" rx="5" fill="#ffe6a0"/><rect x="46" y="191" width="228" height="7" rx="3.5" fill="#cdb46a"/>
+<g transform="translate(262 60) scale(0.9)"><path class="tw" d="M0 -10 C1 -3 3 -1 10 0 C3 1 1 3 0 10 C-1 3 -3 1 -10 0 C-3 -1 -1 -3 0 -10Z" fill="#cdb46a" style="animation-delay:1.9s"/></g></svg>

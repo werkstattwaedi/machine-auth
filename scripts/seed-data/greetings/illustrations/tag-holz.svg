@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="ga a-tag-holz" viewBox="0 0 320 240">
+<style>
+.ga { --pop: cubic-bezier(.34, 1.56, .64, 1); --out: cubic-bezier(.22, .9, .3, 1); --calm: cubic-bezier(.45, 0, .55, 1); --in: cubic-bezier(.55, 0, 1, .45);
+overflow: hidden; animation: ga-in .35s var(--out) both; }
+.ga .pop { transform-box: fill-box; transform-origin: center; }
+.ga .pop { animation: ga-pop .7s var(--pop) .15s both; }
+.ga .grow, .ga .sprout { transform-box: fill-box; transform-origin: center; }
+.ga .late { animation: n-fade .5s var(--out) 1.9s both; }
+.ga .grow { animation: n-grow .55s var(--pop) both; }
+.ga .sprout { transform-origin: left bottom; animation: n-grow .8s var(--pop) 2s both; }
+@keyframes ga-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes ga-pop { from { opacity: 0; transform: scale(.4); } }
+@keyframes n-fade { from { opacity: 0; } }
+@keyframes n-grow { from { opacity: 0; transform: scale(0); } }
+</style>
+<ellipse cx="160" cy="200" rx="60" ry="6" fill="#776a43" opacity=".28"/>
+<g class="pop">
+<circle cx="156" cy="124" r="74" fill="#776a43"/>
+<circle cx="156" cy="124" r="66" fill="#ffe6a0"/>
+</g>
+<g fill="none" stroke="#cdb46a">
+<ellipse class="grow" cx="147" cy="118" rx="7" ry="6.58" stroke-width="5" style="animation-delay:0.60s"/><ellipse class="grow" cx="148.6" cy="119" rx="17" ry="16.83" stroke-width="4" style="animation-delay:0.82s"/><ellipse class="grow" cx="150.2" cy="120" rx="27" ry="25.38" stroke-width="4" style="animation-delay:1.04s"/><ellipse class="grow" cx="151.8" cy="121" rx="38" ry="37.62" stroke-width="5" style="animation-delay:1.26s"/><ellipse class="grow" cx="153.4" cy="122" rx="48" ry="45.12" stroke-width="3.5" style="animation-delay:1.48s"/><ellipse class="grow" cx="155" cy="123" rx="58" ry="57.42" stroke-width="3.5" style="animation-delay:1.70s"/>
+</g>
+<circle class="grow" cx="147" cy="118" r="4" fill="#776a43" style="animation-delay:0.50s"/>
+<path class="late" d="M170 136L214 161L204 174ZM118 110L90 107L93 96Z" fill="#776a43"/>
+<g transform="translate(204 68)"><g class="sprout">
+<path d="M0 0C6-12 14-20 26-26" fill="none" stroke="#42a16e" stroke-width="5" stroke-linecap="round"/>
+<path d="M8-12C-8-18-12-32-6-44 8-40 16-28 8-12Z" fill="#4dc685"/>
+<path d="M20-22C24-38 38-44 52-40 50-26 38-16 20-22Z" fill="#7ad4a4"/>
+</g></g></svg>

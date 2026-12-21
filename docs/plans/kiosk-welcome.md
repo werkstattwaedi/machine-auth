@@ -1,17 +1,17 @@
 # Kiosk welcome screen (#872): state of the design
 
-Merged on 2026-12-21 from three sessions: the plan, the UI and the artwork. This folder replaces their separate copies.
+Merged on 2026-12-21 from three sessions: the plan, the UI and the artwork. This folder replaces their separate copies; the seed (greetings and pictures) lives in `scripts/seed-data/greetings/`.
 
 | File | What it is |
 |---|---|
 | `kiosk-welcome/plan-872.md` | The plan for #872: design, approach, behaviour rules, review corrections (R1–R10), four PRs, tests, open questions |
-| `kiosk-welcome/greetings/greetings.json` | Greeting catalog v4: the seed for Firestore: 45 rules with 72 texts, 28 pictures |
-| `kiosk-welcome/prototype/motive.html` | The pictures (https://claude.ai/artifact/6onMbzwvFjo9Nw9nF5fRko). Source of the motif code |
+| `scripts/seed-data/greetings/greetings.json` | Greeting catalog v4: the seed for Firestore: 45 rules with 72 texts, 28 pictures |
+| `scripts/seed-data/greetings/motive.html` | The pictures (https://claude.ai/artifact/6onMbzwvFjo9Nw9nF5fRko). Source of the motif code; `scripts/compile-greeting-illustrations.ts` turns it into the seeded SVGs next to it |
 | `kiosk-welcome/prototype/ablauf.html` | The playable flow from the start screen and back (https://claude.ai/artifact/TzTMCZk5U8jKC2dKnzeyo9) |
 | `kiosk-welcome/prototype/editor.html` | The admin editor, clickable mockup (https://claude.ai/artifact/XxJEa6qbRkgoPrXYYG6AYb), agreed 2026-12-21. Built from `editor.src.html` with `build-editor.py <lucide-react icons dir>` |
 | `kiosk-welcome/prototype/layout.html` | The layout comparison, Werkbank chosen (https://claude.ai/artifact/P8WNLhG6arSjjZo9YJid4R) |
 
-`ablauf.html` and `layout.html` carry a copy of the motif code (first motif `<style>` and `<script>`). After changing a picture in `motive.html`, replace both blocks there too.
+`ablauf.html` and `layout.html` carry a frozen copy of the motif code. After changing a picture in `motive.html`, run the compiler; the prototypes need no update.
 
 ## Decided
 

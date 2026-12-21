@@ -9,6 +9,8 @@ CLI tools for device provisioning and configuration. User/token management has m
 | `setup-device.ts` | Provision a Particle P2 device (product, Wi-Fi) | USB-connected device |
 | `sync-device-config.ts` | Sync machine config from Firebase → Particle ledger | Firebase + Particle creds |
 | `seed-emulator.ts` | Populate Firebase emulator with test data | Running emulators |
+| `seed-greetings.ts` | Write the initial kiosk greetings and pictures; creates only what is missing | ADC |
+| `compile-greeting-illustrations.ts` | Compile `seed-data/greetings/motive.html` into the committed greeting pictures | — |
 | `deploy/` | The deploy tooling — every deploy path, preflight, release, deploy record; [its README](deploy/README.md) lists what every deploy does, in order | — |
 | `predeploy.sh` | Build every deployable artifact by hand, deploy nothing (`npm run predeploy`) — no deploy runs it | firebase, bazelisk, gcloud |
 | `check-deploy-line.ts` | CI: the PR's `Deploy:` line names exactly the step files it adds (ADR-0049) | — |

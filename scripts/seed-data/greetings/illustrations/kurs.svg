@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="ga a-kurs" viewBox="0 0 320 240">
+<style>
+.ga { --pop: cubic-bezier(.34, 1.56, .64, 1); --out: cubic-bezier(.22, .9, .3, 1); --calm: cubic-bezier(.45, 0, .55, 1); --in: cubic-bezier(.55, 0, 1, .45);
+overflow: hidden; animation: ga-in .35s var(--out) both; }
+.ga .tw { transform-box: fill-box; transform-origin: center; }
+.ga .tw { animation: ga-twin .45s var(--pop) both, ga-tw 3.2s var(--calm) infinite; }
+.a-kurs .draw { stroke-dasharray: 1 1; animation: ku-draw .8s linear both; }
+.a-kurs .d1 { animation-duration: 1s; animation-delay: .8s; }
+.a-kurs .d2 { animation-delay: 2s; }
+.a-kurs .d3 { animation-duration: .5s; animation-delay: 3s; }
+.a-kurs .pen { animation: ku-pen 3.6s linear .4s both; }
+@keyframes ga-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes ga-twin { from { opacity: 0; transform: scale(0); } }
+@keyframes ga-tw { 0%, 100% { opacity: 1; transform: scale(1) rotate(0); } 50% { opacity: .35; transform: scale(.65) rotate(45deg); } }
+@keyframes ku-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes ku-pen { 0.00% { transform: translate(238.0px, 64.0px) rotate(0deg); } 11.11% { transform: translate(136.0px, 106.0px) rotate(0deg); } 18.33% { transform: translate(136.0px, 132.0px) rotate(0deg); } 31.67% { transform: translate(184.0px, 132.0px) rotate(0deg); } 38.89% { transform: translate(184.0px, 106.0px) rotate(0deg); } 41.67% { transform: translate(157.0px, 100.0px) rotate(0deg); } 44.44% { transform: translate(130.0px, 112.0px) rotate(0deg); } 55.56% { transform: translate(160.0px, 86.0px) rotate(0deg); } 66.67% { transform: translate(190.0px, 112.0px) rotate(0deg); } 69.44% { transform: translate(180.0px, 106.0px) rotate(0deg); } 72.22% { transform: translate(167.0px, 114.0px) rotate(0deg); } 73.96% { transform: translate(164.9px, 118.9px) rotate(0deg); } 75.69% { transform: translate(160.0px, 121.0px) rotate(0deg); } 77.43% { transform: translate(155.1px, 118.9px) rotate(0deg); } 79.17% { transform: translate(153.0px, 114.0px) rotate(0deg); } 80.90% { transform: translate(155.1px, 109.1px) rotate(0deg); } 82.64% { transform: translate(160.0px, 107.0px) rotate(0deg); } 84.38% { transform: translate(164.9px, 109.1px) rotate(0deg); } 86.11% { transform: translate(167.0px, 114.0px) rotate(0deg); animation-timing-function: cubic-bezier(.22,.9,.3,1); } 95.83% { transform: translate(198px, 145px) rotate(-123deg); animation-timing-function: var(--calm); } 100% { transform: translate(198px, 145px) rotate(-120deg); } }
+</style>
+<ellipse cx="160" cy="202" rx="64" ry="6" fill="#776a43" opacity=".28"/>
+<g transform="translate(16 19.6) scale(.9)">
+<path d="M128 60L104 198M192 60L216 198" stroke="#cdb46a" stroke-width="7" stroke-linecap="round"/>
+<rect x="96" y="36" width="128" height="118" rx="6" fill="#776a43"/>
+<rect x="102" y="42" width="116" height="106" rx="3" fill="#ffffff"/>
+<rect x="112" y="30" width="96" height="12" rx="4" fill="#1d1d1b"/>
+<rect x="92" y="150" width="136" height="8" rx="3" fill="#1d1d1b"/>
+<g fill="none" stroke="#429aa0" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
+<path class="draw d1" pathLength="1" d="M136 106V132H184V106"/>
+<path class="draw d2" pathLength="1" d="M130 112L160 86L190 112"/>
+<path class="draw d3" pathLength="1" d="M167 114A7 7 0 1 1 153 114A7 7 0 1 1 167 114"/>
+</g>
+<g class="pen"><g transform="rotate(30)">
+<path d="M0 0L-4 -9H4Z" fill="#1d1d1b"/>
+<rect x="-5.5" y="-42" width="11" height="34" rx="3" fill="#f39a83"/>
+<rect x="-5.5" y="-48" width="11" height="10" rx="3" fill="#1d1d1b"/>
+</g></g>
+<g transform="translate(204 62) scale(0.8)"><path class="tw" d="M0 -10 C1 -3 3 -1 10 0 C3 1 1 3 0 10 C-1 3 -3 1 -10 0 C-3 -1 -1 -3 0 -10Z" fill="#cdb46a" style="animation-delay:4s"/></g>
+</g></svg>

@@ -43,7 +43,7 @@ main { display:grid; gap:40px; } .sec { display:grid; gap:14px; }
    Motion for the greeting illustrations (#872), v2.
    Contract: every animation's END state is the hero pose. Entrances and the
    main action play once (workshop actions 2-3x); idle loops start and end at
-   rest. Reduced motion therefore just runs everything for 1 ms. */
+   rest. The kiosk needs no reduced-motion variant (#872). */
 .ga { --pop: cubic-bezier(.34, 1.56, .64, 1); --out: cubic-bezier(.22, .9, .3, 1); --calm: cubic-bezier(.45, 0, .55, 1); --in: cubic-bezier(.55, 0, 1, .45);
   overflow: hidden; animation: ga-in .35s var(--out) both; }
 @keyframes ga-in { from { opacity: 0; transform: translateY(8px); } }
@@ -134,6 +134,12 @@ main { display:grid; gap:40px; } .sec { display:grid; gap:14px; }
 @keyframes tx-feed { 0%, 48% { transform: translateX(0); animation-timing-function: var(--calm); } 95%, 100% { transform: translateX(-12px); } }
 .a-textil .wheel { animation: ga-spin .5s linear .3s 7 both; }
 
+/* malen: the brush rides on the tip of the stroke it paints */
+.a-malen .s1, .a-malen .s2 { stroke-dasharray: 1 1; animation: ku-draw 1.5s var(--calm) .55s both; }
+.a-malen .s2 { animation-duration: 1.2s; animation-delay: 2.5s; }
+.a-malen .brush { offset-path: path("M244 76Q170 76 84 140C110 96 140 96 160 128S210 164 236 122Q170 40 92 92C130 72 170 72 200 86S226 96 236 90Q242 82 244 76"); offset-rotate: 0deg; animation: ml-brush 4.2s var(--calm) both; }
+@keyframes ml-brush { 0% { offset-distance: 0%; } 13.095% { offset-distance: 24.825%; } 48.81% { offset-distance: 52.826%; } 59.524% { offset-distance: 76.256%; } 88.095% { offset-distance: 97.707%; } 100% { offset-distance: 100%; } }
+
 /* schmuck */
 .a-schmuck .rock { transform-origin: center bottom; animation: sc-rock 6s var(--calm) .4s infinite; }
 @keyframes sc-rock { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-4deg); } 75% { transform: rotate(4deg); } }
@@ -208,11 +214,6 @@ main { display:grid; gap:40px; } .sec { display:grid; gap:14px; }
 .a-stein-schleifen .splash { opacity: 0; animation: n-splash .9s var(--out) 3 both; } @keyframes n-splash { 0% { opacity: 0; transform: translate(-20px, 50px); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(6px, -4px); } }
 .a-stein-stufen .step { animation: n-step .6s var(--pop) both; } @keyframes n-step { from { opacity: 0; transform: translateY(-34px); } }
 .a-stein-kiesel .stroke { animation-delay: .7s; animation-duration: .8s; } .ga .leaf { transform-origin: center bottom; animation: n-grow .45s var(--pop) both; }
-
-@media (prefers-reduced-motion: reduce) {
-  .ga, .ga * { animation-duration: 1ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; }
-}
-
 </style></head><body>
 <div class="wrap">
   <div class="side">
@@ -234,8 +235,10 @@ main { display:grid; gap:40px; } .sec { display:grid; gap:14px; }
 // two sparkles, never white on white. Motion: a shared 350 ms entrance on the
 // <svg>, then ONE play-through (workshop actions repeat 2-3x) ending in a calm
 // hero pose; idle loops start and end at rest. Every keyframe's end state IS
-// the hero pose, so reduced motion = run everything for 1 ms (malen, which
-// uses SMIL, renders its end state instead). Ids are unique per instance.
+// the hero pose. CSS only: the server refuses SMIL. Ids are unique per instance.
+//
+// This page is the source of the seeded pictures: after a change run
+// `npx tsx scripts/compile-greeting-illustrations.ts`.
 (function () {
   "use strict";
   const INK = "#1d1d1b", INK2 = "#515c5d", STEEL = "#9ebac0", STONE = "#82979c", PAPER = "#ffffff", CREAM = "#f4efe6";
@@ -343,6 +346,8 @@ main { display:grid; gap:40px; } .sec { display:grid; gap:14px; }
     ${sparkle(92, 64, 1, 1.1)}${sparkle(234, 58, 0.8, 1.6)}`;
 
   // -------------------------------------------------------------- milestone
+  // The number is filled in on the server, so one font size has to fit the cup
+  // with one to three digits, in the widest serif a system may fall back to.
   A.milestone = (p, id) => `
     ${shadow(198, 66)}
     <defs><clipPath id="cup${id}"><path d="M118 52H202V96C202 128 182 146 160 146S118 128 118 96Z"/></clipPath></defs>
@@ -351,7 +356,7 @@ main { display:grid; gap:40px; } .sec { display:grid; gap:14px; }
       <path d="M120 66c-30 0-30 42 4 42M200 66c30 0 30 42-4 42" fill="none" stroke="${GOLD_D}" stroke-width="9" stroke-linecap="round"/>
       <path d="M118 52H202V96C202 128 182 146 160 146S118 128 118 96Z" fill="${GOLD}"/>
       <path d="M160 52H202V96C202 128 182 146 160 146Z" fill="#cdb46a"/>
-      <text x="160" y="113" text-anchor="middle" font-family="Bitter, Georgia, serif" font-weight="800" font-size="${String(p.n ?? 50).length > 2 ? 31 : 42}" fill="#776a43">${p.n ?? 50}</text>
+      <text x="160" y="113" text-anchor="middle" font-family="Bitter, Georgia, serif" font-weight="800" font-size="33" fill="#776a43">${p.n ?? 50}</text>
       <g clip-path="url(#cup${id})"><rect class="shine" x="70" y="40" width="22" height="120" fill="${PAPER}" opacity=".45"/></g>
       <rect x="150" y="146" width="20" height="20" fill="#cdb46a"/>
       <rect x="124" y="166" width="72" height="28" rx="5" fill="#776a43"/><rect x="124" y="166" width="72" height="8" rx="4" fill="#cdb46a"/>
@@ -447,20 +452,19 @@ main { display:grid; gap:40px; } .sec { display:grid; gap:14px; }
     </g>
     ${sparkle(206, 62, 1, 0.8)}${sparkle(104, 76, 0.7, 1.5)}`;
 
-  // ------------------------------------------- malen: the brush paints (SMIL)
-  A.malen = (p) => {
+  // -------------------------------------------------- malen: the brush paints
+  // The brush follows the offset-path in the CSS: approach, stroke 1, hop, stroke 2, lift. The
+  // percentages in ml-brush are the lengths of these five pieces, so that it
+  // rides on the tip of the strokes, which are drawn on the same clock.
+  A.malen = () => {
     const S1 = "M84 140C110 96 140 96 160 128S210 164 236 122", S2 = "M92 92C130 72 170 72 200 86S226 96 236 90";
-    const mv = (path, begin, dur) => `<animateMotion path="${path}" begin="${begin}s" dur="${dur}s" fill="freeze" calcMode="spline" keyTimes="0;1" keyPoints="0;1" keySplines=".45 0 .55 1"/>`;
-    const dash = (begin, dur) => `<animate attributeName="stroke-dashoffset" values="1;0" begin="${begin}s" dur="${dur}s" fill="freeze" calcMode="spline" keyTimes="0;1" keySplines=".45 0 .55 1"/>`;
-    const still = !!p.reduced;
     return `${shadow(204, 100)}
       <path d="M104 202L132 44M216 202L188 44" stroke="${WOOD_D}" stroke-width="7" stroke-linecap="round"/>
       <rect x="62" y="56" width="196" height="124" rx="4" fill="${CREAM}"/>
       <rect x="56" y="178" width="208" height="8" rx="3" fill="${WOOD_D}"/>
-      <path d="${S1}" pathLength="1" fill="none" stroke="${WS.malen}" stroke-width="16" stroke-linecap="round" stroke-dasharray="1 1" stroke-dashoffset="${still ? 0 : 1}">${still ? "" : dash(0.55, 1.5)}</path>
-      <path d="${S2}" pathLength="1" fill="none" stroke="${GOLD}" stroke-width="12" stroke-linecap="round" stroke-dasharray="1 1" stroke-dashoffset="${still ? 0 : 1}">${still ? "" : dash(2.5, 1.2)}</path>
-      <g ${still ? 'transform="translate(244 76)"' : ""}>
-        ${still ? "" : mv("M244 76Q170 76 84 140", 0, 0.55) + mv(S1, 0.55, 1.5) + mv("M236 122Q170 40 92 92", 2.05, 0.45) + mv(S2, 2.5, 1.2) + mv("M236 90Q242 82 244 76", 3.7, 0.5)}
+      <path class="s1" d="${S1}" pathLength="1" fill="none" stroke="${WS.malen}" stroke-width="16" stroke-linecap="round" />
+      <path class="s2" d="${S2}" pathLength="1" fill="none" stroke="${GOLD}" stroke-width="12" stroke-linecap="round" />
+      <g class="brush">
         <g transform="rotate(-35)"><rect x="-5" y="-74" width="10" height="52" rx="5" fill="${WOOD_D}"/><rect x="-7" y="-26" width="14" height="12" fill="${STEEL}"/><path d="M-7 -14h14l-4 15h-6Z" fill="#635068"/></g>
       </g>`;
   };
@@ -838,8 +842,6 @@ main { display:grid; gap:40px; } .sec { display:grid; gap:14px; }
   window.greetingSvg = (id, params = {}) => {
     const uid = `g${++seq}`;
     if (!cssInjected && typeof document !== "undefined") { cssInjected = true; document.head.insertAdjacentHTML("beforeend", `<style data-greeting-anims>${printerCss()}</style>`); }
-    const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-    params = { ...params, reduced };
     return `<svg class="ga a-${id}" style="${famStyle(id)}" viewBox="0 0 320 240" aria-hidden="true" focusable="false">${(A[id] || A.default)(params, uid)}</svg>`;
   };
 })();

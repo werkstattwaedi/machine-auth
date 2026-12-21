@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="ga a-first-badge" viewBox="0 0 320 240">
+<style>
+.ga { --pop: cubic-bezier(.34, 1.56, .64, 1); --out: cubic-bezier(.22, .9, .3, 1); --calm: cubic-bezier(.45, 0, .55, 1); --in: cubic-bezier(.55, 0, 1, .45);
+overflow: hidden; animation: ga-in .35s var(--out) both; }
+.ga .pop, .ga .cf, .ga .ring, .a-first-badge .ok { transform-box: fill-box; transform-origin: center; }
+.ga .pop { animation: ga-pop .7s var(--pop) .15s both; }
+.ga .cf { animation: ga-cf 1.5s var(--out) both; }
+.ga .ring { animation: ga-ring 1s var(--out) both; }
+.a-first-badge .ring { animation-delay: .75s; }
+.a-first-badge .ok { animation: ga-pop .5s var(--pop) .85s both; }
+.a-first-badge .float { animation: fb-float 4s var(--calm) 1.4s infinite; }
+@keyframes ga-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes ga-pop { from { opacity: 0; transform: scale(.4); } }
+@keyframes ga-cf { 0% { opacity: 0; transform: translate(0, 0) rotate(0) scale(.6); } 2% { opacity: 1; } 75% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) rotate(var(--r, 180deg)) scale(1); } }
+@keyframes ga-ring { 0% { opacity: 0; transform: scale(1); } 1% { opacity: .9; } 100% { opacity: 0; transform: scale(1.35); } }
+@keyframes fb-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+</style>
+<ellipse cx="160" cy="194" rx="62" ry="6" fill="#305d5f" opacity=".28"/>
+<g transform="translate(160 132)">
+<circle class="ring" r="78" fill="none" stroke="#4dbdc6" stroke-width="5"/>
+<rect class="cf" x="-4" y="-6" width="8" height="13" rx="2" fill="#ffde80" style="--dx:-96px;--dy:-50px;--r:120deg;animation-delay:0.8s"/><rect class="cf" x="-4" y="-6" width="8" height="13" rx="2" fill="#4dbdc6" style="--dx:98px;--dy:-46px;--r:-150deg;animation-delay:0.8500000000000001s"/><rect class="cf" x="-4" y="-6" width="8" height="13" rx="2" fill="#f39a83" style="--dx:-108px;--dy:18px;--r:240deg;animation-delay:0.9s"/><rect class="cf" x="-4" y="-6" width="8" height="13" rx="2" fill="#8baddc" style="--dx:106px;--dy:24px;--r:-60deg;animation-delay:0.8s"/><rect class="cf" x="-4" y="-6" width="8" height="13" rx="2" fill="#4dc685" style="--dx:-46px;--dy:-84px;--r:360deg;animation-delay:0.8500000000000001s"/><rect class="cf" x="-4" y="-6" width="8" height="13" rx="2" fill="#cb9cdc" style="--dx:52px;--dy:-86px;--r:-300deg;animation-delay:0.9s"/><rect class="cf" x="-4" y="-6" width="8" height="13" rx="2" fill="#ffde80" style="--dx:18px;--dy:-96px;--r:180deg;animation-delay:0.8s"/><rect class="cf" x="-4" y="-6" width="8" height="13" rx="2" fill="#4dbdc6" style="--dx:-14px;--dy:-92px;--r:-240deg;animation-delay:0.8500000000000001s"/>
+<g class="float"><g class="pop"><g transform="rotate(-7)">
+<path d="M-6 -41L63.400 -14A15 15 0 0 1 63.400 14L-6 41A44 44 0 1 1 -6 -41ZM51.500 0a6.500 6.500 0 1 0 13 0a6.500 6.500 0 1 0 -13 0Z" transform="translate(0 6)" fill="#b6cbd0" fill-rule="evenodd"/>
+<path d="M-6 -41L63.400 -14A15 15 0 0 1 63.400 14L-6 41A44 44 0 1 1 -6 -41ZM51.500 0a6.500 6.500 0 1 0 13 0a6.500 6.500 0 1 0 -13 0Z" fill="#ffffff" fill-rule="evenodd"/>
+<rect x="-59" y="-4" width="92" height="17" rx="3" fill="#ffde80"/>
+<text x="-13" y="11" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-weight="800" font-size="30" fill="#1d1d1b">OWW</text></g>
+<g transform="translate(46 -42)"><g class="ok"><circle r="16" fill="#429aa0"/><path d="M-7 0l5 5 9-11" fill="none" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></g></g>
+</g></g>
+</g></svg>
