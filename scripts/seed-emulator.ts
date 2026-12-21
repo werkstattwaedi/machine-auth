@@ -37,6 +37,7 @@ import { initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore, Timestamp, type DocumentReference } from "firebase-admin/firestore";
 import { resolveOperationsDir } from "./ops-dir.ts";
+import { seedGreetings } from "./seed-greetings.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const projectRoot = resolve(__dirname, "..");
@@ -295,6 +296,8 @@ async function seed() {
   });
   console.log("  config/billing: nextBillNumber=4200000 (format shifted-v1)");
 
+  const greetings = await seedGreetings(db);
+  console.log(`  greetings: ${greetings.created.length} docs created, ${greetings.existing} kept`);
 
   if (mode === "full") {
     await seedAuthUsers();
