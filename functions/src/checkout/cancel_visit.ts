@@ -51,8 +51,8 @@ const REFUSAL_MESSAGES: Record<CancelRefusal, string> = {
     "Auf deinem Besuch ist schon Material oder Maschinenzeit erfasst. " +
     "Das Team vor Ort hilft dir weiter.",
   "machine-running":
-    "Mit deinem Badge ist noch eine Maschine in Betrieb. Beende sie zuerst " +
-    "am Maschinenterminal.",
+    "Eine Maschine scheint noch zu laufen. Beende sie zuerst am " +
+    "Maschinenterminal. Läuft keine, hilft dir das Team vor Ort.",
   "payment-pending":
     "Für diesen Besuch läuft noch eine Zahlung am Terminal. Bitte versuche " +
     "es in ein paar Minuten nochmals.",
@@ -92,17 +92,27 @@ function linkedUsageQuery(db: Firestore, checkoutRef: DocumentReference) {
     .limit(1);
 }
 
+/** An authentication without a usage record counts as a session this long. */
+export const RUNNING_SESSION_MAX_AGE_MS = 60 * 60 * 1000;
+
+/**
+ * Slack between an authentication and the end of the session it ended: the
+ * terminal reports whole seconds of its own clock.
+ */
+const SESSION_END_TOLERANCE_MS = 5 * 1000;
+
 /**
  * Whether a machine session of the person seems to be running. Nothing in
  * Firestore says so directly — a terminal reports a session only once it
- * ends — but it authenticates the badge first: a completed authentication of
- * today that no usage record refers to is a session that hasn't ended.
+ * ends — but it authenticates the badge first, so a recent completed
+ * authentication that no usage record refers to may be a running session.
  *
- * An approximation in both directions. A badge let in without a session
- * following (a takeover that was declined) blocks until the business day
- * ends; a second session the terminal starts from its cache (MAC-3) reuses
- * an authentication that already has a record and is missed. The latter
- * costs nothing: its upload opens a new checkout.
+ * It may also be a tap that started none, which must not keep an ordinary
+ * visit from being cancelled: the tap that ends a session authenticates
+ * anew when the terminal's cache is gone, so one followed by the end of a
+ * session is ignored; a badge lifted too early or a declined takeover
+ * leaves no trace at all, hence the age limit. A running session missed
+ * this way costs nothing: its upload opens a new checkout (CHK-44).
  */
 async function hasRunningMachineSession(
   tx: Transaction,
@@ -111,7 +121,11 @@ async function hasRunningMachineSession(
   now: Date,
 ): Promise<boolean> {
   const tokens = await tx.get(db.collection("tokens").where("userId", "==", userRef));
+  // The whole day, not only the last hour: a session begun this morning can
+  // be the one a tap just ended.
   const since = Timestamp.fromDate(businessDayStart(now));
+  const unmatched: number[] = [];
+  let lastSessionEnd = -Infinity;
   for (const token of tokens.docs) {
     const auths = await tx.get(
       db
@@ -122,13 +136,21 @@ async function hasRunningMachineSession(
         .orderBy("created", "desc"),
     );
     for (const auth of auths.docs) {
+      // The terminal reuses an authentication for several sessions.
       const usage = await tx.get(
-        db.collection("usage_machine").where("authenticationId", "==", auth.ref).limit(1),
+        db.collection("usage_machine").where("authenticationId", "==", auth.ref),
       );
-      if (usage.empty) return true;
+      if (usage.empty) unmatched.push((auth.get("created") as Timestamp).toMillis());
+      for (const u of usage.docs) {
+        lastSessionEnd = Math.max(lastSessionEnd, (u.get("endTime") as Timestamp).toMillis());
+      }
     }
   }
-  return false;
+  return unmatched.some(
+    (created) =>
+      now.getTime() - created <= RUNNING_SESSION_MAX_AGE_MS &&
+      lastSessionEnd < created - SESSION_END_TOLERANCE_MS,
+  );
 }
 
 export const cancelVisitHandler = async (

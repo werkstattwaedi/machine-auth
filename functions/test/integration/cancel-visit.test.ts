@@ -26,6 +26,7 @@ import {
 } from "../../src/checkout/cancel_visit";
 import { loadSameDayCandidates } from "../../src/invoice/close_checkout_and_get_payment";
 import { APPROVAL_REPORT_WINDOW_MS } from "../../src/invoice/terminal_payment";
+import { handlePurchaseMembership } from "../../src/membership/purchase";
 import { handleUploadUsage } from "../../src/session/handle_upload_usage";
 import { runStaleCheckoutReminders } from "../../src/checkout/stale_checkout_reminders";
 import { runStatsExport } from "../../src/stats/export_job";
@@ -288,21 +289,51 @@ describe("cancelVisit (Integration)", function () {
       expect(await visit()).not.to.have.property("terminalAttempts");
     });
 
+    const ago = (min: number) => Timestamp.fromMillis(Date.now() - min * 60_000);
+    const authRef = (id: string) => getFirestore().doc(`authentications/${id}`);
+
     it("a machine session that hasn't ended", async () => {
       await seedVisit();
       await seedToken("04aa");
       await seedToken("04bb");
-      await seedAuthentication("done");
+      await seedAuthentication("done", { created: ago(40) });
       await seedUsage("u-done", {
-        authenticationId: getFirestore().doc("authentications/done"),
+        authenticationId: authRef("done"),
+        endTime: ago(30),
       });
-      await seedAuthentication("running", {}, "04bb");
+      await seedAuthentication("running", { created: ago(10) }, "04bb");
       await expectReason("machine-running");
 
       // The terminal uploads it at the end. (Not accumulated here.)
-      await seedUsage("u-running", {
-        authenticationId: getFirestore().doc("authentications/running"),
+      await seedUsage("u-running", { authenticationId: authRef("running") });
+      await cancel(badgeSession);
+    });
+
+    it("not the tap that ended a session, whichever of its records says so", async () => {
+      await seedVisit();
+      await seedToken();
+      // One authentication, two sessions (the terminal's cache); the tap
+      // that ended the second authenticated anew. Whole seconds: the end
+      // may read slightly earlier than the tap.
+      await seedAuthentication("start", { created: ago(50) });
+      await seedUsage("a-later", {
+        authenticationId: authRef("start"),
+        endTime: Timestamp.fromMillis(ago(5).toMillis() - 2000),
       });
+      await seedUsage("b-earlier", {
+        authenticationId: authRef("start"),
+        endTime: ago(40),
+      });
+      await seedAuthentication("end-tap", { created: ago(5) });
+      await cancel(badgeSession);
+    });
+
+    it("a badge lifted too early only for an hour", async () => {
+      await seedVisit();
+      await seedToken();
+      await seedAuthentication("lifted", { created: ago(58) });
+      await expectReason("machine-running");
+      await seedAuthentication("lifted", { created: ago(61) });
       await cancel(badgeSession);
     });
 
@@ -407,6 +438,44 @@ describe("cancelVisit (Integration)", function () {
             .get();
           expect(stray.size).to.equal(0);
         }
+        await open.docs[0].ref.update({ status: "closed" });
+      }
+    });
+
+    it("a membership bought during a cancellation ends up on one open checkout", async function () {
+      // Conflicting transactions wait seconds for each other in the emulator.
+      this.timeout(90_000);
+      const db = getFirestore();
+      await db.doc("catalog/membership").set({
+        name: "Mitgliedschaft",
+        active: true,
+        variants: [
+          { id: "single", label: "Einzel", pricingModel: "direct", unitPrice: { default: 50 } },
+        ],
+      });
+      await db
+        .doc("config/catalog-references")
+        .set({ membership: db.doc("catalog/membership") });
+      for (let round = 0; round < 6; round++) {
+        await seedVisit({}, `co-${round}`);
+        // Staggered, so the cancellation falls into every phase of the purchase.
+        const [bought] = await Promise.allSettled([
+          handlePurchaseMembership({ type: "single" }, { authUid: OWNER, authToken: {} }),
+          new Promise((r) => setTimeout(r, round * 8)).then(() =>
+            cancel(ownDevice(), `co-${round}`),
+          ),
+        ]);
+        expect(bought.status, `round ${round}`).to.equal("fulfilled");
+        const cancelled = await db
+          .collection("checkouts")
+          .where("status", "==", "cancelled")
+          .get();
+        for (const c of cancelled.docs) {
+          expect((await c.ref.collection("items").get()).size, `round ${round}`).to.equal(0);
+        }
+        const open = await openVisits();
+        expect(open.size, `round ${round}`).to.equal(1);
+        expect((await open.docs[0].ref.collection("items").get()).size).to.equal(1);
         await open.docs[0].ref.update({ status: "closed" });
       }
     });
