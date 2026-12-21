@@ -1,7 +1,7 @@
 // Copyright Offene Werkstatt Wädenswil
 // SPDX-License-Identifier: MIT
 
-// edoobox courses (#842, docs/spec/courses.md): the courseCall handlers
+// edoobox courses (#842): the courseCall handlers
 // against the emulator, with edoobox as an in-memory fake.
 
 import { expect } from "chai";

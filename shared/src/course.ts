@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * edoobox courses (#842, docs/spec/courses.md): the wire types of the
+ * edoobox courses (#842): the wire types of the
  * `courseCall` dispatcher and the course rules both the server and the
  * checkout apply — attendance from edoobox's Präsenzstatus, the course
  * phase, the close presets and reasons, the temporary permission windows.

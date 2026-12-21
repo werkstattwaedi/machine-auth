@@ -63,7 +63,6 @@ Scripts resolve `machine-auth-operations` automatically via `OPERATIONS_CONFIG_D
 ### Documentation Structure
 
 - **`docs/`**: Structured project documentation
-  - `docs/spec/`: Product spec — what the product does, as one-sentence rules with permanent ids (`MEM-3`). See below.
   - `docs/config.md`: Complete configuration guide for new environments
   - `docs/compile.md`: Firmware build instructions
   - `docs/adr/`: Architecture Decision Records
@@ -71,13 +70,10 @@ Scripts resolve `machine-auth-operations` automatically via `OPERATIONS_CONFIG_D
   - `docs/ideas/`: Exploration, brainstorming, future work
 
 **When to update docs:**
-- Update `docs/spec/` in the same PR whenever user-visible behaviour changes (rule added, changed or retired), and fill the PR's `Spec:` line
 - Create an ADR when making significant architectural decisions
 - Update `docs/ideas/backlog.md` when discovering future work
 - Update component `CLAUDE.md` / `AGENTS.md` files (or `.agents/rules/`) for development patterns
 - Don't over-document - focus on "why" for non-obvious decisions
-
-**Product spec** (ADR-0047, `docs/spec/README.md`): rules are one sentence, behaviour not wording, ending in their source (`— ADR-0042, #730`); ids are never renumbered or reused (retired ids go under `## Retired`). **Spec first:** when a change touches an area the spec doesn't cover yet, the branch's first commit writes down what the code does there today (`docs/spec/` only, no code; a bug is not a rule) — then the change follows and reads as a diff to the spec. The plan's *Spec* section has both parts (*As is*, *Change*). **All spec judgement goes to the `spec-expert` agent** (`.claude/agents/spec-expert.md` / `.agents/agents/spec-expert.md`, Opus at high effort in Claude Code; the PR workflow runs Fable): deriving rules from code, wording a change's rules, assessing behaviour, the check, audits — don't do it inline. Every PR description has exactly one `Spec:` line — `Spec: MEM-3 (added), BIL-7 (changed)` (ranges: `CHK-1..12 (added)`; a rule written down and then changed in one PR appears under both) or `Spec: none — <reason>` — enforced by `.github/workflows/spec-line.yml` (`scripts/check-spec-line.ts`). Run `/spec-check` (or the `spec-check` skill) before pushing a behaviour change; the Spec check workflow runs the same procedure (`.claude/spec-check.md`) when a PR opens or is pushed to and on a `/spec-check` comment, and is advisory (same-repo branches only — fork heads are never checked out with secrets). Don't lock product rules in with tests that string-match UI copy — the rule goes into the spec; tests cover logic and layout.
 
 ### How It Works
 

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * Reading a course leader's courses (#842, docs/spec/courses.md): who may
+ * Reading a course leader's courses (#842): who may
  * act (CRS-1, CRS-8) and the course as edoobox has it, merged with what the
  * checkout keeps — the links, the choices, the picked permission and the
  * close (CRS-3).

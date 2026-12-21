@@ -34,12 +34,11 @@ Before writing the plan, ensure these are decided:
 - exact German copy for buttons, headings, dialogs, toasts
 - kiosk vs. own-device vs. admin differences
 - edge cases and what is explicitly **out of scope**
-- `docs/spec/` product rules: invoke the `spec-expert` subagent — task *derive* (mode *propose*) for existing uncovered screens, and task *word* for the change. Both go into the plan's *Spec* section.
 
 ## 4. Write it back to the issue
 
 1. Render final mockup states with Playwright (`npx playwright screenshot --viewport-size=1280,800 "file://<abs path>.html#state=<name>" .wq-capture/issue-<N>/after/desktop/<NN>-<name>.png` and `--viewport-size=375,812` for mobile), inspect each PNG with `read_file`, and publish with `npx tsx scripts/wq-media.ts <N> .wq-capture/issue-<N> --title "Entwurf"` (skip images and say so if `~/.config/workqueue-app/env` is missing).
-2. Draft the plan comment using the exact format in `.claude/commands/design-session.md` (starting with `<!-- claude-workqueue-plan -->` and containing Understanding, Design, Approach, Spec, Regression testing, Risks / open questions).
+2. Draft the plan comment using the exact format in `.claude/commands/design-session.md` (starting with `<!-- claude-workqueue-plan -->` and containing Understanding, Design, Approach, Regression testing, Risks / open questions).
 3. **Show the draft to the user and post only after explicit approval** (it is a public comment): `gh issue comment <N> --body-file …`.
 4. If the user wants the workqueue to implement it, update labels:
    `gh issue edit <N> --remove-label claude-workqueue-design --remove-label claude-workqueue-plan-review --add-label claude-workqueue`

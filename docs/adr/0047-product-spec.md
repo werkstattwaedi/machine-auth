@@ -1,10 +1,10 @@
 # ADR-0047: A Product Spec of Checkable Rules, Checked by an Agent
 
-**Status:** Accepted
+**Status:** Retired (2026-12)
 
 **Date:** 2026-10-15
 
-**Applies to:** `docs/spec/`, `.claude/spec-check.md`, `.claude/commands/spec-check.md`, `.github/workflows/spec-check.yml`, `.github/workflows/spec-line.yml`, `scripts/check-spec-line.ts`, `.github/pull_request_template.md`, the workqueue worker prompt and `/design-session`
+**Applies to:** *(historical — removed)* `docs/spec/`, `.claude/spec-check.md`, `.claude/commands/spec-check.md`, `.github/workflows/spec-check.yml`, `.github/workflows/spec-line.yml`, `scripts/check-spec-line.ts`
 
 ## Context
 

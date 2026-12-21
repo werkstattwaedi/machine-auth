@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * `courseCall` handlers for course leaders (#842, docs/spec/courses.md).
+ * `courseCall` handlers for course leaders (#842).
  * Every one checks the caller leads the offer in edoobox (CRS-1, CRS-8) and
  * that the course is still open (CRS-15); the checkout's buttons only
  * mirror these checks.
