@@ -91,7 +91,7 @@ async function seedUser() {
 
 async function seedCheckout(
   id: string,
-  status: "open" | "awaiting_payment" | "closed",
+  status: "open" | "awaiting_payment" | "closed" | "cancelled",
   closedAgoMs?: number,
 ) {
   const db = getAdminFirestore()
@@ -231,6 +231,26 @@ describe("kiosk badge session: everything else needs the step-up", () => {
     await assertSucceeds(getDoc(doc(elevatedDb(), "checkouts/co-old")))
     await assertSucceeds(
       getDocs(collection(elevatedDb(), "checkouts/co-old/items")),
+    )
+  })
+
+  it("a visit cancelled a moment ago (#872): no longer at hand", async () => {
+    await seedCheckout("co-cancelled", "cancelled")
+    await assertFails(getDoc(doc(badgeDb(), "checkouts/co-cancelled")))
+    await assertFails(
+      getDocs(collection(badgeDb(), "checkouts/co-cancelled/items")),
+    )
+    await assertSucceeds(getDoc(doc(elevatedDb(), "checkouts/co-cancelled")))
+    // The kiosk's own open-visit query still answers (with nothing).
+    const db = badgeDb()
+    await assertSucceeds(
+      getDocs(
+        query(
+          collection(db, "checkouts"),
+          where("userId", "==", doc(db, `users/${OWNER}`)),
+          where("status", "==", "open"),
+        ),
+      ),
     )
   })
 

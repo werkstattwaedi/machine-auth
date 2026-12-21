@@ -49,6 +49,11 @@ items and summary) with a *new* bill from `allocateBillRevision`. Both direction
 (`supersedes…` / `supersededBy…`). Legacy docs lack all of these fields, so "not cancelled" is always
 checked client-side, never as a Firestore `== null` filter.
 
+**Amendment (2026-12-21, #872):** a person can also cancel their own *open* visit while nothing is
+recorded on it (`cancelVisit`). It takes the same `status: "cancelled"` and `cancelledAt/By`, but
+it never closed: no bill, no `closedAt`, and no `statsFlushedAt`, so the statistics never see it and
+the retention trim ages it by `created`.
+
 The audit trail is the existing `auditCheckouts` / `auditBills` triggers: every write carries the
 admin uid in `modifiedBy`, so no separate correction record exists.
 

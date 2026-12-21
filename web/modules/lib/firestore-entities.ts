@@ -358,7 +358,8 @@ export interface CheckoutDoc extends AuditFields {
   // "cancelled" (ADR-0042): an admin voided this closed visit; the doc stays
   // as the as-billed record and the corrected re-issue is a NEW closed
   // checkout (`supersededByCheckoutRef`). `status == "closed"` queries
-  // exclude cancelled visits automatically.
+  // exclude cancelled visits automatically. Or its own person cancelled it
+  // while it was open and empty (#872): then it has no bill and no closedAt.
   // "awaiting_payment" (#812, server-only): the Wallee terminal approved a
   // payment, Wallee hasn't confirmed it — no bill, no closedAt, no summary
   // yet, and not the person's open checkout any more.

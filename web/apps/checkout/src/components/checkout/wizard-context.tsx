@@ -171,6 +171,11 @@ export interface WizardContextValue {
    */
   pendingCheckout: boolean
   items: CheckoutItemLocal[]
+  /**
+   * True until the open checkout's items are known. "Nothing recorded" means
+   * a visit can be cancelled, so an empty list must not be read too early.
+   */
+  itemsLoading: boolean
   pricingConfig: PricingConfig
   discountLevel: DiscountLevel
   /** Vereinsmitgliedschaft catalog id (issue #262/#263); null when unset. */
@@ -236,7 +241,10 @@ export interface WizardContextValue {
    * the rehydrate effect immediately re-populate the roster from the
    * still-open checkout.
    */
-  startOver: (opts?: { startedHint?: string | null }) => Promise<void>
+  startOver: (opts?: {
+    startedHint?: string | null
+    cancelledHint?: boolean
+  }) => Promise<void>
   /**
    * Sign in anonymously if not already signed in. Used by /checkin's
    * onAdvance so subsequent Firestore writes have a stable Firebase UID.
@@ -465,7 +473,7 @@ export function WizardProvider({
   // earlier gets it refused.
   const { inFlight: checkoutCreateInFlight, run: runCheckoutCreate } =
     useCheckoutCreateLatch()
-  const { data: checkoutItems } = useCollection(
+  const { data: checkoutItems, loading: itemsSubscriptionLoading } = useCollection(
     checkoutId && !checkoutCreateInFlight
       ? checkoutItemsCollection(db, checkoutId)
       : null,
@@ -1025,7 +1033,7 @@ export function WizardProvider({
   // previous user's Firebase Auth) via `bridge.resetSession()` before the
   // reload. The flow lives in `runStartOver` so it's unit-testable.
   const startOver = useCallback(
-    async (opts?: { startedHint?: string | null }) => {
+    async (opts?: { startedHint?: string | null; cancelledHint?: boolean }) => {
       await runStartOver({
         signOut,
         bridgeAvailable: bridge.available,
@@ -1033,6 +1041,7 @@ export function WizardProvider({
         reload: (target) => window.location.replace(target),
         kiosk,
         startedHint: opts?.startedHint,
+        cancelledHint: opts?.cancelledHint,
       })
     },
     [signOut, bridge, kiosk],
@@ -1259,6 +1268,7 @@ export function WizardProvider({
     checkoutId,
     pendingCheckout,
     items,
+    itemsLoading: checkoutCreateInFlight || itemsSubscriptionLoading,
     pricingConfig,
     discountLevel,
     membershipCatalogId,

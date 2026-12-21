@@ -5,6 +5,7 @@ import { test, expect } from "@playwright/test"
 import {
   clearCheckoutsDeep,
   clearCollections,
+  getAdminFirestore,
   getBillDocs,
   getCheckoutDocs,
   seedOpenCheckoutWithMembership,
@@ -207,11 +208,13 @@ test.describe("Authenticated checkout", () => {
   })
 
   // Regression for #387: visiting the root dispatcher while the signed-in
-  // user already has an open (today) checkout must land on /visit — never
-  // /checkin. The bug was a one-render stale-loading race in useCollection:
-  // the open-checkout query read as "loaded, empty" on the render where the
-  // user ref first became non-null, so the dispatcher bounced to /checkin.
-  test("root dispatcher routes to /visit when an open checkout exists", async ({
+  // user already has an open (today) checkout must have it picked up. The bug
+  // was a one-render stale-loading race in useCollection: the open-checkout
+  // query read as "loaded, empty" on the render where the user ref first
+  // became non-null, so the dispatcher forwarded as if there was none. Today's
+  // checkout and none at all both land on /checkin since #872, so an earlier
+  // day's shows the difference.
+  test("root dispatcher picks up an open checkout by its day", async ({
     page,
   }) => {
     // ── Sign in via email + code ──
@@ -232,10 +235,19 @@ test.describe("Authenticated checkout", () => {
     // Seed an open, same-day checkout owned by the signed-in user.
     await seedOpenCheckoutWithMembership(AUTH_USER_ID)
 
-    // Hit the root dispatcher. It must settle on /visit, not /checkin.
     await page.goto("/")
-    await page.waitForURL("**/visit", { timeout: 10_000 })
-    expect(new URL(page.url()).pathname).toBe("/visit")
+    await expect(page.getByTestId("cancel-visit")).toBeVisible({
+      timeout: 10_000,
+    })
+    expect(new URL(page.url()).pathname).toBe("/checkin")
+
+    const twoDaysAgo = new Date(Date.now() - 2 * 24 * 3600 * 1000)
+    const [open] = (
+      await getAdminFirestore().collection("checkouts").get()
+    ).docs
+    await open.ref.update({ created: twoDaysAgo })
+    await page.goto("/")
+    await page.waitForURL("**/checkout", { timeout: 10_000 })
 
     await clearCheckoutsDeep()
   })

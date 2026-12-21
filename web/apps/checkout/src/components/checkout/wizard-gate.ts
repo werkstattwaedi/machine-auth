@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * Which wizard step the layout shows, and whether it must gate the page
- * for want of an open checkout. Pure, so the hand-off at the commit (issue
- * #750) is testable without the router.
+ * Which wizard step the layout shows, which steps its indicator leads to,
+ * where an open checkout is picked up again, and whether the page must be
+ * gated for want of one. Pure, so all of it is testable without the router.
  */
+
+import { isCheckoutStale } from "@modules/lib/session-day"
 
 export interface WizardGateState {
   pathname: string
@@ -46,4 +48,44 @@ export function showNoCheckoutGate(s: WizardGateState): boolean {
   const committing =
     s.pathname.startsWith("/checkout") && (s.committed || s.submitting)
   return gateable && !s.hasOpenCheckout && !s.pendingCheckout && !committing
+}
+
+/**
+ * Where a person with an open checkout lands on opening the app, or at the
+ * kiosk after a badge tap or code sign-in (CHK-60): today's visit is picked
+ * up at Besuch, where it can still be cancelled; one from an earlier business
+ * day only waits to be paid.
+ */
+export function openCheckoutLanding(
+  checkout: { created?: unknown },
+  now: Date = new Date(),
+): "/checkin" | "/checkout" {
+  const created = (
+    checkout.created as { toDate(): Date } | null | undefined
+  )?.toDate()
+  return created && isCheckoutStale(created, now) ? "/checkout" : "/checkin"
+}
+
+export interface StepNavState {
+  /** `wizardStep`'s answer. */
+  currentStep: number | null
+  /**
+   * The step's own way forward is open: its continue button is enabled.
+   * False too while no step has reported one.
+   */
+  canContinue: boolean
+  /** The checkout is committed, or the terminal approved its payment. */
+  completed: boolean
+  /** A commit is in flight, or a card was read at the terminal (KIO-22). */
+  busy: boolean
+}
+
+/** Which of the four steps the indicator leads to right now (CHK-59). */
+export function reachableSteps(s: StepNavState): boolean[] {
+  return [0, 1, 2, 3].map((step) => {
+    if (s.currentStep === null || s.completed || s.busy) return false
+    // Only a payment method opens Bezahlen (CHK-19).
+    if (step === s.currentStep || step === 3) return false
+    return step < s.currentStep || s.canContinue
+  })
 }

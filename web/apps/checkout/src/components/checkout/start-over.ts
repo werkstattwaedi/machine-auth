@@ -27,16 +27,20 @@ export interface StartOverDeps {
    * gestartet") can only ride through the reload in the URL.
    */
   startedHint?: string | null
+  /** The visit was just cancelled (KIO-40): the start screen says so. */
+  cancelledHint?: boolean
 }
 
-/** The fresh /checkin target of a reset, with the optional started hint. */
+/** The fresh /checkin target of a reset, with the start screen's hints. */
 export function startOverTarget(
   kiosk: boolean,
   startedHint?: string | null,
+  cancelledHint?: boolean,
 ): string {
   const parts: string[] = []
   if (kiosk) parts.push("kiosk")
   if (startedHint) parts.push(`started=${encodeURIComponent(startedHint)}`)
+  if (cancelledHint) parts.push("cancelled")
   return parts.length ? `/checkin?${parts.join("&")}` : "/checkin"
 }
 
@@ -59,5 +63,5 @@ export async function runStartOver(deps: StartOverDeps): Promise<void> {
       console.error("startOver: bridge.resetSession failed", err)
     }
   }
-  deps.reload(startOverTarget(deps.kiosk, deps.startedHint))
+  deps.reload(startOverTarget(deps.kiosk, deps.startedHint, deps.cancelledHint))
 }

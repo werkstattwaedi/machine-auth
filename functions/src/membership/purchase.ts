@@ -168,7 +168,7 @@ export async function handlePurchaseMembership(
 
   // A membership on a checkout the terminal approved still waits there
   // until Wallee confirms it (#812, MEM-4): not active yet, but bought.
-  // Read outside the transaction below, like the open-checkout lookup: a
+  // Read outside the transaction below, unlike the open-checkout lookup: a
   // report racing this very purchase can still let a second one through.
   const awaitingSnap = await database
     .collection("checkouts")
@@ -189,69 +189,62 @@ export async function handlePurchaseMembership(
     }
   }
 
-  const openCheckoutsSnap = await database
-    .collection("checkouts")
-    .where("userId", "==", callerRef as DocumentReference)
-    .where("status", "==", "open")
-    .limit(1)
-    .get();
+  // Finding the open checkout is part of the transaction: the visit can be
+  // cancelled or closed meanwhile, and a membership added to it then would
+  // never be billed. It also makes a concurrent purchase that put a
+  // membership SKU into the same checkout force a retry — two double-clicks
+  // can't both pass the guard and append duplicate line items. The UI also
+  // gates the buy buttons; this is the server-side backstop.
+  const { checkoutRef, reused } = await database.runTransaction(async (tx) => {
+    const openCheckoutsSnap = await tx.get(
+      database
+        .collection("checkouts")
+        .where("userId", "==", callerRef as DocumentReference)
+        .where("status", "==", "open")
+        .limit(1),
+    );
 
-  let checkoutRef: DocumentReference;
-  if (openCheckoutsSnap.empty) {
-    checkoutRef = database.collection("checkouts").doc();
-    const newCheckout: CheckoutEntity = {
-      userId: callerRef as DocumentReference,
-      status: "open",
-      usageType: "materialbezug",
-      created: now,
-      workshopsVisited: [],
-      persons: [
-        {
-          name: formatFullName(user, user.email ?? ""),
-          email: user.email ?? "",
-          userType: user.userType ?? "erwachsen",
-          userRef: callerRef as DocumentReference,
-          usageType: "materialbezug",
-        },
-      ],
-      modifiedBy: callerRef.id,
-      modifiedAt: now,
-    };
-    const itemRef = checkoutRef.collection("items").doc();
-    await database.runTransaction(async (tx) => {
-      tx.set(checkoutRef, newCheckout);
-      tx.set(itemRef, item);
-    });
-  } else {
-    checkoutRef = openCheckoutsSnap.docs[0].ref;
-    // Wrap the items read + dedup + write in a transaction so a concurrent
-    // purchase that snuck a membership SKU into the same checkout between
-    // our read and write forces a retry. Without this, two double-clicks
-    // can both pass the guard and append duplicate line items. The UI
-    // also gates the buy buttons; this is the server-side backstop.
-    await database.runTransaction(async (tx) => {
-      const existingItemsSnap = await tx.get(checkoutRef.collection("items"));
-      const existingItems = existingItemsSnap.docs.map(
-        (d) => d.data() as CheckoutItemEntity,
-      );
-      const existingMembership = detectMembershipKindForItems(
-        existingItems,
-        catalogDoc.id,
-      );
-      if (existingMembership !== null) {
-        throw new HttpsError(
-          "already-exists",
-          "Eine Mitgliedschaft ist bereits im offenen Checkout.",
-        );
-      }
-      const newItemRef = checkoutRef.collection("items").doc();
-      tx.set(newItemRef, item);
-      tx.update(checkoutRef, {
+    if (openCheckoutsSnap.empty) {
+      const ref = database.collection("checkouts").doc();
+      const newCheckout: CheckoutEntity = {
+        userId: callerRef as DocumentReference,
+        status: "open",
+        usageType: "materialbezug",
+        created: now,
+        workshopsVisited: [],
+        persons: [
+          {
+            name: formatFullName(user, user.email ?? ""),
+            email: user.email ?? "",
+            userType: user.userType ?? "erwachsen",
+            userRef: callerRef as DocumentReference,
+            usageType: "materialbezug",
+          },
+        ],
         modifiedBy: callerRef.id,
         modifiedAt: now,
-      });
-    });
-  }
+      };
+      tx.set(ref, newCheckout);
+      tx.set(ref.collection("items").doc(), item);
+      return { checkoutRef: ref, reused: false };
+    }
+
+    const ref = openCheckoutsSnap.docs[0].ref;
+    const existingItemsSnap = await tx.get(ref.collection("items"));
+    const existingMembership = detectMembershipKindForItems(
+      existingItemsSnap.docs.map((d) => d.data() as CheckoutItemEntity),
+      catalogDoc.id,
+    );
+    if (existingMembership !== null) {
+      throw new HttpsError(
+        "already-exists",
+        "Eine Mitgliedschaft ist bereits im offenen Checkout.",
+      );
+    }
+    tx.set(ref.collection("items").doc(), item);
+    tx.update(ref, { modifiedBy: callerRef.id, modifiedAt: now });
+    return { checkoutRef: ref, reused: true };
+  });
 
   logger.info("Started membership purchase", {
     userId: callerRef.id,
@@ -259,7 +252,7 @@ export async function handlePurchaseMembership(
     checkoutId: checkoutRef.id,
     catalogId: catalogDoc.id,
     unitPrice,
-    reusedExistingCheckout: !openCheckoutsSnap.empty,
+    reusedExistingCheckout: reused,
   });
 
   return {
