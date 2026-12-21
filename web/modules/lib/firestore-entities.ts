@@ -22,12 +22,16 @@ import type {
   BillDocumentType,
   CatalogVariant,
   DiscountLevel,
+  GreetingIllustration,
+  GreetingRule,
+  GreetingSettings,
   ItemType,
   PaidVia,
   PaymentMethod,
   PermissionGrants,
   PricingModel,
   UsageGroup,
+  WeatherMeasurement,
 } from "@oww/shared"
 export type {
   CatalogVariant,
@@ -650,6 +654,29 @@ export interface CatalogReferencesDoc extends AuditFields {
   /** The NFC-Badge catalog item (variants: "standard", "gratis"). */
   badge?: DocumentReference<CatalogItemDoc>
 }
+
+/** Doc at `config/greetings` (#872); absent = `DEFAULT_GREETING_SETTINGS`. */
+export interface GreetingSettingsDoc extends GreetingSettings, AuditFields {}
+
+/**
+ * Doc at `config/greetingWeather` (#872), function-written. `measuredAt` is
+ * null until a first fetch succeeded; times are epoch ms.
+ */
+export type GreetingWeatherDoc = Omit<WeatherMeasurement, "measuredAt"> & {
+  measuredAt: number | null
+  fetchedAt: number | null
+  attemptedAt: number
+}
+
+/**
+ * Doc at `greeting_rules/{id}` (#872). Written only through the catalogCall
+ * method `saveGreetingRule`. A rule from a newer build may not fit this
+ * type — check with `isKnownGreetingRule` before relying on it (ADM-24).
+ */
+export interface GreetingRuleDoc extends GreetingRule, AuditFields {}
+
+/** Doc at `greeting_illustrations/{id}` (#872), written like the rules. */
+export interface GreetingIllustrationDoc extends GreetingIllustration, AuditFields {}
 
 export type ConfigDoc =
   | PricingConfigDoc

@@ -377,10 +377,74 @@
     "clients": {
       "minVersion": "string | null" // e.g. "2026.11.4"
     },
+    // Kiosk greetings (#872). All three function-written, admin-readable.
+    "greetings": {
+      "howto": "string", // The newcomers' line under the greeting
+      "weather": { "rainMm": "number", "snowMaxC": "number", "heatC": "number", "frostC": "number" },
+      "modifiedBy": "string | null",
+      "modifiedAt": "timestamp"
+    },
+    // Incremented with every write to greeting_rules, greeting_illustrations
+    // or config/greetings — instances reload their cache only when it changed.
+    // A script that writes those must bump it too.
+    "greetingsVersion": {
+      "version": "number"
+    },
+    // MeteoSwiss measurements of the station Wädenswil, shared by all
+    // instances. Measurement fields are null until a first fetch succeeded.
+    "greetingWeather": {
+      "measuredAt": "number | null", // Epoch ms of the latest measurement
+      "temperatureC": "number | null",
+      "maxTodayC": "number | null", // Highest of the business day so far
+      "rain60Mm": "number | null", // Precipitation over the last 60 minutes
+      "fetchedAt": "number | null", // Epoch ms of the last successful fetch
+      "attemptedAt": "number" // Epoch ms of the last fetch, failed ones included
+    },
     "catalog-references": {
 
       "membership": "DocumentReference", // DocumentReference to the Mitgliedschaft catalog item (variants: "single", "family")
       "badge": "DocumentReference" // DocumentReference to the NFC-Badge catalog item (variants: "standard", "gratis")
+    }
+  },
+  // Kiosk greeting rules and their pictures (#872). Written only by the
+  // catalogCall methods saveGreeting… / deleteGreeting… and the seed script;
+  // shapes: shared/src/greetings.ts.
+  "greeting_rules": {
+    "{ruleId}": {
+      "name": "string",
+      // Conditions, all must match; absent key = no condition
+      "when": {
+        "situation": "firstBadge | newBadge | membership | undefined",
+        "dayNumber": ["number"], // Day number in the workshop, today included
+        "date": "{ kind: day, day: MM-DD } | { kind: range, from, to } | { kind: nthWeekday, nth, weekday, month }",
+        "weekday": ["number"], // 1 = Monday … 7 = Sunday
+        "hour": { "from": "number", "to": "number" }, // Full hours, `to` exclusive
+        "weather": "rain | heat | snow | frost | undefined",
+        "topWorkshop": "string | undefined" // WorkshopId
+      },
+      "rank": "number", // 1–7, the smallest matching one wins
+      "weight": "number | undefined", // 1–10, default 1
+      "layout": "standard | wimpel | steps",
+      "illustration": "string | null", // Id in greeting_illustrations
+      "texts": [
+        {
+          "title": "string", // Placeholders {name}, {n}
+          "line": "string",
+          "tiles": [{ "heading": "string", "text": "string" }] // Exactly 3, layout "steps" only
+        }
+      ],
+      "active": "boolean",
+      "modifiedBy": "string | null",
+      "modifiedAt": "timestamp"
+    }
+  },
+  "greeting_illustrations": {
+    "{illustrationId}": {
+      "name": "string",
+      "svg": "string", // Validated, at most 100 KB
+      "tint": "string", // Wall colour behind the picture, "#rrggbb"
+      "modifiedBy": "string | null",
+      "modifiedAt": "timestamp"
     }
   },
   "audit_log": {
