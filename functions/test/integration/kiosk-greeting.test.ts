@@ -124,9 +124,9 @@ describe("Kiosk greeting of a badge tap (Integration)", () => {
     (await db().doc(`users/${USER}`).get()).get("celebratedMembershipId");
 
   /** Move the badge's first greeting out of its ten minutes. */
-  const ageFirstGreeting = () =>
+  const ageFirstGreeting = (badge = BADGE) =>
     db()
-      .doc(`tokens/${BADGE}`)
+      .doc(`tokens/${badge}`)
       .update({ firstGreetedAt: Timestamp.fromMillis(Date.now() - 11 * 60 * 1000) });
 
   async function expectRejected(promise: Promise<unknown>, message: string) {
@@ -315,7 +315,7 @@ describe("Kiosk greeting of a badge tap (Integration)", () => {
 
     beforeEach(async function () {
       this.timeout(30000);
-      await db().doc(`tokens/${BADGE}`).update({ firstGreetedAt: Timestamp.now() });
+      await ageFirstGreeting();
       seed();
     });
 
@@ -360,6 +360,7 @@ describe("Kiosk greeting of a badge tap (Integration)", () => {
       expect(first.illustrationSvg).to.equal((await picture("first-badge")).svg);
       expect(first.howto).to.equal(null);
 
+      await ageFirstGreeting(OTHER_BADGE);
       expect((await tap(OTHER_BADGE))!.illustrationSvg).to.equal(
         (await picture("membership")).svg
       );
