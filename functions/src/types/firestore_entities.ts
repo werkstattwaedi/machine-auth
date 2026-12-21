@@ -338,6 +338,10 @@ export interface CheckoutEntity {
   // writes. Issue #318.
   firebaseUid?: string | null;
 
+  // Set when nobody was in the workshop: the automatic renewal invoice
+  // (since #872; older ones lack it, see isRenewalInvoice). Function-only.
+  source?: "membership-renewal";
+
   // Set when a bill is created for this checkout
   billRef?: DocumentReference | null;
 

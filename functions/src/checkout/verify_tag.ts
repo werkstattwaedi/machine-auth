@@ -238,6 +238,12 @@ export async function handleVerifyTagCheckout(
   const profile = userRef.get().then(async (doc) => {
     const user = doc.data() as UserEntity | undefined;
     return { user, payload: await buildKioskUserPayload(realUserId, user) };
+  }).catch((err: unknown) => {
+    // Without its code: a transaction retries an "unavailable", but awaiting
+    // the same failed read again can only keep the person waiting.
+    throw new Error(
+      `Profile not readable: ${err instanceof Error ? err.message : String(err)}`
+    );
   });
   // Awaited below; a transaction that throws first must not leave the
   // rejection unhandled.
@@ -249,27 +255,27 @@ export async function handleVerifyTagCheckout(
 
   // Step 3: Verify SDM read counter is monotonically increasing (replay defense).
   // We read+write atomically so two concurrent requests with the same counter
-  // can't both succeed. The badge's first greeting is taken in the same write,
-  // so of two quick taps only one gets the first-badge screen (KIO-37).
-  const badgeUngreeted = await db.runTransaction(async (tx) => {
+  // can't both succeed. The badge's first greeting is noted in the same write;
+  // `isFirstGreeting` decides how long it lasts (KIO-37).
+  const firstGreetedAt = await db.runTransaction(async (tx) => {
     const token = (await tx.get(tokenRef)).data() as TokenEntity | undefined;
     const lastCounter = lastCounterOf(token);
     if (incomingCounter <= lastCounter) {
       rejectReplay(tokenId, realUserId, incomingCounter, lastCounter);
     }
     const [{ payload }, visits] = await Promise.all([profile, ownVisits]);
-    const ungreeted = !token?.firstGreetedAt;
-    // Only used up when the greeting screen surely shows:
+    const greetedAt = token?.firstGreetedAt ?? null;
+    // Only noted when the greeting screen surely shows:
     // with unreadable visits the badge gets its real first screen next time.
     const greets =
       visits !== null && landsOnGreeting(payload.profileComplete, visits);
     tx.update(tokenRef, {
       lastSdmCounter: incomingCounter,
-      ...(ungreeted && greets
+      ...(greetedAt === null && greets
         ? { firstGreetedAt: Timestamp.fromDate(now) }
         : {}),
     });
-    return ungreeted;
+    return greetedAt;
   });
 
   const [{ user, payload }, visits] = await Promise.all([profile, ownVisits]);
@@ -286,8 +292,8 @@ export async function handleVerifyTagCheckout(
           user,
           activeMembership: payload.activeMembership,
           visits,
-          badgeUngreeted,
           material,
+          firstGreetedAt,
           now,
         })
       : null,

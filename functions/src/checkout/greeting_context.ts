@@ -6,7 +6,11 @@
  * visit history, reduced to the days they were in the workshop.
  */
 
-import type { DocumentReference, Timestamp } from "firebase-admin/firestore";
+import type {
+  DocumentReference,
+  QueryDocumentSnapshot,
+  Timestamp,
+} from "firebase-admin/firestore";
 import {
   businessDayKey,
   isWorkshopId,
@@ -37,7 +41,25 @@ export interface VisitSummary {
 }
 
 /**
- * All checkouts of the account. One query answers both "is a visit open?"
+ * A renewal invoice's checkout: nobody was in the workshop. The ones from
+ * before the `source` marker are recognised by `created` and `closedAt` being
+ * the same instant: the invoicer writes both from one clock reading, while a
+ * closing visit gets its `closedAt` from the server.
+ */
+function isRenewalInvoice(doc: QueryDocumentSnapshot): boolean {
+  if (doc.get("source") === "membership-renewal") return true;
+  const created = doc.get("created") as Timestamp | undefined;
+  const closedAt = doc.get("closedAt") as Timestamp | undefined;
+  return (
+    doc.get("usageType") === "materialbezug" &&
+    !!created &&
+    !!closedAt &&
+    created.isEqual(closedAt)
+  );
+}
+
+/**
+ * The visits of the account, renewal invoices left out. One query answers both "is a visit open?"
  * (where the tap lands) and the day count, so the tap pays one round trip.
  */
 export async function loadOwnVisits(
@@ -46,9 +68,16 @@ export async function loadOwnVisits(
   const snap = await userRef.firestore
     .collection("checkouts")
     .where("userId", "==", userRef)
-    .select("status", "created", "workshopsVisited")
+    .select(
+      "status",
+      "created",
+      "closedAt",
+      "usageType",
+      "source",
+      "workshopsVisited"
+    )
     .get();
-  return snap.docs.map((doc) => ({
+  return snap.docs.filter((doc) => !isRenewalInvoice(doc)).map((doc) => ({
     status: doc.get("status") as CheckoutStatus,
     created: (doc.get("created") as Timestamp | null)?.toDate() ?? null,
     workshops: workshopsOf(doc.get("workshopsVisited")),

@@ -24,6 +24,7 @@ import {
   getFirestore,
 } from "../emulator-helper";
 import { handleVerifyTagCheckout } from "../../src/checkout/verify_tag";
+import * as kioskSession from "../../src/checkout/kiosk_session";
 import * as greetingContext from "../../src/checkout/greeting_context";
 import {
   saveGreetingIllustrationHandler,
@@ -122,6 +123,18 @@ describe("Kiosk greeting of a badge tap (Integration)", () => {
   const celebrated = async () =>
     (await db().doc(`users/${USER}`).get()).get("celebratedMembershipId");
 
+  /** Move the badge's first greeting out of its ten minutes. */
+  const ageFirstGreeting = () =>
+    db()
+      .doc(`tokens/${BADGE}`)
+      .update({ firstGreetedAt: Timestamp.fromMillis(Date.now() - 11 * 60 * 1000) });
+
+  async function expectRejected(promise: Promise<unknown>, message: string) {
+    let error: Error | undefined;
+    await promise.catch((err: Error) => (error = err));
+    expect(error?.message).to.contain(message);
+  }
+
   const isFirstBadge = (g: KioskGreeting | null) =>
     g !== null && g.layout === "steps" && g.countdownSeconds === null;
 
@@ -132,6 +145,7 @@ describe("Kiosk greeting of a badge tap (Integration)", () => {
     expect(first!.title).to.contain("Mira");
     expect(await firstGreetedAt()).to.be.instanceOf(Timestamp);
 
+    await ageFirstGreeting();
     const second = await tap();
     expect(second).to.deep.include({ layout: "standard", countdownSeconds: 8 });
     expect(second!.howto).to.be.a("string");
@@ -159,15 +173,62 @@ describe("Kiosk greeting of a badge tap (Integration)", () => {
     expect(await firstGreetedAt()).to.be.instanceOf(Timestamp);
   });
 
-  it("gives the first-badge screen to only one of two quick taps", async function () {
+  it("answers neither of two quick taps with a countdown", async function () {
     this.timeout(30000); // the emulator takes seconds to settle contention
-    // The lower counter may lose the race and be refused; what must not
-    // happen is two first-badge screens, or none.
+    // The lower counter may lose the race and be refused.
     const taps = await Promise.allSettled([tap(), tap()]);
     const greetings = taps.flatMap((t) =>
       t.status === "fulfilled" ? [t.value] : []
     );
-    expect(greetings.filter(isFirstBadge)).to.have.length(1);
+    expect(greetings).to.not.have.length(0);
+    expect(greetings.every(isFirstBadge)).to.equal(true);
+  });
+
+  it("explains again after a bounced tap, also right after buying the badge", async () => {
+    await addVisit(0, { usageType: "materialbezug" });
+    expect(isFirstBadge(await tap())).to.equal(true);
+    const noted = await firstGreetedAt();
+    expect(isFirstBadge(await tap())).to.equal(true);
+    expect((await firstGreetedAt()).isEqual(noted)).to.equal(true);
+  });
+
+  it("greets as usual once a visit was started, but not after a cancelled one", async () => {
+    await tap();
+    await addVisit(0, { status: "cancelled" });
+    expect(isFirstBadge(await tap())).to.equal(true);
+    await addVisit(0);
+    expect((await tap())!.countdownSeconds).to.equal(8);
+  });
+
+  it("explains again when the first tap's session could not be minted", async () => {
+    const mint = sinon
+      .stub(kioskSession, "mintKioskSessionToken")
+      .rejects(new Error("mint failed"));
+    await expectRejected(tap(), "mint failed");
+    expect(await firstGreetedAt()).to.be.instanceOf(Timestamp);
+    mint.restore();
+    expect(isFirstBadge(await tap())).to.equal(true);
+  });
+
+  it("refuses a tap whose profile can't be read, and lets the same tap retry", async () => {
+    const unhandled = sinon.spy();
+    process.on("unhandledRejection", unhandled);
+    try {
+      const read = sinon
+        .stub(kioskSession, "buildKioskUserPayload")
+        .rejects(Object.assign(new Error("unavailable"), { code: 14 }));
+      await expectRejected(tap(), "unavailable");
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(unhandled.called).to.equal(false);
+      const token = await db().doc(`tokens/${BADGE}`).get();
+      expect(token.get("lastSdmCounter")).to.equal(undefined);
+      expect(token.get("firstGreetedAt")).to.equal(undefined);
+      read.restore();
+      counter--; // the same read of the badge
+      expect(isFirstBadge(await tap())).to.equal(true);
+    } finally {
+      process.off("unhandledRejection", unhandled);
+    }
   });
 
   it("keeps the flags for later when the tap lands elsewhere", async () => {
@@ -194,6 +255,7 @@ describe("Kiosk greeting of a badge tap (Integration)", () => {
     expect(isFirstBadge(await tap())).to.equal(true);
     expect(await celebrated()).to.equal(undefined);
 
+    await ageFirstGreeting();
     expect((await tap())!.countdownSeconds).to.equal(8);
     expect(await celebrated()).to.equal("m1");
 
@@ -226,6 +288,7 @@ describe("Kiosk greeting of a badge tap (Integration)", () => {
     expect(isFirstBadge(await tap())).to.equal(true);
     expect(await firstGreetedAt()).to.be.instanceOf(Timestamp);
 
+    await ageFirstGreeting();
     sinon.stub(greetingContext, "loadOwnVisits").rejects(new Error("unavailable"));
     expect(await tap()).to.deep.include({
       layout: "standard",

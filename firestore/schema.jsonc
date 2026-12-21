@@ -174,6 +174,10 @@
       "usageType": "regular | ermaessigt | materialbezug | intern | hangenmoos | volunteering",
       "created": "timestamp",
       "workshopsVisited": ["string"], // e.g., ["holz", "metall"]
+      // Only on the checkout behind an automatic renewal invoice (since #872):
+      // nobody was in the workshop, so it is no day there. Older ones lack it;
+      // their created equals closedAt.
+      "source": "membership-renewal",
       "persons": [{ // Array of person entries
         "name": "string",
         "email": "string",
@@ -670,7 +674,8 @@
       "label": "string", // Token label (e.g., "Key 1")
       // When the badge first reached the kiosk's greeting screen (#872).
       // Function-only (verifyTagCheckout, in the counter's transaction); the
-      // rules let no client set it. Absent = its next greeting is the first.
+      // rules let no client set it. Absent = its next greeting is the first,
+      // and stays it for 10 minutes unless a visit starts.
       "firstGreetedAt": "timestamp",
       "lastSdmCounter": "number" // Last observed SDM read counter (24-bit). Updated atomically by verifyTagCheckout for replay defense; treated as 0 when absent.
     }
