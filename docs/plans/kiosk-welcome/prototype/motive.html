@@ -1,0 +1,910 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><title>Kiosk-Grüsse, Runde 2</title>
+<meta name="claude:search" content="Galerie der animierten Illustrationen für den Begrüssungsscreen am Werkstatt-Kiosk: Alltag und Werkstätten, persönliche Anlässe, Welttage und Wetter, gezeichnet in einer festen Farbpalette. Ein Klick spielt ein Bild ab und zeigt es in der Kiosk-Vorschau. Flache, bunte Symbole, auch bekannt als Greeting-Icons.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bitter:wght@500;700;800&display=swap">
+<style>
+/* Layout: the kiosk screen stays in view on the left, the sets scroll on the right. Light only: it mirrors the kiosk. */
+:root { --ink:#1d1d1b; --muted:#515c5d; --line:#d3e0e3; --paper:#f4efe6; --card:#ffffff; --accent:#305d5f; --mark:#ffde80; --font:"Bitter",Georgia,serif; color-scheme:light; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--paper); color:var(--ink); font-family:var(--font); line-height:1.5; }
+.wrap { max-width:1640px; margin:0 auto; padding:28px 24px 60px; display:grid; grid-template-columns:minmax(0,5fr) minmax(0,7fr); gap:36px; align-items:start; }
+.side { position:sticky; top:24px; display:grid; gap:18px; }
+@media (max-width:1000px) { .wrap { grid-template-columns:minmax(0,1fr); padding:20px 16px 48px; } .side { position:static; } }
+h1 { font-size:30px; line-height:1.15; font-weight:800; margin:0; text-wrap:balance; }
+h2 { font-size:21px; font-weight:800; margin:0; } p { margin:0; max-width:65ch; }
+.lead, .sec > p { color:var(--muted); font-size:15px; }
+.vp { overflow:hidden; border-radius:10px; background:#fff; border:1px solid var(--line); }
+.screen { width:1280px; height:720px; transform-origin:0 0; display:flex; flex-direction:column; background:#fff; }
+.hdr { height:68px; margin:0 40px; border-bottom:1px solid var(--line); display:flex; align-items:center; justify-content:space-between; font-size:18px; font-weight:700; line-height:1.1; flex:none; }
+.hdr b { font-weight:500; display:block; } .av { width:36px; height:36px; border-radius:50%; background:#305d5f; color:#fff; font-size:13px; display:grid; place-items:center; }
+.stage { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; min-height:0; }
+.stage svg { width:520px; height:390px; margin-top:-6px; } .wt { font-weight:800; font-size:64px; line-height:1.05; } .ws { font-size:26px; margin-top:10px; }
+.foot { height:84px; margin:0 40px; border-top:1px solid var(--line); display:flex; align-items:center; justify-content:space-between; font-size:16px; flex:none; }
+.foot span { background:#305d5f; color:#fff; padding:11px 22px; border-radius:5px; font-weight:700; }
+.tools { display:flex; flex-wrap:wrap; gap:8px; align-items:center; font-size:14px; }
+.tools button { font:inherit; font-weight:700; padding:8px 14px; min-height:40px; border:1px solid var(--accent); background:#fff; color:var(--accent); border-radius:6px; cursor:pointer; }
+.tools button[aria-pressed="true"] { background:var(--accent); color:#fff; }
+button:focus-visible { outline:3px solid #429aa0; outline-offset:2px; }
+main { display:grid; gap:40px; } .sec { display:grid; gap:14px; }
+.gal { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:14px; }
+.card { font:inherit; color:inherit; text-align:left; padding:0; border:1px solid var(--line); border-radius:8px; background:var(--card); overflow:hidden; cursor:pointer; display:flex; flex-direction:column; }
+.card[aria-current="true"] { border-color:var(--accent); box-shadow:0 0 0 2px var(--accent); }
+.card svg { display:block; width:100%; aspect-ratio:4/3; } .art { display:block; }
+.tx { padding:11px 13px 13px; display:grid; gap:2px; font-size:14px; } .tx b { font-size:15.5px; line-height:1.3; } .tx i { font-style:normal; color:var(--muted); font-size:13px; } .tx em { font-style:normal; margin-top:4px; }
+.open { background:var(--mark); padding:0 5px; border-radius:3px; justify-self:start; font-size:12.5px; font-weight:700; margin-top:5px; }
+.pal { display:grid; gap:5px; } .pal div { display:grid; grid-template-columns:104px repeat(6,minmax(0,1fr)); gap:4px; align-items:center; font-size:13px; } .pal s { height:22px; border-radius:3px; text-decoration:none; font-size:11px; }
+.pal .h { color:var(--muted); font-size:12px; }
+@media (max-width:500px) { .pal .h { font-size:10px; } }
+</style>
+<style>
+/* Copyright Offene Werkstatt Wädenswil
+   SPDX-License-Identifier: MIT
+   Motion for the greeting illustrations (#872), v2.
+   Contract: every animation's END state is the hero pose. Entrances and the
+   main action play once (workshop actions 2-3x); idle loops start and end at
+   rest. Reduced motion therefore just runs everything for 1 ms. */
+.ga { --pop: cubic-bezier(.34, 1.56, .64, 1); --out: cubic-bezier(.22, .9, .3, 1); --calm: cubic-bezier(.45, 0, .55, 1); --in: cubic-bezier(.55, 0, 1, .45);
+  overflow: hidden; animation: ga-in .35s var(--out) both; }
+@keyframes ga-in { from { opacity: 0; transform: translateY(8px); } }
+
+/* rotate/scale around the element's own box */
+.ga .pop, .ga .cf, .ga .tw, .ga .ring, .a-first-badge .ok, .a-membership .beat, 
+.ga .rays, .a-holz .lift, .a-holz .planed, .a-stein .chip, .a-schmuck .rock, .a-makerspace .layer,
+.a-textil .wheel { transform-box: fill-box; transform-origin: center; }
+
+/* shared */
+.ga .pop { animation: ga-pop .7s var(--pop) .15s both; }
+@keyframes ga-pop { from { opacity: 0; transform: scale(.4); } }
+.ga .rise { animation: ga-rise .9s var(--pop) .1s both; }
+@keyframes ga-rise { from { opacity: 0; transform: translateY(46px); } }
+.ga .tw { animation: ga-twin .45s var(--pop) both, ga-tw 3.2s var(--calm) infinite; }
+@keyframes ga-twin { from { opacity: 0; transform: scale(0); } }
+@keyframes ga-tw { 0%, 100% { opacity: 1; transform: scale(1) rotate(0); } 50% { opacity: .35; transform: scale(.65) rotate(45deg); } }
+.ga .cf { animation: ga-cf 1.5s var(--out) both; }
+@keyframes ga-cf { 0% { opacity: 0; transform: translate(0, 0) rotate(0) scale(.6); } 2% { opacity: 1; } 75% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) rotate(var(--r, 180deg)) scale(1); } }
+.ga .ring { animation: ga-ring 1s var(--out) both; }
+@keyframes ga-ring { 0% { opacity: 0; transform: scale(1); } 1% { opacity: .9; } 100% { opacity: 0; transform: scale(1.35); } }
+@keyframes ga-spin { to { transform: rotate(360deg); } }
+
+/* default: the tool wall — tools drop onto their pegs, the saw waves */
+.a-default .hang { animation: wz-hang .6s both; }
+@keyframes wz-hang { 0% { opacity: 0; transform: translateY(-18px); animation-timing-function: var(--in); } 25% { opacity: 1; } 55% { transform: translateY(0); animation-timing-function: var(--out); } 75% { transform: translateY(-3px); animation-timing-function: var(--in); } 100% { opacity: 1; transform: translateY(0); } }
+.a-default .swing { transform-origin: 0 12px; animation: wz-swing 2.4s var(--calm) 1.2s both; }
+@keyframes wz-swing { 0% { transform: rotate(0); } 16% { transform: rotate(9deg); } 38% { transform: rotate(-6deg); } 58% { transform: rotate(3deg); } 78% { transform: rotate(-1deg); } 100% { transform: rotate(0); } }
+
+/* kurs: the marker sketches a birdhouse on the flipchart, then lies down on the tray */
+.a-kurs .draw { stroke-dasharray: 1 1; animation: ku-draw .8s linear both; }
+.a-kurs .d1 { animation-duration: 1s; animation-delay: .8s; }
+.a-kurs .d2 { animation-delay: 2s; }
+.a-kurs .d3 { animation-duration: .5s; animation-delay: 3s; }
+@keyframes ku-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.a-kurs .pen { animation: ku-pen 3.6s linear .4s both; }
+@keyframes ku-pen { 0.00% { transform: translate(238.0px, 64.0px) rotate(0deg); } 11.11% { transform: translate(136.0px, 106.0px) rotate(0deg); } 18.33% { transform: translate(136.0px, 132.0px) rotate(0deg); } 31.67% { transform: translate(184.0px, 132.0px) rotate(0deg); } 38.89% { transform: translate(184.0px, 106.0px) rotate(0deg); } 41.67% { transform: translate(157.0px, 100.0px) rotate(0deg); } 44.44% { transform: translate(130.0px, 112.0px) rotate(0deg); } 55.56% { transform: translate(160.0px, 86.0px) rotate(0deg); } 66.67% { transform: translate(190.0px, 112.0px) rotate(0deg); } 69.44% { transform: translate(180.0px, 106.0px) rotate(0deg); } 72.22% { transform: translate(167.0px, 114.0px) rotate(0deg); } 73.96% { transform: translate(164.9px, 118.9px) rotate(0deg); } 75.69% { transform: translate(160.0px, 121.0px) rotate(0deg); } 77.43% { transform: translate(155.1px, 118.9px) rotate(0deg); } 79.17% { transform: translate(153.0px, 114.0px) rotate(0deg); } 80.90% { transform: translate(155.1px, 109.1px) rotate(0deg); } 82.64% { transform: translate(160.0px, 107.0px) rotate(0deg); } 84.38% { transform: translate(164.9px, 109.1px) rotate(0deg); } 86.11% { transform: translate(167.0px, 114.0px) rotate(0deg); animation-timing-function: cubic-bezier(.22,.9,.3,1); } 95.83% { transform: translate(198px, 145px) rotate(-123deg); animation-timing-function: var(--calm); } 100% { transform: translate(198px, 145px) rotate(-120deg); } }
+
+/* first badge */
+.a-first-badge .ring { animation-delay: .75s; }
+.a-first-badge .ok { animation: ga-pop .5s var(--pop) .85s both; }
+.a-first-badge .float { animation: fb-float 4s var(--calm) 1.4s infinite; }
+@keyframes fb-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+
+/* membership */
+.a-membership .beat { animation: m-beat 2.4s var(--calm) 1s infinite; }
+@keyframes m-beat { 0%, 30%, 100% { transform: scale(1); } 10% { transform: scale(1.07); } 20% { transform: scale(1.02); } }
+.a-membership .mini { animation: m-mini 3s var(--out) 1s infinite both; }
+.a-membership .m2 { animation-delay: 2.4s; }
+@keyframes m-mini { 0% { opacity: 0; transform: translateY(0); } 15% { opacity: 1; } 100% { opacity: 0; transform: translateY(-26px); } }
+
+/* milestone */
+.a-milestone .shine { animation: ms-shine 1.4s var(--calm) 1.2s 2 both; }
+@keyframes ms-shine { from { transform: translateX(0) skewX(-18deg); } to { transform: translateX(170px) skewX(-18deg); } }
+
+/* holz: push stroke curls a shaving, the plane lifts on the return; 2x */
+.a-holz .plane { animation: h-plane 1.8s .35s 2 both; }
+@keyframes h-plane { 0% { transform: translateX(0); animation-timing-function: var(--calm); } 47% { transform: translateX(96px); } 53% { transform: translateX(96px); animation-timing-function: var(--calm); } 86%, 100% { transform: translateX(0); } }
+.a-holz .lift { transform-origin: right bottom; animation: h-lift 1.8s var(--calm) .35s 2 both; }
+@keyframes h-lift { 0%, 50% { transform: translateY(0) rotate(0); } 58%, 80% { transform: translateY(-8px) rotate(3deg); } 90%, 100% { transform: translateY(0) rotate(0); } }
+.a-holz .shaving { stroke-dasharray: 1 1; animation: h-shave 1.8s linear .35s 2 both; }
+@keyframes h-shave { 0% { stroke-dashoffset: 1; opacity: 1; transform: translate(0, 0); } 45% { stroke-dashoffset: 0; } 52% { opacity: 1; transform: translate(0, 0); } 62% { opacity: 0; transform: translate(-6px, 10px); } 100% { stroke-dashoffset: 0; opacity: 0; transform: translate(-6px, 10px); } }
+.a-holz .planed { transform-origin: left center; animation: h-planed 1.8s var(--calm) .35s 2 both; }
+@keyframes h-planed { 0% { transform: scaleX(0); opacity: .9; } 47% { transform: scaleX(1); } 88% { opacity: .9; } 100% { transform: scaleX(1); opacity: 0; } }
+
+/* metall: wind up, strike fast, recoil, sparks; 3x, then the hammer rests on the workpiece */
+.a-metall .hammer { transform-origin: 0 0; animation: mt-ham 1.1s .3s 3 both, mt-rest .55s var(--calm) 3.6s forwards; }
+@keyframes mt-rest { from { transform: rotate(32deg); } to { transform: rotate(0deg); } }
+@keyframes mt-ham { 0% { transform: rotate(32deg); } 14% { transform: rotate(35deg); animation-timing-function: var(--in); } 26% { transform: rotate(0deg); animation-timing-function: var(--out); } 36% { transform: rotate(7deg); animation-timing-function: var(--calm); } 100% { transform: rotate(32deg); } }
+.a-metall .spark { animation: mt-spark 1.1s .3s 3 both; }
+@keyframes mt-spark { 0%, 25% { opacity: 0; transform: translate(0, 0); } 26% { opacity: 1; transform: translate(0, 0); animation-timing-function: var(--out); } 64% { opacity: 0; transform: translate(var(--dx), var(--dy)); } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)); } }
+.a-metall .glow { animation: mt-glow 1.1s .3s 3 both; }
+@keyframes mt-glow { 0%, 25% { opacity: 0; } 26% { opacity: .85; } 60%, 100% { opacity: 0; } }
+
+/* keramik: the pot rises out of the clay, the wheel turns 3 rounds */
+.a-keramik .pot { transform-box: fill-box; transform-origin: center bottom; animation: k-pot 1.4s var(--out) .15s both; }
+@keyframes k-pot { 0% { transform: scale(1.35, .25); } 60% { transform: scale(.97, 1.04); } 100% { transform: scale(1); } }
+.a-keramik .pot .glint { animation: k-glint 1.2s linear .2s 3 both; }
+@keyframes k-glint { from { transform: translateX(0); } to { transform: translateX(-150px); } }
+.a-keramik > g > .spin { animation: k-slide44 1.2s linear .2s 3 both; }
+@keyframes k-slide22 { to { transform: translateX(-22px); } }
+@keyframes k-slide44 { to { transform: translateX(-44px); } }
+
+/* textil: one stitch per needle cycle, 7 stitches */
+.a-textil .needle { animation: tx-needle .5s .3s 7 both; }
+@keyframes tx-needle { 0% { transform: translateY(-10px); animation-timing-function: var(--in); } 20%, 45% { transform: translateY(4px); animation-timing-function: var(--calm); } 70%, 100% { transform: translateY(-10px); } }
+.a-textil .feed { animation: tx-feed .5s .3s 7 both; }
+@keyframes tx-feed { 0%, 48% { transform: translateX(0); animation-timing-function: var(--calm); } 95%, 100% { transform: translateX(-12px); } }
+.a-textil .wheel { animation: ga-spin .5s linear .3s 7 both; }
+
+/* schmuck */
+.a-schmuck .rock { transform-origin: center bottom; animation: sc-rock 6s var(--calm) .4s infinite; }
+@keyframes sc-rock { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-4deg); } 75% { transform: rotate(4deg); } }
+
+/* makerspace: layers grow from the side the head starts on (head keyframes generated in JS) */
+.a-makerspace .layer { animation: mk-layer .55s linear both; }
+.a-makerspace .layer.lr { transform-origin: left center; }
+.a-makerspace .layer.rl { transform-origin: right center; }
+@keyframes mk-layer { from { transform: scaleX(0); } }
+
+/* ---- world days and weather ---- */
+.ga .grow, .ga .dab, .ga .sprout, .ga .beam, .ga .fillup, .ga .bead, .ga .crystal, .ga .puddle, .ga .open, .ga .icicle, .ga .merc, .ga .ripple, .ga .cryst, .ga .ball, .ga .bubble { transform-box: fill-box; transform-origin: center; }
+.ga .late { animation: n-fade .5s var(--out) 1.9s both; }
+@keyframes n-fade { from { opacity: 0; } }
+.ga .drip, .ga .stroke, .ga .ray-in, .ga .tail, .ga .seam { stroke-dasharray: 1 1.2; animation: n-draw 1.1s var(--out) both; }
+@keyframes n-draw { 0% { stroke-dashoffset: 1.1; opacity: 0; } 5% { opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 1; } }
+.ga .grow, .ga .dab, .ga .beam, .ga .bead, .ga .cryst, .ga .bubble { animation: n-grow .55s var(--pop) both; }
+.ga .sprout { transform-origin: left bottom; animation: n-grow .8s var(--pop) 2s both; }
+@keyframes n-grow { from { opacity: 0; transform: scale(0); } }
+.ga .crystal { transform-origin: center bottom; animation: n-grow .5s var(--pop) both; }
+.ga .fillup { transform-origin: center bottom; animation: n-fill .25s linear both; }
+@keyframes n-fill { from { transform: scaleY(0); } }
+.a-tag-kunst .stroke { animation-delay: 1.8s; animation-duration: .9s; }
+.a-tag-kunst .brush { animation: n-brush 2.3s var(--calm) .5s both; }
+@keyframes n-brush { 0% { opacity: 0; transform: translate(40px, -60px); } 35% { opacity: 1; transform: translate(0, -24px); } 56% { transform: translate(-40px, 4px); } 100% { transform: translate(0, 0); } }
+.a-tag-licht .ray-in { animation-duration: .6s; animation-delay: .7s; }
+.a-tag-licht .late { animation-delay: 1.2s; animation-duration: .25s; }
+.a-tag-licht .fan { animation: n-fan .9s var(--out) 1.35s both; }
+@keyframes n-fan { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+.a-tag-stricken .ball { animation: n-roll 1.1s var(--out) .1s both; }
+@keyframes n-roll { from { transform: translateX(-90px) rotate(-200deg); opacity: 0; } 20% { opacity: 1; } }
+.a-tag-stricken .tail { animation-delay: 1.1s; animation-duration: 1.4s; }
+.a-tag-stricken .needle1 { animation: n-n1 .5s var(--out) 1s both; } .a-tag-stricken .needle2 { animation: n-n2 .5s var(--out) 1.2s both; }
+@keyframes n-n1 { from { opacity: 0; transform: translate(-46px, -60px); } } @keyframes n-n2 { from { opacity: 0; transform: translate(52px, -60px); } }
+.a-tag-handwerk .tool { animation: n-drop .6s var(--out) both; }
+@keyframes n-drop { from { opacity: 0; transform: translateY(-46px); } 70% { transform: translateY(3px); } }
+.a-tag-reparatur .half-l { transform-origin: 120px 196px; animation: n-hl 1.1s var(--calm) .4s both; } .a-tag-reparatur .half-r { transform-origin: 190px 196px; animation: n-hr 1.1s var(--calm) .4s both; }
+@keyframes n-hl { 0%, 35% { transform: translateX(-16px) rotate(-7deg); } } @keyframes n-hr { 0%, 35% { transform: translateX(16px) rotate(7deg); } }
+.a-tag-reparatur .seam { animation-delay: 1.5s; } .a-tag-reparatur .s2 { animation-delay: 2.1s; animation-duration: .5s; }
+.a-tag-reparatur .steam { animation: n-steam 3.4s var(--calm) 2.6s infinite; } .a-tag-reparatur .st2 { animation-delay: 3.1s; }
+@keyframes n-steam { 0%, 100% { transform: translateY(0); opacity: 1; } 50% { transform: translateY(-6px); opacity: .5; } }
+.a-tag-freiwillige .arm { animation: n-arm .8s var(--pop) both; }
+@keyframes n-arm { from { transform: translateY(170px); } }
+.a-regen .open { transform-origin: center bottom; animation: n-open .7s var(--pop) .25s both; }
+@keyframes n-open { from { transform: scale(.15, .8); } }
+.ga .fall { animation: n-fall 1.8s var(--in) infinite; }
+@keyframes n-fall { 0% { transform: translateY(0); opacity: 1; } 55% { transform: translateY(34px); opacity: 0; } 56% { transform: translateY(-22px); opacity: 0; } 100% { transform: translateY(0); opacity: 1; } }
+.ga .short { animation-name: n-short; } @keyframes n-short { 0%, 100% { transform: translateY(0); opacity: 1; } 50% { transform: translateY(16px); opacity: 0; } 51% { transform: translateY(-20px); opacity: 0; } }
+.a-regen .ripple { animation: n-ripple 1.8s var(--out) .9s infinite; } @keyframes n-ripple { 0%, 100% { transform: scale(1); opacity: 1; } 70% { transform: scale(1.9); opacity: 0; } 71% { transform: scale(.2); opacity: 0; } }
+.a-hitze .rays { transform-box: fill-box; transform-origin: center; animation: ga-pop .5s var(--pop) .35s both, ga-spin 40s linear .85s infinite; }
+.a-hitze .puddle { animation: n-grow 1.6s var(--out) 1.1s both; }
+.a-hitze .melt { transform-origin: 138px 154px; animation: n-melt 1.6s var(--calm) .6s both; } @keyframes n-melt { 0% { transform: scale(1, 1.07); } 60% { transform: scale(1.03, .97); } }
+.a-schnee .wave { transform-origin: 196px 142px; animation: n-wave 1.8s var(--calm) 1s both; } @keyframes n-wave { 0%, 100% { transform: rotate(0); } 20%, 60% { transform: rotate(-16deg); } 40%, 80% { transform: rotate(6deg); } }
+.a-schnee .flake { animation: n-flake 4.5s linear infinite; } @keyframes n-flake { 0%, 100% { transform: translate(0, 0); opacity: 1; } 25% { transform: translate(5px, 22px); } 50% { transform: translate(-2px, 44px); opacity: 0; } 51% { transform: translate(0, -34px); opacity: 0; } 75% { transform: translate(-5px, -16px); opacity: 1; } }
+.a-frost .merc { transform-origin: center bottom; animation: n-merc 1.3s var(--calm) .4s both; } @keyframes n-merc { from { transform: scaleY(2.5); } }
+.a-frost .icicle { transform-origin: center top; animation: n-ici .8s var(--out) 1.5s both; } @keyframes n-ici { from { transform: scaleY(0); } }
+.a-frost .cap { animation: n-cap .6s var(--pop) 1.3s both; } @keyframes n-cap { from { opacity: 0; transform: translateY(-20px); } }
+.a-frost .shiver { animation: n-shiver .5s linear 2.5s 2 both; } @keyframes n-shiver { 0%, 100% { transform: translateX(0); } 20%, 60% { transform: translateX(-2px); } 40%, 80% { transform: translateX(2px); } }
+/* ---- Glas and Stein candidates ---- */
+.ga .beadgrow, .ga .strip, .ga .leaf, .ga .splash, .ga .rough { transform-box: fill-box; transform-origin: center; }
+.a-glas-perle .beadgrow { transform-box: view-box; transform-origin: 192px 72px; animation: n-bead 1.8s var(--calm) .5s both; } @keyframes n-bead { from { transform: scale(.35, .3); } }
+.a-glas-perle .turn { animation: n-turn 1.2s linear .3s 3 both; } @keyframes n-turn { to { transform: translateY(58px); } }
+.a-glas-perle .rod { animation: n-rod 2.2s var(--calm) .3s both; } @keyframes n-rod { 0% { transform: translate(30px, -16px); } 25%, 80% { transform: translate(-6px, 4px); } 100% { transform: translate(0, 0); } }
+.a-glas-perle .flick { transform-origin: 0 -44px; animation: n-flick .7s var(--calm) infinite; } @keyframes n-flick { 0%, 100% { transform: scale(1); } 50% { transform: scale(.94, 1.04); } }
+.a-glas-strahlen .etch { animation: n-etch 2s linear .7s both; } @keyframes n-etch { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 0 0); } }
+.a-glas-strahlen .nozzle { transform: translateY(112px); animation: n-nozzle 2.6s var(--calm) .5s both; } @keyframes n-nozzle { 0% { transform: translateY(66px); } 80% { transform: translateY(158px); } 100% { transform: translateY(112px); } }
+.a-glas-strahlen .spray { animation: n-spray .25s linear .6s 9 both; } @keyframes n-spray { 0% { opacity: 1; transform: translateX(8px); } 99% { opacity: 1; transform: translateX(-12px); } 100% { opacity: 0; } }
+.a-glas-strahlen .late { animation-delay: 2.7s; }
+.a-stein-schleifen .wheel { animation: ga-spin .9s linear .3s 4 both; }
+.a-stein-schleifen .press { animation: n-press 2.8s var(--calm) .3s both; } @keyframes n-press { 0% { transform: translate(26px, 10px); } 18%, 72% { transform: translate(-4px, -1px); } 45% { transform: translate(-4px, 5px); } 100% { transform: translate(0, 0); } }
+.a-stein-schleifen .rough { opacity: 0; animation: n-rough 1.7s linear .8s both; } @keyframes n-rough { 0% { opacity: 1; } 100% { opacity: 0; transform: scale(.85); } }
+.a-stein-schleifen .splash { opacity: 0; animation: n-splash .9s var(--out) 3 both; } @keyframes n-splash { 0% { opacity: 0; transform: translate(-20px, 50px); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(6px, -4px); } }
+.a-stein-stufen .step { animation: n-step .6s var(--pop) both; } @keyframes n-step { from { opacity: 0; transform: translateY(-34px); } }
+.a-stein-kiesel .stroke { animation-delay: .7s; animation-duration: .8s; } .ga .leaf { transform-origin: center bottom; animation: n-grow .45s var(--pop) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ga, .ga * { animation-duration: 1ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; }
+}
+
+</style></head><body>
+<div class="wrap">
+  <div class="side">
+    <header><h1>Kiosk-Grüsse, Runde 2</h1><p class="lead">Die flachen Symbole der ersten Runde, neu nur mit Marios Palette gezeichnet. Ein Klick auf ein Bild spielt es ab und zeigt es hier am Kiosk.</p></header>
+    <div class="vp" id="vp"><div class="screen" id="screen"></div></div>
+    <div class="tools"><span>Hintergrund</span><button id="bg-grund" aria-pressed="true">Grund-Ton</button><button id="bg-weiss" aria-pressed="false">Weiss</button><button id="replay">Alle nochmals abspielen</button></div>
+    <section class="sec"><h2>Palette</h2><div class="pal" id="pal"></div><p>Dazu Schwarz #1d1d1b, Papier #f4efe6 und Weiss. Bodenschatten: Tief mit 28 % Deckkraft. Stahl kommt aus Stein, Holz aus Gelb.</p></section>
+  </div>
+  <main id="sets"></main>
+</div>
+<script>
+// Copyright Offene Werkstatt Wädenswil
+// SPDX-License-Identifier: MIT
+// Greeting illustrations for the kiosk greeting screen (#872), v2.
+//
+// Set rules (from review): 320x240 viewBox, optical box ~200x150 centred on
+// (160,120), baseline y=196, ground shadow just under the object; flat fills,
+// no outlines (lead came in glas is content), detail strokes 4-5 px; at most
+// two sparkles, never white on white. Motion: a shared 350 ms entrance on the
+// <svg>, then ONE play-through (workshop actions repeat 2-3x) ending in a calm
+// hero pose; idle loops start and end at rest. Every keyframe's end state IS
+// the hero pose, so reduced motion = run everything for 1 ms (malen, which
+// uses SMIL, renders its end state instead). Ids are unique per instance.
+(function () {
+  "use strict";
+  const INK = "#1d1d1b", INK2 = "#515c5d", STEEL = "#9ebac0", STONE = "#82979c", PAPER = "#ffffff", CREAM = "#f4efe6";
+  const TEAL = "#4dbdc6", TEAL_D = "#429aa0", TEAL_L = "#7aced4", GOLD = "#ffde80", GOLD_D = "#cdb46a", WOOD = "#ffe6a0", WOOD_D = "#cdb46a";
+  const WS = { keramik: "#f39a83", textil: "#4dbdc6", schmuck: "#4dc685", stein: "#9ebac0", malen: "#cb9cdc", makerspace: "#a44d6e" };
+  const STAR = "M0 -10 C1 -3 3 -1 10 0 C3 1 1 3 0 10 C-1 3 -3 1 -10 0 C-3 -1 -1 -3 0 -10Z";
+  const shadow = (cy, rx, cx = 160) => `<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="6" fill="var(--tief)" opacity=".28"/>`;
+  const sparkle = (x, y, s, delay) => `<g transform="translate(${x} ${y}) scale(${s})"><path class="tw" d="${STAR}" fill="var(--spark)" style="animation-delay:${delay}s"/></g>`;
+  // The real badge: a 3D-printed teardrop key fob, hole at the narrow end,
+  // "OWW" over a yellow marker stripe. Drawn about its own centre.
+  const FOB = "M-6 -41L63.400 -14A15 15 0 0 1 63.400 14L-6 41A44 44 0 1 1 -6 -41ZM51.500 0a6.500 6.500 0 1 0 13 0a6.500 6.500 0 1 0 -13 0Z";
+  const fob = () => `
+    <path d="${FOB}" transform="translate(0 6)" fill="#b6cbd0" fill-rule="evenodd"/>
+    <path d="${FOB}" fill="${PAPER}" fill-rule="evenodd"/>
+    <rect x="-59" y="-4" width="92" height="17" rx="3" fill="${GOLD}"/>
+    <text x="-13" y="11" text-anchor="middle" font-family="Bitter, Georgia, serif" font-weight="800" font-size="30" fill="${INK}">OWW</text>`;
+  let seq = 0;
+  const A = {};
+
+  // ---------------------------------------- default: the tool wall says hoi
+  // Tools drop onto their pegs one after another; then the saw, hanging from a
+  // single peg through its handle (a true pendulum), swings a damped "hello".
+  // Each tool's pivot is its group origin.
+  const holes = () => { let h = ""; for (let y = 60; y <= 172; y += 16) for (let x = 68; x <= 252; x += 16) h += `<circle cx="${x}" cy="${y}" r="2"/>`; return `<g fill="#776a43" opacity=".45">${h}</g>`; };
+  const peg = (x, y) => `<circle cx="${x}" cy="${y}" r="4.5" fill="${INK2}"/>`;
+  A.default = () => `
+    <rect x="56" y="48" width="208" height="144" rx="8" fill="#cdb46a"/>
+    <rect x="56" y="184" width="208" height="8" rx="3" fill="#776a43"/>
+    ${holes()}
+    <g transform="translate(90 72)"><g class="hang" style="animation-delay:.25s">
+      <rect x="-5" y="-1" width="10" height="92" rx="5" fill="#fff0c6"/>
+      <rect x="1" y="-1" width="4" height="92" rx="2" fill="#ffde80"/>
+      <rect x="-24" y="-18" width="48" height="18" rx="4" fill="${INK}"/>
+      <rect x="-24" y="-18" width="10" height="18" rx="3" fill="${INK2}"/>
+      <rect x="-10" y="1" width="20" height="8" rx="4" fill="${INK2}"/>
+    </g></g>
+    <g transform="translate(146 58)"><g class="hang" style="animation-delay:.4s"><g class="swing">
+      <path d="M-14 30H14L9 122H1Z" fill="#d3e0e3"/>
+      <path d="M-14 30L1 122H3L-11 30Z" fill="#82979c"/>
+      <path fill-rule="evenodd" d="M-19 0H19C23 0 24 4 22 8L17 36H-17L-22 8C-24 4-23 0-19 0ZM-8 9H8C10 9 11 11 10 13L8 24H-8L-10 13C-11 11-10 9-8 9Z" fill="${TEAL}"/>
+    </g>${peg(0, 12)}</g></g>
+    <g transform="translate(196 70)"><g class="hang" style="animation-delay:.55s">
+      ${peg(0, -6)}
+      <path d="M-5 -12V-1H5V-12A13 13 0 1 1 -5 -12Z" fill="#d3e0e3"/>
+      <rect x="-5" y="8" width="10" height="72" rx="4" fill="#d3e0e3"/>
+      <path fill-rule="evenodd" d="M0 74A10 10 0 1 1 0 94A10 10 0 1 1 0 74ZM0 80A4 4 0 1 0 0 88A4 4 0 1 0 0 80Z" fill="#d3e0e3"/>
+    </g></g>
+    <g transform="translate(238 70)"><g class="hang" style="animation-delay:.7s">
+      <rect x="-12" y="-4" width="24" height="7" rx="3" fill="${INK2}"/>
+      <rect x="-8" y="-12" width="16" height="40" rx="7" fill="#f39a83"/>
+      <rect x="-8" y="20" width="16" height="8" rx="3" fill="#c47e6c"/>
+      <rect x="-2.5" y="28" width="5" height="48" fill="#d3e0e3"/>
+      <path d="M-2.5 76H2.5L1 84H-1Z" fill="#d3e0e3"/>
+    </g></g>`;
+
+  // -------------------------------------------------- kurs: the flipchart
+  // The marker sketches a birdhouse (walls, roof, hole), hopping between
+  // strokes, then lies down on the tray. Its keyframes (ku-pen) follow the
+  // strokes' vertices on the same clock as the dashes. Drawn at 0.9 about
+  // the baseline so it doesn't tower over the set.
+  A.kurs = () => `
+    ${shadow(202, 64)}
+    <g transform="translate(16 19.6) scale(.9)">
+    <path d="M128 60L104 198M192 60L216 198" stroke="#cdb46a" stroke-width="7" stroke-linecap="round"/>
+    <rect x="96" y="36" width="128" height="118" rx="6" fill="#776a43"/>
+    <rect x="102" y="42" width="116" height="106" rx="3" fill="${PAPER}"/>
+    <rect x="112" y="30" width="96" height="12" rx="4" fill="${INK}"/>
+    <rect x="92" y="150" width="136" height="8" rx="3" fill="${INK}"/>
+    <g fill="none" stroke="${TEAL_D}" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
+      <path class="draw d1" pathLength="1" d="M136 106V132H184V106"/>
+      <path class="draw d2" pathLength="1" d="M130 112L160 86L190 112"/>
+      <path class="draw d3" pathLength="1" d="M167 114A7 7 0 1 1 153 114A7 7 0 1 1 167 114"/>
+    </g>
+    <g class="pen"><g transform="rotate(30)">
+      <path d="M0 0L-4 -9H4Z" fill="${INK}"/>
+      <rect x="-5.5" y="-42" width="11" height="34" rx="3" fill="#f39a83"/>
+      <rect x="-5.5" y="-48" width="11" height="10" rx="3" fill="${INK}"/>
+    </g></g>
+    ${sparkle(204, 62, 0.8, 4)}
+    </g>`;
+
+  // ------------------------------------------------------------ first badge
+  A["first-badge"] = () => `
+    ${shadow(194, 62)}
+    <g transform="translate(160 132)">
+      <circle class="ring" r="78" fill="none" stroke="${TEAL}" stroke-width="5"/>
+      ${[["#ffde80", -96, -50, 20], ["#4dbdc6", 98, -46, -25], ["#f39a83", -108, 18, 40], ["#8baddc", 106, 24, -10], ["#4dc685", -46, -84, 60], ["#cb9cdc", 52, -86, -50], ["#ffde80", 18, -96, 30], ["#4dbdc6", -14, -92, -40]]
+        .map(([c, dx, dy, r], i) => `<rect class="cf" x="-4" y="-6" width="8" height="13" rx="2" fill="${c}" style="--dx:${dx}px;--dy:${dy}px;--r:${r * 6}deg;animation-delay:${0.8 + (i % 3) * 0.05}s"/>`).join("")}
+      <g class="float"><g class="pop"><g transform="rotate(-7)">${fob()}</g>
+        <g transform="translate(46 -42)"><g class="ok"><circle r="16" fill="${TEAL_D}"/><path d="M-7 0l5 5 9-11" fill="none" stroke="${PAPER}" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></g></g>
+      </g></g>
+    </g>`;
+
+  // ------------------------------------------------------------- membership
+  const HEART = "M0 6C-9 0-9-8-3-9-1-9 0-7 0-6 0-7 1-9 3-9 9-8 9 0 0 6Z";
+  A.membership = () => `
+    ${shadow(200, 52)}
+    <g transform="translate(64 116) scale(1.7)"><path class="mini m1" d="${HEART}" fill="#ed9898"/></g>
+    <g transform="translate(254 104) scale(1.3)"><path class="mini m2" d="${HEART}" fill="#ed9898"/></g>
+    <g class="pop"><g class="beat">
+      <path d="M160 196C92 152 88 96 124 88 144 84 156 98 160 110 164 98 176 84 196 88 232 96 228 152 160 196Z" fill="#e77676"/>
+      <path d="M120 100q-9 3-11 13" fill="none" stroke="#f4c1c1" stroke-width="6" stroke-linecap="round"/>
+      <text x="160" y="146" text-anchor="middle" font-family="Bitter, Georgia, serif" font-weight="800" font-size="26" fill="${PAPER}">OWW</text>
+    </g></g>
+    ${sparkle(92, 64, 1, 1.1)}${sparkle(234, 58, 0.8, 1.6)}`;
+
+  // -------------------------------------------------------------- milestone
+  A.milestone = (p, id) => `
+    ${shadow(198, 66)}
+    <defs><clipPath id="cup${id}"><path d="M118 52H202V96C202 128 182 146 160 146S118 128 118 96Z"/></clipPath></defs>
+    ${Array.from({ length: 12 }, (_, i) => { const a = (i / 12) * Math.PI * 2 - Math.PI / 2; return `<rect class="cf" x="156" y="86" width="8" height="12" rx="2" fill="${["#ffde80", "#4dbdc6", "#f39a83", "#8baddc", "#4dc685", "#cb9cdc"][i % 6]}" style="--dx:${(Math.cos(a) * 118).toFixed(0)}px;--dy:${(Math.sin(a) * 62).toFixed(0)}px;--r:${(i * 47) % 360}deg;animation-delay:${0.85 + (i % 4) * 0.04}s"/>`; }).join("")}
+    <g class="rise">
+      <path d="M120 66c-30 0-30 42 4 42M200 66c30 0 30 42-4 42" fill="none" stroke="${GOLD_D}" stroke-width="9" stroke-linecap="round"/>
+      <path d="M118 52H202V96C202 128 182 146 160 146S118 128 118 96Z" fill="${GOLD}"/>
+      <path d="M160 52H202V96C202 128 182 146 160 146Z" fill="#cdb46a"/>
+      <text x="160" y="113" text-anchor="middle" font-family="Bitter, Georgia, serif" font-weight="800" font-size="${String(p.n ?? 50).length > 2 ? 31 : 42}" fill="#776a43">${p.n ?? 50}</text>
+      <g clip-path="url(#cup${id})"><rect class="shine" x="70" y="40" width="22" height="120" fill="${PAPER}" opacity=".45"/></g>
+      <rect x="150" y="146" width="20" height="20" fill="#cdb46a"/>
+      <rect x="124" y="166" width="72" height="28" rx="5" fill="#776a43"/><rect x="124" y="166" width="72" height="8" rx="4" fill="#cdb46a"/>
+    </g>
+    ${sparkle(84, 72, 0.9, 1.6)}${sparkle(240, 92, 0.7, 2.2)}`;
+
+  // ------------------------------------------------------------------- holz
+  A.holz = () => `
+    ${shadow(205, 132)}
+    <rect x="28" y="180" width="264" height="22" rx="4" fill="${WOOD}"/>
+    <rect x="28" y="194" width="264" height="8" rx="3" fill="#cdb46a"/>
+    <rect class="planed" x="66" y="180" width="140" height="4" fill="#fff0c6"/>
+    <path d="M40 188h52M118 190h70M214 187h60" stroke="#cdb46a" stroke-width="2.5" stroke-linecap="round"/>
+    <g class="plane"><g class="lift">
+      <path class="shaving" pathLength="1" d="M161 166c-3-12-10-24-21-31-9-6-19 0-16 8 3 6 11 5 10-1" fill="none" stroke="#ffde80" stroke-width="7" stroke-linecap="round"/>
+      <rect x="66" y="164" width="140" height="16" rx="4" fill="${WOOD_D}"/>
+      <rect x="66" y="174" width="140" height="6" rx="2" fill="#776a43"/>
+      <path fill-rule="evenodd" d="M78 164C74 144 84 128 101 127 114 126 120 136 117 148L112 164ZM92 158C91 148 95 140 102 140 108 140 109 146 107 152L105 158Z" fill="#776a43"/>
+      <path d="M158 166L134 126 124 130 146 166Z" fill="${STEEL}"/>
+      <path d="M150 160L132 130 124 134 140 160Z" fill="${INK}"/>
+      <ellipse cx="186" cy="152" rx="11" ry="13" fill="#776a43"/>
+    </g></g>
+    <g fill="none" stroke="#ffde80" stroke-width="5.5" stroke-linecap="round">
+      <path class="late" style="animation-delay:3.5s" d="M232 178c-3-11 13-16 17-6 2 7-7 10-10 4"/>
+      <path class="late" style="animation-delay:3.7s" d="M262 178c-2-8 9-11 12-4 1 5-5 7-7 3"/>
+    </g>`;
+
+  // ---------------------------------------------- metall: hammer on anvil
+  // The hammer turns about the hand at (256,92); at rotate(0) the head's
+  // bottom face (y 108) sits on the glowing bar; rotate(+32deg) is wound up.
+  A.metall = () => `
+    ${shadow(200, 92)}
+    <path d="M70 118H226V134H198C186 140 180 150 178 162H202V196H118V162H142C140 150 134 140 122 134H104C88 134 74 128 70 118Z" fill="#495768"/>
+    <rect x="104" y="118" width="122" height="5" fill="#738db2"/>
+    <rect x="140" y="108" width="62" height="10" rx="3" fill="#e77676"/>
+    <rect class="glow" x="140" y="108" width="62" height="10" rx="3" fill="${GOLD}"/>
+    ${[[-30, -40], [-12, -52], [8, -48], [26, -36], [40, -22]].map(([dx, dy], i) => `<circle class="spark" cx="166" cy="106" r="${2.5 + (i % 2)}" fill="${i % 2 ? GOLD_D : "#f39a83"}" style="--dx:${dx}px;--dy:${dy}px"/>`).join("")}
+    <g transform="translate(256 92)"><g class="hammer">
+      <rect x="-80" y="-5" width="84" height="10" rx="5" fill="${WOOD_D}"/>
+      <rect x="-104" y="-16" width="28" height="32" rx="5" fill="#738db2"/>
+    </g></g>`;
+
+  // ---------------------------------------------------------------- keramik
+  A.keramik = (p, id) => `
+    ${shadow(206, 108)}
+    <defs>
+      <clipPath id="pot${id}"><path d="M118 178C104 148 110 122 132 108 140 102 140 92 134 84H186C180 92 180 102 188 108 210 122 216 148 202 178Z"/></clipPath>
+      <clipPath id="wheel${id}"><ellipse cx="160" cy="188" rx="108" ry="18"/></clipPath>
+    </defs>
+    <ellipse cx="160" cy="188" rx="108" ry="18" fill="#9ebac0"/>
+    <g clip-path="url(#wheel${id})"><g class="spin">${Array.from({ length: 8 }, (_, i) => `<rect x="${28 + i * 44}" y="194" width="18" height="6" rx="3" fill="#82979c"/>`).join("")}</g></g>
+    <ellipse cx="160" cy="180" rx="108" ry="18" fill="#d3e0e3"/>
+    <g class="pot">
+      <path d="M118 178C104 148 110 122 132 108 140 102 140 92 134 84H186C180 92 180 102 188 108 210 122 216 148 202 178Z" fill="${WS.keramik}"/>
+      <g clip-path="url(#pot${id})">
+        <path d="M150 80H230V180H176C192 150 190 120 166 108 158 102 158 92 164 84Z" fill="#c47e6c" opacity=".4"/>
+        <path d="M100 103Q160 112 220 103M100 121Q160 132 220 121M100 140Q160 152 220 140M100 159Q160 171 220 159" fill="none" stroke="#c47e6c" stroke-width="4"/>
+        <rect class="glint" x="226" y="80" width="12" height="100" fill="${PAPER}" opacity=".3"/>
+        <rect x="126" y="80" width="10" height="100" fill="${PAPER}" opacity=".25"/>
+      </g>
+      <ellipse cx="160" cy="84" rx="26" ry="6" fill="#734f45"/>
+    </g>`;
+
+  // ----------------------------------------------------------------- textil
+  // Front view: pillar + handwheel on the RIGHT, needle head on the LEFT.
+  // One stitch per needle cycle: the fabric advances 12 px (= the dash
+  // period) only while the needle is up, so the loop is seamless.
+  A.textil = (p, id) => `
+    ${shadow(190, 116)}
+    <defs><clipPath id="fab${id}"><rect x="30" y="150" width="260" height="16"/></clipPath>
+      <clipPath id="sewn${id}"><rect x="30" y="150" width="72" height="16"/></clipPath></defs>
+    <rect x="56" y="166" width="212" height="22" rx="6" fill="#305d5f"/>
+    <rect x="216" y="70" width="34" height="94" rx="8" fill="#4dbdc6"/>
+    <path d="M86 64c0-10 8-16 18-16h134c10 0 16 6 16 16v24H86Z" fill="#4dbdc6"/>
+    <rect x="84" y="60" width="38" height="66" rx="8" fill="#4dbdc6"/>
+    <circle cx="258" cy="84" r="17" fill="#305d5f"/>
+    <g transform="translate(258 84)"><g class="wheel"><path d="M0-10V10M-10 0H10" stroke="#afe1e5" stroke-width="3" stroke-linecap="round"/></g></g>
+    <rect x="162" y="34" width="8" height="16" rx="2" fill="${STEEL}"/><rect x="156" y="28" width="20" height="10" rx="3" fill="#ffde80"/>
+    <g clip-path="url(#fab${id})"><rect x="10" y="150" width="300" height="16" fill="#f39a83"/></g>
+    <g clip-path="url(#sewn${id})"><g class="feed"><path d="M10 158H300" stroke="${PAPER}" stroke-width="3" stroke-dasharray="7 5"/></g></g>
+    <g class="needle"><rect x="98" y="124" width="8" height="18" rx="2" fill="${STEEL}"/><rect x="101" y="140" width="2.5" height="16" fill="#515c5d"/></g>`;
+
+  // ---------------------------------------------------------------- schmuck
+  A.schmuck = () => `
+    ${shadow(200, 58)}
+    <g class="rock">
+      <circle cx="160" cy="138" r="50" fill="none" stroke="${GOLD}" stroke-width="16"/>
+      <path d="M113 121A50 50 0 0 1 133 96" fill="none" stroke="#fff0c6" stroke-width="6" stroke-linecap="round"/>
+      <g transform="translate(0 -8)"><path d="M146 96l-6 10M174 96l6 10" stroke="${GOLD_D}" stroke-width="6" stroke-linecap="round"/>
+      <path d="M134 82L146 60H174L186 82L160 108Z" fill="${WS.schmuck}"/>
+      <path d="M146 60L160 82 174 60ZM134 82H186L160 108Z" fill="#42a16e"/>
+      <path d="M152 66l5 10" stroke="${PAPER}" stroke-width="3.5" stroke-linecap="round"/></g>
+    </g>
+    ${sparkle(206, 62, 1, 0.8)}${sparkle(104, 76, 0.7, 1.5)}`;
+
+  // ------------------------------------------- malen: the brush paints (SMIL)
+  A.malen = (p) => {
+    const S1 = "M84 140C110 96 140 96 160 128S210 164 236 122", S2 = "M92 92C130 72 170 72 200 86S226 96 236 90";
+    const mv = (path, begin, dur) => `<animateMotion path="${path}" begin="${begin}s" dur="${dur}s" fill="freeze" calcMode="spline" keyTimes="0;1" keyPoints="0;1" keySplines=".45 0 .55 1"/>`;
+    const dash = (begin, dur) => `<animate attributeName="stroke-dashoffset" values="1;0" begin="${begin}s" dur="${dur}s" fill="freeze" calcMode="spline" keyTimes="0;1" keySplines=".45 0 .55 1"/>`;
+    const still = !!p.reduced;
+    return `${shadow(204, 100)}
+      <path d="M104 202L132 44M216 202L188 44" stroke="${WOOD_D}" stroke-width="7" stroke-linecap="round"/>
+      <rect x="62" y="56" width="196" height="124" rx="4" fill="${CREAM}"/>
+      <rect x="56" y="178" width="208" height="8" rx="3" fill="${WOOD_D}"/>
+      <path d="${S1}" pathLength="1" fill="none" stroke="${WS.malen}" stroke-width="16" stroke-linecap="round" stroke-dasharray="1 1" stroke-dashoffset="${still ? 0 : 1}">${still ? "" : dash(0.55, 1.5)}</path>
+      <path d="${S2}" pathLength="1" fill="none" stroke="${GOLD}" stroke-width="12" stroke-linecap="round" stroke-dasharray="1 1" stroke-dashoffset="${still ? 0 : 1}">${still ? "" : dash(2.5, 1.2)}</path>
+      <g ${still ? 'transform="translate(244 76)"' : ""}>
+        ${still ? "" : mv("M244 76Q170 76 84 140", 0, 0.55) + mv(S1, 0.55, 1.5) + mv("M236 122Q170 40 92 92", 2.05, 0.45) + mv(S2, 2.5, 1.2) + mv("M236 90Q242 82 244 76", 3.7, 0.5)}
+        <g transform="rotate(-35)"><rect x="-5" y="-74" width="10" height="52" rx="5" fill="${WOOD_D}"/><rect x="-7" y="-26" width="14" height="12" fill="${STEEL}"/><path d="M-7 -14h14l-4 15h-6Z" fill="#635068"/></g>
+      </g>`;
+  };
+
+  // ----------------------------------------- makerspace: print once, park
+  const LAYERS = [66, 62, 50, 34, 28, 26, 28, 46, 22, 32, 38, 40, 38, 32, 20], L0 = 0.4, LT = 0.2, LH = 6;
+  A.makerspace = () => `
+    ${shadow(200, 92)}
+    <rect x="72" y="40" width="10" height="158" rx="3" fill="#53303c"/><rect x="238" y="40" width="10" height="158" rx="3" fill="#53303c"/>
+    <rect x="72" y="36" width="176" height="12" rx="4" fill="#53303c"/>
+    <rect x="96" y="186" width="128" height="8" rx="3" fill="#53303c"/>
+    ${LAYERS.map((w, i) => `<rect class="layer ${i % 2 ? "rl" : "lr"}" x="${160 - w / 2}" y="${186 - (i + 1) * LH}" width="${w}" height="${LH}" rx="3" fill="${i % 2 ? "#bb7a92" : "#a44d6e"}" style="animation-delay:${L0 + i * LT}s;animation-duration:${LT}s"/>`).join("")}
+    <g transform="translate(160 0)"><g class="head">
+      <rect x="-78" y="-26" width="156" height="5" rx="2" fill="#86425c"/>
+      <g class="headx"><rect x="-14" y="-30" width="28" height="22" rx="5" fill="#a44d6e"/><path d="M-6 -8h12l-6 8Z" fill="#53303c"/></g>
+    </g></g>`;
+
+  // ======================================================== palette (Mario)
+  // l Licht, h Hell, b Basis, s Schatten, t Tief, g Grund
+  const fam = (l, h, b, s, t, g) => ({ l, h, b, s, t, g });
+  const P = {
+    gelb: fam("#fff0c6", "#ffe6a0", "#ffde80", "#cdb46a", "#776a43", "#f6edd8"),
+    metall: fam("#cbdaef", "#a8c2e5", "#8baddc", "#738db2", "#495768", "#e5e6e5"),
+    keramik: fam("#fad2c7", "#f6b3a2", "#f39a83", "#c47e6c", "#734f45", "#f4e3d8"),
+    textil: fam("#afe1e5", "#7aced4", "#4dbdc6", "#429aa0", "#305d5f", "#dde8e2"),
+    schmuck: fam("#afe5c8", "#7ad4a4", "#4dc685", "#42a16e", "#306145", "#dde9d8"),
+    glas: fam("#f4c1c1", "#ed9898", "#e77676", "#bb6262", "#6e413f", "#f2ded6"),
+    stein: fam("#d3e0e3", "#b6cbd0", "#9ebac0", "#82979c", "#515c5d", "#e8e8e1"),
+    malen: fam("#e8d2ef", "#d8b5e5", "#cb9cdc", "#a580b2", "#635068", "#eee3e5"),
+    makerspace: fam("#d6afbe", "#bb7a92", "#a44d6e", "#86425c", "#53303c", "#e9d8d5"),
+  };
+  // Lead family per motif: ground shadow (Tief), sparkles and background (Grund).
+  const LEAD = { "glas-perle": "glas", "glas-strahlen": "glas", "stein-schleifen": "stein", "stein-stufen": "stein", "stein-kiesel": "stein", default: "gelb", kurs: "gelb", "first-badge": "textil", membership: "glas", milestone: "gelb", holz: "gelb",
+    "tag-keramik": "keramik", "tag-holz": "gelb", "tag-kunst": "malen", "tag-idee": "gelb", "tag-licht": "glas", "tag-stricken": "textil", "tag-handwerk": "schmuck",
+    "tag-stein": "stein", "tag-reparatur": "makerspace", "tag-freiwillige": "gelb", regen: "metall", hitze: "keramik", schnee: "stein", frost: "metall" };
+  const lead = (id) => P[LEAD[id] || id] || P.gelb;
+  const famStyle = (id) => { const f = lead(id); return `--tief:${f.t};--spark:${f === P.gelb ? f.s : f.b};--grund:${f.g}`; };
+  window.GREETING_PALETTE = P;
+  window.greetingGrund = (id) => lead(id).g;
+  const { gelb: GE, metall: ME, keramik: KE, textil: TX, schmuck: SM, glas: GL, stein: ST, malen: MA, makerspace: MK } = P;
+  const delay = (s) => `style="animation-delay:${s.toFixed(2)}s"`;
+
+  // ------------------------- Tag der Keramik: the glaze runs down the bowl
+  A["tag-keramik"] = (p, id) => `
+    ${shadow(200, 62)}
+    <defs><clipPath id="bowl${id}"><path d="M88 92C90 150 120 182 140 186H180C200 182 230 150 232 92Z"/></clipPath></defs>
+    <g class="rise">
+      <path d="M136 182H184L188 198H132Z" fill="${KE.s}"/>
+      <path d="M88 92C90 150 120 182 140 186H180C200 182 230 150 232 92Z" fill="${KE.b}"/>
+      <g clip-path="url(#bowl${id})">
+        <path d="M236 88C234 152 202 186 178 190H160C188 178 208 140 208 88Z" fill="${KE.s}"/>
+        <rect x="84" y="88" width="152" height="24" fill="${TX.b}"/>
+        ${[[96, 124], [116, 150], [137, 130], [159, 164], [181, 138], [202, 152], [222, 122]].map(([x, y], i) => `<path class="drip" pathLength="1" d="M${x} 104V${y}" stroke="${TX.b}" stroke-width="23" stroke-linecap="round" ${delay(0.9 + ((i * 3) % 7) * 0.14)}/>`).join("")}
+        <path class="late" d="M116 116V146M159 120V150" stroke="${TX.l}" stroke-width="5" stroke-linecap="round"/>
+      </g>
+      <ellipse cx="160" cy="92" rx="72" ry="15" fill="${TX.h}"/><ellipse cx="160" cy="93" rx="62" ry="10" fill="${TX.s}"/>
+    </g>
+    ${sparkle(246, 66, 0.9, 2.2)}`;
+
+  // ------------------------------ World Wood Day: a year ring at a time
+  A["tag-holz"] = () => `
+    ${shadow(200, 60)}
+    <g class="pop">
+      <circle cx="156" cy="124" r="74" fill="${GE.t}"/>
+      <circle cx="156" cy="124" r="66" fill="${GE.h}"/>
+    </g>
+    <g fill="none" stroke="${GE.s}">
+      ${[[7, 5], [17, 4], [27, 4], [38, 5], [48, 3.5], [58, 3.5]].map(([r, w], i) => `<ellipse class="grow" cx="${147 + i * 1.6}" cy="${118 + i}" rx="${r}" ry="${r * (0.94 + (i % 2) * 0.05)}" stroke-width="${w}" ${delay(0.6 + i * 0.22)}/>`).join("")}
+    </g>
+    <circle class="grow" cx="147" cy="118" r="4" fill="${GE.t}" ${delay(0.5)}/>
+    <path class="late" d="M170 136L214 161L204 174ZM118 110L90 107L93 96Z" fill="${GE.t}"/>
+    <g transform="translate(204 68)"><g class="sprout">
+      <path d="M0 0C6-12 14-20 26-26" fill="none" stroke="${SM.s}" stroke-width="5" stroke-linecap="round"/>
+      <path d="M8-12C-8-18-12-32-6-44 8-40 16-28 8-12Z" fill="${SM.b}"/>
+      <path d="M20-22C24-38 38-44 52-40 50-26 38-16 20-22Z" fill="${SM.h}"/>
+    </g></g>`;
+
+  // ---------------------------- Tag der Kunst: the palette gets its colours
+  A["tag-kunst"] = () => {
+    const pal = "M156 56C218 54 264 86 262 128C260 156 236 160 220 154C204 148 192 158 196 172C200 188 182 194 158 194C98 194 58 164 58 126C58 84 100 58 156 56ZM214 120a13 10 0 1 0 26 0a13 10 0 1 0 -26 0Z";
+    const blob = (x, y, f, i) => `<g transform="translate(${x} ${y})"><g class="dab" ${delay(0.6 + i * 0.2)}><path d="M-15 2C-17-9-7-14 2-13 12-14 18-5 15 4 13 13 3 14-4 13-11 13-14 9-15 2Z" fill="${f.b}"/><path d="M-8 -3q3-6 9-6" fill="none" stroke="${f.l}" stroke-width="4" stroke-linecap="round"/></g></g>`;
+    return `${shadow(204, 82)}
+    <g class="pop">
+      <path d="${pal}" transform="translate(0 7)" fill="${GE.s}" fill-rule="evenodd"/>
+      <path d="${pal}" fill="${GE.h}" fill-rule="evenodd"/>
+    </g>
+    ${blob(90, 122, GL, 0)}${blob(106, 90, KE, 1)}${blob(142, 77, SM, 2)}${blob(180, 75, TX, 3)}${blob(104, 160, ME, 4)}
+    <path class="stroke" pathLength="1" d="M128 136C142 120 152 148 168 132" fill="none" stroke="${MA.b}" stroke-width="13" stroke-linecap="round"/>
+    <g class="brush"><g transform="translate(168 132) rotate(42)">
+      <rect x="-5" y="-112" width="10" height="72" rx="5" fill="${MA.t}"/>
+      <rect x="-7" y="-46" width="14" height="22" rx="2" fill="${ST.b}"/>
+      <path d="M-8-25H8C9-12 4-4 0 3-4-4-9-12-8-25Z" fill="${MA.s}"/>
+    </g></g>`;
+  };
+
+  // ------------- Tag der Kreativität: every workshop fills the bulb a bit
+  A["tag-idee"] = (p, id) => {
+    const glass = "M136 150C136 132 104 124 104 92A56 56 0 1 1 216 92C216 124 184 132 184 150Z";
+    const B = [[136, 76, 17, GE], [171, 62, 15, KE], [197, 87, 15, TX], [164, 98, 16, MA], [127, 106, 11, SM], [190, 116, 11, GL], [147, 126, 11, ME], [170, 129, 9, MK], [143, 50, 7, TX], [116, 84, 6, KE]];
+    return `${shadow(202, 36)}
+    <defs><clipPath id="bulb${id}"><path d="${glass}"/></clipPath></defs>
+    ${Array.from({ length: 7 }, (_, i) => `<g transform="translate(160 92) rotate(${-105 + i * 35})"><rect class="beam" x="-4" y="-82" width="8" height="16" rx="4" fill="${GE.s}" ${delay(2.3 + i * 0.05)}/></g>`).join("")}
+    <path d="${glass}" fill="${ST.l}"/>
+    <path d="M150 150V132M170 150V132" stroke="${ST.s}" stroke-width="4" stroke-linecap="round"/>
+    <g clip-path="url(#bulb${id})">
+      ${B.map(([x, y, r, f], i) => `<g class="bubble" ${delay(0.4 + i * 0.17)}><circle cx="${x}" cy="${y}" r="${r}" fill="${f.b}"/><circle cx="${(x - r * 0.34).toFixed(1)}" cy="${(y - r * 0.34).toFixed(1)}" r="${(r * 0.26).toFixed(1)}" fill="${f.l}"/></g>`).join("")}
+      <path d="M196 54A46 46 0 0 1 208 96" fill="none" stroke="${PAPER}" stroke-width="6" stroke-linecap="round" opacity=".8"/>
+    </g>
+    <rect x="134" y="148" width="52" height="13" rx="5" fill="${ST.b}"/><rect x="136" y="161" width="48" height="12" rx="5" fill="${ST.s}"/><rect x="138" y="173" width="44" height="12" rx="5" fill="${ST.b}"/>
+    <path d="M146 185H174L168 196H152Z" fill="${ST.t}"/>`;
+  };
+
+  // ------------------------- Tag des Lichts: glass takes a beam of light apart
+  A["tag-licht"] = () => {
+    const a = [176, 100], b = [196, 146], F = [GL, KE, GE, SM, TX, ME, MA], n = F.length;
+    const at = (u, v, t) => `${(u[0] + (v[0] - u[0]) * t).toFixed(1)} ${(u[1] + (v[1] - u[1]) * t).toFixed(1)}`;
+    const end = (t) => { const w = -0.5 + t * 1.06; return `${(184 + 110 * Math.cos(w)).toFixed(1)} ${(124 + 110 * Math.sin(w)).toFixed(1)}`; };
+    return `${shadow(190, 66, 154)}
+    <g class="fan">${F.map((f, i) => `<path d="M${at(a, b, i / n)}L${end(i / n)}A110 110 0 0 1 ${end((i + 1.04) / n)}L${at(a, b, (i + 1.04) / n)}Z" fill="${f.b}"/>`).join("")}</g>
+    <path class="ray-in" pathLength="1" d="M30 156L122 122" stroke="${GE.b}" stroke-width="10" stroke-linecap="round"/>
+    <g class="pop">
+      <path d="M148 48L176 40L226 166L200 186Z" fill="${ME.b}"/>
+      <path d="M148 48L88 186H200Z" fill="${ME.h}"/>
+      <path d="M148 48L88 186H108L154 76Z" fill="${ME.l}"/>
+    </g>
+    <path class="late" d="M122 122L183 116 193 140Z" fill="${GE.l}"/>`;
+  };
+
+  // ---------------------- Knit in Public Day: the ball rolls in and unwinds
+  A["tag-stricken"] = (p, id) => `
+    ${shadow(200, 66, 150)}
+    <defs><clipPath id="ball${id}"><circle cx="146" cy="138" r="58"/></clipPath></defs>
+    <path class="tail" pathLength="1" d="M150 194H206C246 194 252 164 232 162C212 161 214 193 246 194H284" fill="none" stroke="${TX.s}" stroke-width="6" stroke-linecap="round"/>
+    <g class="needle1"><path d="M84 50L178 172" stroke="${GE.s}" stroke-width="8" stroke-linecap="round"/><circle cx="84" cy="50" r="10" fill="${KE.b}"/></g>
+    <g class="needle2"><path d="M222 46L112 172" stroke="${GE.s}" stroke-width="8" stroke-linecap="round"/><circle cx="222" cy="46" r="10" fill="${KE.b}"/></g>
+    <g class="ball"><circle cx="146" cy="138" r="58" fill="${TX.b}"/>
+      <g clip-path="url(#ball${id})" fill="none" stroke-width="5" stroke-linecap="round">
+        <path d="M84 128C108 92 150 78 196 92M82 146C108 106 156 92 206 112M86 164C114 122 160 110 208 132" stroke="${TX.s}"/>
+        <path d="M112 196C114 158 138 138 206 146M128 200C134 172 156 156 204 162M148 202C156 184 170 174 198 176" stroke="${TX.l}"/>
+        <path d="M100 96C92 120 92 150 104 182M112 86C102 112 102 132 106 150" stroke="${TX.h}"/>
+      </g></g>`;
+
+  // ------------- Tag des Handwerks: one tool per craft drops into the pot
+  A["tag-handwerk"] = () => {
+    const tool = (a, d, body) => `<g transform="translate(160 168) rotate(${a})"><g class="tool" ${delay(d)}>${body}</g></g>`;
+    return `${shadow(200, 60)}
+    <ellipse cx="160" cy="130" rx="46" ry="9" fill="${KE.t}"/>
+    ${tool(-31, 0.5, `<rect x="-4.5" y="-78" width="9" height="78" rx="4" fill="${MA.t}"/><rect x="-6.5" y="-92" width="13" height="16" rx="2" fill="${ST.b}"/><path d="M-7.5-91H7.500C9-102 4-108 0-116-4-108-9-102-7.500-91Z" fill="${MA.b}"/>`)}
+    ${tool(31, 0.7, `<rect x="-3.500" y="-70" width="7" height="70" fill="${ST.b}"/><rect x="-9" y="-116" width="18" height="50" rx="8" fill="${SM.b}"/><rect x="-9" y="-78" width="18" height="12" rx="4" fill="${SM.s}"/>`)}
+    ${tool(-15, 0.9, `<rect x="-6" y="-92" width="12" height="92" fill="${GL.b}"/><rect x="1" y="-92" width="5" height="92" fill="${GL.s}"/><path d="M-6-92H6L0-110Z" fill="${GE.l}"/><path d="M-2.200-103.500H2.200L0-110Z" fill="${INK}"/>`)}
+    ${tool(16, 1.1, `<rect x="-2.800" y="-112" width="5.600" height="112" rx="2.800" fill="${GE.s}"/><circle cx="0" cy="-114" r="8" fill="${TX.b}"/><circle cx="-2.500" cy="-116.500" r="2.300" fill="${TX.l}"/>`)}
+    ${tool(1, 1.3, `<rect x="-9" y="-106" width="18" height="106" rx="2" fill="${GE.b}"/><path d="M-9-96H-2M-9-86H-4M-9-76H-2M-9-66H-4M-9-56H-2M-9-46H-4" stroke="${GE.t}" stroke-width="2.500"/>`)}
+    <path d="M114 130A46 9 0 0 0 206 130L198 188Q197 196 189 196H131Q123 196 122 188Z" fill="${KE.b}"/>
+    <path d="M186 137.500A46 9 0 0 0 206 130L198 188Q197 196 189 196H170Q180 192 181 184Z" fill="${KE.s}"/>
+    <path d="M117.500 152Q160 162 202.500 152L201 164Q160 174 119 164Z" fill="${TX.b}"/>
+    <path d="M128 142V180" stroke="${KE.l}" stroke-width="6" stroke-linecap="round"/>
+    ${sparkle(250, 96, 0.9, 2.1)}`;
+  };
+
+  // ---------------------------- Tag der Geodiversität: crystals in a geode
+  A["tag-stein"] = () => {
+    const c = [156, 134], R = [[66, 196], [56, 150], [72, 104], [108, 70], [150, 56], [198, 62], [238, 90], [260, 136], [256, 178], [246, 196]];
+    const ins = (k) => R.map(([x, y]) => [c[0] + (x - c[0]) * k, c[1] + (y - c[1]) * k]);
+    const poly = (pts, f) => `<path d="M${pts.map((q) => q.map((v) => v.toFixed(1)).join(" ")).join("L")}Z" fill="${f}"/>`;
+    const cav = ins(0.64), H = [36, 13, 20, 11, 42, 15, 24, 12, 30, 16, 22, 11, 40, 14, 19, 13, 32, 12, 25, 15], J = [9, -12, 5, -7, 13, -4, 8, -10, 3, 11];
+    const spots = cav.flatMap((q, i) => { const n = cav[(i + 1) % cav.length]; return [q, [(q[0] + n[0]) / 2, (q[1] + n[1]) / 2]]; });
+    return `${shadow(200, 106)}
+    <path class="late" d="M34 196l5-9 9 2 4 7ZM270 196l4-7 8 1 3 6Z" fill="${ST.s}"/>
+    <g class="pop">${poly(R, ST.b)}<path d="M198 62L238 90 260 136 256 178 246 196H200L216 132Z" fill="${ST.s}"/><path d="M72 104L108 70 150 56 128 84Z" fill="${ST.l}"/>
+      ${poly(ins(0.83), ST.l)}${poly(ins(0.74), MA.l)}${poly(cav, MA.t)}</g>
+    ${spots.map(([x, y], i) => { const h = H[i], w = 4 + h * 0.22, th = Math.atan2(c[0] - x, y - c[1]) * 57.3 + J[i % 10], f = [MA.b, MA.h, MA.s][i % 3], g = [MA.h, MA.l, MA.b][i % 3];
+      return `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${th.toFixed(0)})"><g class="crystal" ${delay(0.7 + ((i * 7) % 20) * 0.05)}><path d="M${-w} 5V${-h + w}L0 ${-h}L${w} ${-h + w}V5Z" fill="${f}"/><path d="M${-w} 5V${-h + w}L0 ${-h}V5Z" fill="${g}"/></g></g>`; }).join("")}
+    ${sparkle(266, 62, 0.9, 2.1)}`;
+  };
+
+  // --------------------- Repair Day: two halves and a golden seam
+  A["tag-reparatur"] = (p, id) => {
+    const crack = "L160 116L142 138L166 160L150 198";
+    const mug = `<path d="M196 112H210A24 24 0 0 1 210 160H194" fill="none" stroke="${MK.s}" stroke-width="13"/>
+      <path d="M102 88H202V172Q202 196 178 196H126Q102 196 102 172Z" fill="${MK.b}"/>
+      <path d="M182 88H202V172Q202 196 178 196H160Q182 192 182 168Z" fill="${MK.s}"/>
+      <path d="M116 112V160" stroke="${MK.h}" stroke-width="7" stroke-linecap="round"/>
+      <ellipse cx="152" cy="88" rx="50" ry="11" fill="${MK.h}"/><ellipse cx="152" cy="89" rx="41" ry="7" fill="${MK.t}"/>`;
+    return `${shadow(200, 66)}
+    <defs><clipPath id="L${id}"><path d="M60 60H146.8V94${crack}V210H60Z"/></clipPath><clipPath id="R${id}"><path d="M260 60H146V94${crack}V210H260Z"/></clipPath></defs>
+    <g class="half-l"><g clip-path="url(#L${id})">${mug}</g></g>
+    <g class="half-r"><g clip-path="url(#R${id})">${mug}</g></g>
+    <path class="seam" pathLength="1" d="M146 98${crack.replace("198", "195")}" fill="none" stroke="${GE.b}" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/>
+    <path class="seam s2" pathLength="1" d="M142 138L122 146M166 160L184 152" fill="none" stroke="${GE.b}" stroke-width="5" stroke-linecap="round"/>
+    <g class="late" style="animation-delay:2.4s" fill="none" stroke="${ST.h}" stroke-width="5" stroke-linecap="round"><path class="steam" d="M136 68C128 58 144 52 136 40"/><path class="steam st2" d="M166 68C158 58 174 52 166 40"/></g>
+    ${sparkle(244, 84, 0.9, 2.5)}`;
+  };
+
+  // -------------------------- Tag der Freiwilligen: everyone lends a hand
+  A["tag-freiwillige"] = (p, id) => {
+    const hand = (x, y, f, rot, flip, d) => `<g transform="translate(${x} ${y})"><g class="arm" ${delay(d)}><g transform="rotate(${rot} 0 130) scale(${flip ? -1.25 : 1.25} 1.25)">
+      <rect x="-12" y="46" width="24" height="110" fill="${f.b}"/><rect x="4" y="46" width="8" height="110" fill="${f.s}"/>
+      <rect x="-16" y="40" width="32" height="13" rx="5" fill="${f.t}"/>
+      <rect x="-25" y="12" width="11" height="27" rx="5.500" transform="rotate(-30 -15 38)" fill="${f.h}"/>
+      ${[[-16, 17], [-7.700, 24], [0.600, 22], [8.900, 14]].map(([fx, h]) => `<rect x="${fx}" y="${8 - h}" width="7.100" height="${h + 6}" rx="3.550" fill="${f.l}"/>`).join("")}
+      <rect x="-16" y="6" width="32" height="38" rx="9" fill="${f.l}"/>
+      <path d="M-16 36V30Q0 40 16 30V35Q16 44 7 44H-7Q-16 44-16 36Z" fill="${f.h}"/>
+      <g transform="translate(0 25) scale(1.45)"><path class="grow" d="${HEART}" fill="${GL.b}" ${delay(d + 1)}/></g>
+    </g></g></g>`;
+    return `${shadow(202, 112)}
+    <defs><clipPath id="up${id}"><rect x="20" y="0" width="280" height="184"/></clipPath></defs>
+    <g clip-path="url(#up${id})">${hand(94, 92, TX, -8, false, 0.2)}${hand(226, 96, SM, 8, true, 0.5)}${hand(160, 70, KE, 0, false, 0.35)}</g>
+    <rect x="46" y="180" width="228" height="18" rx="5" fill="${GE.h}"/><rect x="46" y="191" width="228" height="7" rx="3.5" fill="${GE.s}"/>
+    ${sparkle(262, 60, 0.9, 1.9)}`;
+  };
+
+  // ------------------------------------------------------------------ Wetter
+  const drop = (x, y, s, f, d, cls = "fall") => `<g transform="translate(${x} ${y}) scale(${s})"><path class="${cls}" d="M0-11C5-3 8 1 8 5A8 8 0 0 1-8 5C-8 1-5-3 0-11Z" fill="${f}" ${delay(-d)}/></g>`;
+  A.regen = () => `
+    <ellipse cx="160" cy="200" rx="92" ry="8" fill="${ME.l}"/><ellipse class="ripple" cx="176" cy="200" rx="34" ry="4" fill="none" stroke="${ME.b}" stroke-width="3"/>
+    <path d="M160 100V178a12 12 0 0 0 24 0" fill="none" stroke="${ME.t}" stroke-width="7" stroke-linecap="round"/>
+    <g class="open">
+      <rect x="156" y="34" width="8" height="18" rx="4" fill="${ME.t}"/>
+      <path d="M74 130C74 82 112 46 160 46S246 82 246 130Q224.500 113 203 130Q181.500 113 160 130Q138.500 113 117 130Q95.500 113 74 130Z" fill="${ME.b}"/>
+      <path d="M117 130C117 92 134 62 160 46C186 62 203 92 203 130Q181.500 113 160 130Q138.500 113 117 130Z" fill="${ME.h}"/>
+      <path d="M160 46C186 62 203 92 203 130Q181.500 113 160 130Z" fill="${ME.l}"/>
+      <path d="M160 46C210 46 246 82 246 130Q224.500 113 203 130C203 92 186 62 160 46Z" fill="${ME.s}"/>
+    </g>
+    ${drop(58, 74, 1, ME.b, 0.8)}${drop(98, 40, 0.8, ME.s, 1.3)}${drop(222, 36, 0.9, ME.b, 1)}${drop(268, 80, 1, ME.s, 1.6)}${drop(50, 138, 0.8, ME.s, 1.9)}${drop(272, 148, 0.85, ME.b, 1.2)}
+    ${drop(74, 150, 0.7, ME.b, 2.1)}${drop(246, 152, 0.7, ME.s, 2.5)}`;
+
+  A.hitze = (p, id) => {
+    const ice = "M104 84A34 34 0 0 1 172 84V146Q172 154 164 154H112Q104 154 104 146Z";
+    return `<g transform="translate(226 80)"><g class="rays">${Array.from({ length: 12 }, (_, i) => `<rect x="-3.500" y="-60" width="7" height="14" rx="3.500" fill="${GE.s}" transform="rotate(${i * 30})"/>`).join("")}</g><g class="pop"><circle r="38" fill="${GE.s}"/><circle r="33" cx="-2" cy="-2" fill="${GE.b}"/></g></g>
+    <defs><mask id="ice${id}"><rect width="320" height="240" fill="${PAPER}"/><g fill="#000000"><circle cx="172" cy="58" r="11"/><circle cx="176" cy="74" r="10"/><circle cx="158" cy="48" r="8"/></g></mask></defs>
+    <g transform="translate(-22 0)"><ellipse class="puddle" cx="140" cy="197" rx="52" ry="8" fill="${GL.h}"/>
+    <rect x="131" y="148" width="14" height="48" rx="5" fill="${GE.h}"/><rect x="139" y="148" width="6" height="48" rx="3" fill="${GE.s}"/>
+    <g class="melt"><g mask="url(#ice${id})">
+      <path d="${ice}" fill="${GL.b}"/>
+      <path d="M104 120H172V146Q172 154 164 154H112Q104 154 104 146Z" fill="${KE.h}"/>
+      <path d="M104 118Q113 128 121 118T138 118T155 118T172 118V108H104Z" fill="${GL.b}"/>
+      <path d="M122 82V136M152 88V136" stroke="${GL.s}" stroke-width="6" stroke-linecap="round"/>
+      <path d="M112 84a26 26 0 0 1 10-20" fill="none" stroke="${GL.l}" stroke-width="5" stroke-linecap="round"/>
+    </g></g>
+    <path class="drip" pathLength="1" d="M114 148V170" stroke="${KE.h}" stroke-width="12" stroke-linecap="round" ${delay(0.9)}/>
+    <path class="drip" pathLength="1" d="M160 148V162" stroke="${KE.h}" stroke-width="12" stroke-linecap="round" ${delay(1.3)}/>
+    <g class="late" style="animation-delay:2.2s">${drop(114, 184, 0.6, KE.h, 0, "fall short")}</g></g>`;
+  };
+
+  A.schnee = () => {
+    const nut = (x, y) => `<path transform="translate(${x} ${y})" fill-rule="evenodd" d="M-7 0L-3.500-6H3.500L7 0 3.500 6H-3.500ZM-2.500 0a2.500 2.500 0 1 0 5 0a2.500 2.500 0 1 0-5 0Z" fill="${ST.t}"/>`;
+    const flake = (x, y, r, d) => `<circle class="flake" cx="${x}" cy="${y}" r="${r}" fill="${ST.h}" ${delay(-d)}/>`;
+    return `<path d="M48 200C70 186 104 190 130 188S214 184 236 190 262 194 272 200Q160 210 48 200Z" fill="${ST.h}"/>
+    <g class="rise">
+      <path d="M124 142L82 116M96 125L90 108M94 123L78 128" stroke="${GE.t}" stroke-width="5.500" stroke-linecap="round" fill="none"/>
+      <g class="wave"><path d="M196 142L238 108M224 119L242 124M228 116L226 98" stroke="${GE.t}" stroke-width="5.500" stroke-linecap="round" fill="none"/></g>
+      <circle cx="160" cy="154" r="42" fill="${ST.l}"/><path d="M176 115A42 42 0 0 1 160 196A60 60 0 0 0 176 115Z" fill="${ST.h}"/>
+      <circle cx="160" cy="86" r="31" fill="${ST.l}"/><path d="M172 57.500A31 31 0 0 1 160 117A46 46 0 0 0 172 57.500Z" fill="${ST.h}"/>
+      ${nut(156, 146)}${nut(156, 170)}
+      <path d="M131 108Q160 124 189 108L192 121Q160 136 128 121Z" fill="${TX.b}"/><path d="M138 120L154 124 148 158 130 154Z" fill="${TX.s}"/>
+      <path d="M127 86A33 35 0 0 1 193 86" fill="none" stroke="${GL.t}" stroke-width="6"/>
+      <rect x="118" y="72" width="17" height="32" rx="8" fill="${GL.b}"/><rect x="185" y="72" width="17" height="32" rx="8" fill="${GL.b}"/><rect x="130" y="75" width="6" height="26" rx="3" fill="${GL.s}"/><rect x="184" y="75" width="6" height="26" rx="3" fill="${GL.s}"/>
+      <circle cx="149" cy="82" r="4" fill="${INK}"/><circle cx="171" cy="82" r="4" fill="${INK}"/>
+      <path d="M157 88L186 95 158 99Z" fill="${KE.b}"/><path d="M148 102Q156 109 166 105" fill="none" stroke="${INK}" stroke-width="3.500" stroke-linecap="round"/>
+    </g>
+    ${flake(62, 70, 5, 0.4)}${flake(98, 46, 4, 1.4)}${flake(222, 48, 5, 0.9)}${flake(262, 78, 4, 1.9)}${flake(56, 148, 4, 2.3)}${flake(268, 146, 5, 2.8)}${flake(206, 30, 3.5, 2)}`;
+  };
+
+  A.frost = () => {
+    const ice = (x, h, w = 8) => `<path class="icicle" d="M${x - w} 160H${x + w}L${x} ${160 + h}Z" fill="${h > 24 ? ME.h : ME.l}"/>`;
+    const star = (x, y, s, d) => `<g transform="translate(${x} ${y}) scale(${s})"><g class="cryst" ${delay(d)} fill="none" stroke="${ME.b}" stroke-width="4.500" stroke-linecap="round">${[0, 60, 120, 180, 240, 300].map((a) => `<path transform="rotate(${a})" d="M0 0V-24M0-14L-7-21M0-14L7-21"/>`).join("")}</g></g>`;
+    return `${shadow(202, 44)}
+    ${star(76, 96, 1.15, 1.5)}${star(246, 74, 0.9, 1.8)}${star(240, 146, 0.65, 2.1)}
+    <g class="shiver">
+      ${ice(128, 20)}${ice(144, 34)}${ice(160, 22)}${ice(176, 30)}${ice(192, 16)}
+      <rect x="114" y="40" width="92" height="124" rx="12" fill="${GE.h}"/><rect x="114" y="152" width="92" height="12" rx="6" fill="${GE.s}"/>
+      <rect x="146" y="54" width="28" height="90" rx="14" fill="${PAPER}"/><circle cx="160" cy="134" r="17" fill="${PAPER}"/>
+      <rect class="merc" x="155.500" y="108" width="9" height="28" fill="${GL.b}"/><circle cx="160" cy="134" r="11" fill="${GL.b}"/>
+      <path d="M180 66H190M180 80H190M180 108H190M180 122H190" stroke="${GE.t}" stroke-width="3" stroke-linecap="round"/><path d="M180 94H196" stroke="${ME.t}" stroke-width="5" stroke-linecap="round"/>
+      <text x="131" y="100" text-anchor="middle" font-family="Bitter, Georgia, serif" font-weight="800" font-size="19" fill="${ME.t}">0</text>
+      <path class="cap" d="M108 50C104 32 124 26 136 31 144 20 168 20 176 30 192 24 216 30 212 50 208 60 198 58 196 50 192 46 186 48 184 54 180 60 172 58 170 50H140C138 58 128 60 126 52 122 48 120 60 114 58Z" fill="${ME.l}"/>
+    </g>`;
+  };
+
+  // ================= Glas and Stein, redrawn from what the workshops really do
+  // Glas A: a bead turns in the burner flame
+  A["glas-perle"] = (p, id) => `
+    ${shadow(200, 62, 112)}
+    <defs><clipPath id="bead${id}"><ellipse cx="192" cy="72" rx="33" ry="29"/></clipPath></defs>
+    <rect x="62" y="182" width="84" height="15" rx="5" fill="${ST.t}"/>
+    <path d="M92 182L112 150" stroke="${ST.s}" stroke-width="16"/>
+    <g transform="translate(112 152) rotate(41)"><rect x="-14" y="-34" width="28" height="52" rx="5" fill="${ST.b}"/><rect x="2" y="-34" width="12" height="52" rx="5" fill="${ST.s}"/><rect x="-18" y="-44" width="36" height="13" rx="4" fill="${ST.t}"/>
+      <g class="flick" ><path d="M-15-44C-24-78-8-96 0-128 8-96 24-78 15-44Z" fill="${ME.h}"/><path d="M-9-44C-14-66-4-80 0-100 4-80 14-66 9-44Z" fill="${ME.l}"/><path d="M-5-44C-7-56-2-62 0-72 2-62 7-56 5-44Z" fill="${PAPER}"/></g></g>
+    <path d="M92 72H292" stroke="${ST.t}" stroke-width="5" stroke-linecap="round"/><path d="M252 72H292" stroke="${GE.s}" stroke-width="13" stroke-linecap="round"/>
+    <g class="rod"><path d="M206 46L262 16" stroke="${GE.b}" stroke-width="12" stroke-linecap="round"/></g>
+    <g class="beadgrow"><ellipse cx="192" cy="72" rx="33" ry="29" fill="${GL.b}"/>
+      <g clip-path="url(#bead${id})"><g class="turn">${[-58, 0, 58].map((o) => `<g transform="translate(0 ${o})"><path d="M156 68Q165 58 174 68T192 68T210 68T228 68" fill="none" stroke="${GE.b}" stroke-width="7"/>${[164, 183, 202, 221].map((x) => `<circle cx="${x}" cy="88" r="5.500" fill="${TX.l}"/>`).join("")}</g>`).join("")}</g>
+        <path d="M159 84Q192 122 225 84V110H159Z" fill="${GL.s}" opacity=".45"/></g>
+      <path d="M171 60Q178 51 188 50" fill="none" stroke="${PAPER}" stroke-width="5" stroke-linecap="round"/></g>
+    ${sparkle(142, 40, 0.8, 2.4)}`;
+
+  // Glas B: sandblasting frosts a pattern onto a tumbler
+  A["glas-strahlen"] = () => `
+    ${shadow(200, 56, 136)}
+    <g class="pop">
+      <path d="M80 44H192L181 188Q180 196 172 196H100Q92 196 91 188Z" fill="${GL.l}"/>
+      <path d="M89 72H183L174.500 178Q174 182 170 182H102Q98 182 97.500 178Z" fill="${GL.b}"/>
+      <path d="M160 72H183L174.500 178Q174 182 170 182H150Q158 130 160 72Z" fill="${GL.s}"/>
+      <ellipse cx="136" cy="72" rx="47" ry="6" fill="${GL.h}"/>
+      <ellipse cx="136" cy="44" rx="54" ry="8" fill="none" stroke="${GL.h}" stroke-width="5"/>
+    </g>
+    <g class="etch" fill="none" stroke="${PAPER}" stroke-width="4.500" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M89 88H183M95 166H177"/>
+      <path d="M136 156V116M136 148C122 148 114 141 112 130 125 130 134 137 136 148ZM136 148C150 148 158 141 160 130 147 130 138 137 136 148Z"/>
+      ${[0, 72, 144, 216, 288].map((a) => `<path transform="translate(136 112) rotate(${a})" d="M0-4C-8-10-6-18 0-18 6-18 8-10 0-4Z" fill="${PAPER}" stroke="none"/>`).join("")}<circle cx="136" cy="112" r="3.500" fill="${GE.b}" stroke="none"/>
+    </g>
+    <path class="late" d="M100 100L104 148" stroke="${GL.h}" stroke-width="6" stroke-linecap="round"/>
+    <g class="nozzle">
+      <g class="spray" fill="${ST.s}">${[[204, -5], [212, 4], [218, -10], [224, 8], [208, 12], [230, -2]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="2.600"/>`).join("")}</g>
+      <path d="M236-7L252-11V11L236 7Z" fill="${ST.t}"/><rect x="250" y="-12" width="30" height="24" rx="5" fill="${ST.b}"/><path d="M280 0C298 0 298 26 296 52" fill="none" stroke="${ST.t}" stroke-width="9" stroke-linecap="round"/>
+    </g>`;
+
+  // Stein A: a gemstone on the grinding wheel
+  A["stein-schleifen"] = () => `
+    ${shadow(202, 94, 150)}
+    <path d="M66 198L80 168H172L186 198Z" fill="${ST.t}"/>
+    <g transform="translate(126 114)">
+      <circle r="66" fill="${ST.s}"/><circle r="55" fill="${ST.b}"/>
+      <g class="wheel">${[0, 60, 120, 180, 240, 300].map((a) => `<path transform="rotate(${a})" d="M0-46A46 46 0 0 1 18-42" fill="none" stroke="${ST.l}" stroke-width="5" stroke-linecap="round"/>`).join("")}</g>
+      <circle r="24" fill="${ST.l}"/><circle r="10" fill="${ST.t}"/>
+      <path d="M-74 14A75 75 0 0 1 44-61" fill="none" stroke="${ST.t}" stroke-width="13" stroke-linecap="round"/>
+    </g>
+    <g class="press">
+      <path d="M216 122L280 152" stroke="${GE.s}" stroke-width="13" stroke-linecap="round"/><path d="M224 126L242 134" stroke="${GE.t}" stroke-width="19"/>
+      <g transform="translate(212 119) rotate(25)"><path d="M-19-8L-8-28H12L20-12V14L10 29H-9L-19 10Z" fill="${MA.b}"/><path d="M-8-28H12L20-12L4-13Z" fill="${MA.l}"/><path d="M-19-8L-8-28L4-13L-4 12L-19 10Z" fill="${MA.h}"/><path d="M-19 10L-4 12L10 29H-9Z" fill="${MA.s}"/><path d="M20-12V14L10 29L-4 12L4-13Z" fill="${MA.b}"/>
+        <path class="rough" d="M-21-9L-12-30-1-33 14-30 23-13 21 2 23 16 11 32-3 30-13 32-22 12Z" fill="${ST.t}"/></g>
+    </g>
+    ${[[204, 78, 0], [220, 62, 0.25], [196, 54, 0.5], [236, 84, 0.7]].map(([x, y, d]) => `<g transform="translate(${x} ${y}) scale(.6)"><path class="splash" d="M0-11C5-3 8 1 8 5A8 8 0 0 1-8 5C-8 1-5-3 0-11Z" fill="${ME.b}" ${delay(d)}/></g>`).join("")}
+    ${sparkle(252, 96, 1, 2.9)}`;
+
+  // Stein B: rough, sawn, polished
+  A["stein-stufen"] = () => `
+    ${shadow(202, 112)}
+    <rect x="44" y="182" width="232" height="16" rx="5" fill="${GE.h}"/><rect x="44" y="191" width="232" height="7" rx="3.500" fill="${GE.s}"/>
+    <g class="step" ${delay(0.2)}><path d="M52 182L58 150 76 134 98 138 112 158 110 182Z" fill="${ST.b}"/><path d="M98 138L112 158 110 182H88L84 156Z" fill="${ST.s}"/><path d="M58 150L76 134 84 156 70 162Z" fill="${ST.l}"/></g>
+    <g class="step" ${delay(0.7)}><path d="M122 182L126 138 146 112 176 116 190 146 188 182Z" fill="${ST.s}"/><path d="M134 176L138 144 152 124 172 127 181 149 179 176Z" fill="${MA.l}"/><path d="M143 170L146 148 156 134 168 136 174 152 172 170Z" fill="${MA.b}"/><path d="M151 164L153 152 159 144 165 146 167 154 165 164Z" fill="${MA.s}"/></g>
+    <g class="step" ${delay(1.2)}><path d="M198 182C198 122 270 122 270 182Z" fill="${MA.b}"/><path d="M246 141C262 148 270 164 270 182H240C252 170 254 156 246 141Z" fill="${MA.s}"/><path d="M203 166Q234 138 265 166" fill="none" stroke="${MA.l}" stroke-width="5"/><path d="M213 157Q219 147 230 145" fill="none" stroke="${PAPER}" stroke-width="6" stroke-linecap="round"/><rect x="194" y="174" width="80" height="9" rx="4" fill="${GE.b}"/></g>
+    ${sparkle(256, 112, 1.2, 1.8)}${sparkle(216, 116, 0.7, 2.2)}`;
+
+  // Stein C: a motif blasted into a pebble
+  A["stein-kiesel"] = (p, id) => `
+    ${shadow(202, 74)}
+    <defs><clipPath id="peb${id}"><path id="pp${id}" d="M82 106C82 66 122 44 166 46 212 48 244 74 242 110 240 146 204 162 158 161 112 160 82 142 82 106Z"/></clipPath></defs>
+    <path d="M92 180C92 164 124 158 162 158S232 164 232 180 200 200 162 200 92 196 92 180Z" fill="${ST.t}"/>
+    <g class="pop"><path d="M82 106C82 66 122 44 166 46 212 48 244 74 242 110 240 146 204 162 158 161 112 160 82 142 82 106Z" fill="${ST.b}"/>
+      <path clip-path="url(#peb${id})" d="M82 128C112 152 214 152 244 92V170H82Z" fill="${ST.s}"/></g>
+    <g fill="none" stroke="${PAPER}" stroke-width="5.500" stroke-linecap="round"><path class="stroke" pathLength="1" d="M116 134C140 126 178 104 204 72"/></g>
+    ${[[136, 125, -78, 1], [154, 115, -82, 1.1], [172, 102, -86, 1], [188, 88, -88, 0.8], [146, 120, 24, 1], [164, 108, 20, 1.1], [182, 94, 16, 0.95]].map(([x, y, r, s], i) => `<g transform="translate(${x} ${y}) rotate(${r + 40}) scale(${s})"><path class="leaf" d="M0 0C-7-8-7-20 0-28 7-20 7-8 0 0Z" fill="${PAPER}" ${delay(1.2 + i * 0.1)}/></g>`).join("")}
+    ${sparkle(252, 62, 0.9, 2.3)}`;
+
+  // Printer head: one pass per layer (alternating direction, nozzle tip on the
+  // layer's top edge), then it lifts and parks to the right. Shared timeline.
+  function printerCss() {
+    const total = L0 + LAYERS.length * LT + 0.5, pct = (t) => ((t / total) * 100).toFixed(2) + "%";
+    let x = "@keyframes mk-x { 0% { transform: translateX(0px); }", y = "@keyframes mk-y { 0% { transform: translateY(100px); }";
+    LAYERS.forEach((w, i) => {
+      const t0 = L0 + i * LT, t1 = t0 + LT, from = i % 2 ? w / 2 : -w / 2, top = 186 - (i + 1) * LH;
+      x += ` ${pct(t0)} { transform: translateX(${from}px); } ${pct(t1)} { transform: translateX(${-from}px); }`;
+      y += ` ${pct(t0)} { transform: translateY(${top}px); } ${pct(t1)} { transform: translateY(${top}px); }`;
+    });
+    x += " 100% { transform: translateX(54px); } }";
+    y += " 100% { transform: translateY(82px); } }";
+    return `${x}\n${y}\n.a-makerspace .head { animation: mk-y ${total.toFixed(2)}s linear both; }\n.a-makerspace .headx { animation: mk-x ${total.toFixed(2)}s linear both; }`;
+  }
+
+  window.GREETING_ANIMS = A;
+  window.GREETING_ANIM_IDS = Object.keys(A);
+  window.GREETING_ANIM_EXTRA_CSS = printerCss();
+  let cssInjected = false;
+  window.greetingSvg = (id, params = {}) => {
+    const uid = `g${++seq}`;
+    if (!cssInjected && typeof document !== "undefined") { cssInjected = true; document.head.insertAdjacentHTML("beforeend", `<style data-greeting-anims>${printerCss()}</style>`); }
+    const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    params = { ...params, reduced };
+    return `<svg class="ga a-${id}" style="${famStyle(id)}" viewBox="0 0 320 240" aria-hidden="true" focusable="false">${(A[id] || A.default)(params, uid)}</svg>`;
+  };
+})();
+
+</script>
+<script>
+// id, Name, wann, Titel, Zeile, offener Punkt
+const SETS = [
+  ["Alltag und Werkstätten", "Das Standardbild und ein Bild pro Werkstatt.", [
+    ["default", "Alltag: Werkzeugwand", "Standardbild", "Hoi Lena!", "Schön, bisch da."],
+    ["holz", "Holz", "", "Sali Lena!", "Es schmöckt scho nach Holz."],
+    ["metall", "Metall", "", "Hoi Lena!", "Hüt sprüehed Funke."],
+    ["keramik", "Keramik", "", "Hoi Lena!", "De Ton isch parat."],
+    ["textil", "Textil", "", "Sali Lena!", "Stich für Stich."],
+    ["glas-perle", "Glas: Perle am Brenner", "Kandidat A, neu", "Sali Lena!", "Hüt wird's farbig."],
+    ["glas-strahlen", "Glas: sandgestrahltes Glas", "Kandidat B, neu", "Sali Lena!", "Hüt wird's farbig."],
+    ["stein-schleifen", "Stein: Stein am Schleifrad", "Kandidat A, neu", "Hoi Lena!", "Schliife, strahle, forme."],
+    ["stein-stufen", "Stein: vom Rohstein zum Schmuckstein", "Kandidat B, neu", "Hoi Lena!", "Was steckt im Stei?"],
+    ["stein-kiesel", "Stein: Motiv im Kiesel", "Kandidat C, neu", "Hoi Lena!", "Stei für Stei."],
+    ["schmuck", "Schmuck", "", "Sali Lena!", "Chliini Teil, grossi Freud."],
+    ["malen", "Malen & Basteln", "", "Hoi Lena!", "Pinsel parat?"],
+    ["makerspace", "Makerspace", "", "Sali Lena!", "Vom Pixel zum Ding."]]],
+  ["Persönliche Anlässe", "Gehen immer vor: Sie betreffen die Person, nicht den Tag.", [
+    ["first-badge", "Erstes oder neues Badge", "erster Tap mit dem Badge", "Neue Badge, Lena!", "Funktioniert tipptopp."],
+    ["membership", "Mitgliedschaft", "Mitgliedschaft neu aktiv", "Willkomme im Verein, Lena!", "Schön, dass du jetzt Mitglied bisch."],
+    ["milestone", "Meilenstein", "5., 10., 25., 50. … Besuch", "50. Bsuech, Lena!", "Merci, dass du so oft da bisch."],
+    ["kurs", "Kurs", "Kurstermin heute", "Schöne Kurs hüt, Lena!", "Schön, bisch hüt derbii."]]],
+  ["Welttage", "Je ein eigenes Motiv, in der Farbe der passenden Werkstatt. Die Zeilen sind Vorschläge.", [
+    ["tag-keramik", "Tag der Keramik", "12. März", "Hoi Lena!", "Hüt isch Welttag vo de Keramik."],
+    ["tag-holz", "World Wood Day", "21. März", "Hoi Lena!", "Hüt isch Welttag vom Holz."],
+    ["tag-kunst", "Welttag der Kunst", "15. April", "Sali Lena!", "Hüt isch Welttag vo de Kunscht."],
+    ["tag-idee", "Tag der Kreativität und Innovation", "21. April", "Hoi Lena!", "Tag vo de Kreativität. Häsch e Idee?"],
+    ["tag-licht", "Tag des Lichts", "16. Mai", "Sali Lena!", "Hüt isch Tag vom Liecht."],
+    ["tag-handwerk", "World Craft Day", "10. Juni", "Hoi Lena!", "Hüt isch Welttag vom Handwerk.", "Datum noch bestätigen"],
+    ["tag-stricken", "Knit in Public Day", "2. Samstag im Juni", "Sali Lena!", "Hüt lismed all dusse. Oder bi eus."],
+    ["tag-stein", "Tag der Geodiversität", "6. Oktober", "Hoi Lena!", "Was steckt hüt im Stei?"],
+    ["tag-reparatur", "Repair Day", "3. Samstag im Oktober", "Hoi Lena!", "Flicke statt furtrüehre."],
+    ["tag-freiwillige", "Tag der Freiwilligen", "5. Dezember", "Hoi Lena!", "Merci allne, wo mithälfed."]]],
+  ["Wetter", "Für Wädenswil, nur mit frischen Wetterdaten. Ein Welttag geht vor.", [
+    ["regen", "Regen", "es regnet gerade", "Hoi Lena!", "Dusse rägnets, dinne isch es troche."],
+    ["hitze", "Hitze", "heute 30 °C oder mehr", "Sali Lena!", "Heiss hüt. Trink gnueg!"],
+    ["schnee", "Schnee", "es schneit gerade", "Hoi Lena!", "Es schneit! Schön, bisch da."],
+    ["frost", "Frost", "den ganzen Tag unter 0 °C", "Sali Lena!", "Dusse gfrürts. Chum ine!"]]],
+];
+const $ = (s) => document.querySelector(s), ALL = SETS.flatMap((s) => s[2]);
+let grund = true, current = "tag-holz";
+const bg = (id) => (grund ? greetingGrund(id) : "#ffffff");
+const art = (id) => greetingSvg(id, { n: 50 });
+$("#sets").innerHTML = SETS.map(([t, d, items]) => `<section class="sec"><h2>${t}</h2><p>${d}</p><div class="gal">${items.map(([id, name, when, title, line, open]) =>
+  `<button class="card" data-id="${id}"><span class="art"></span><span class="tx"><b>${name}</b>${when ? `<i>${when}</i>` : ""}<em>«${line}»</em>${open ? `<span class="open">${open}</span>` : ""}</span></button>`).join("")}</div></section>`).join("");
+const cards = [...document.querySelectorAll(".card")];
+const draw = (c) => { const a = c.querySelector(".art"); a.style.background = bg(c.dataset.id); a.innerHTML = art(c.dataset.id); };
+function kiosk() {
+  const [id, , , title, line] = ALL.find((x) => x[0] === current);
+  $("#screen").style.background = bg(id);
+  $("#screen").innerHTML = `<div class="hdr"><div>Offene Werkstatt<b>Wädenswil</b></div><div class="av">LM</div></div><div class="stage">${art(id)}<div class="wt">${title}</div><div class="ws">${line}</div></div><div class="foot"><span>Besuch starten</span></div>`;
+  cards.forEach((c) => c.setAttribute("aria-current", c.dataset.id === id));
+}
+const fit = () => { const k = $("#vp").clientWidth / 1280; $("#screen").style.transform = `scale(${k})`; $("#vp").style.height = 720 * k + "px"; };
+const all = () => { cards.forEach(draw); kiosk(); };
+$("#sets").addEventListener("click", (e) => { const c = e.target.closest(".card"); if (!c) return; current = c.dataset.id; draw(c); kiosk(); });
+const setBg = (g) => { grund = g; $("#bg-grund").setAttribute("aria-pressed", g); $("#bg-weiss").setAttribute("aria-pressed", !g); all(); };
+$("#bg-grund").addEventListener("click", () => setBg(true)); $("#bg-weiss").addEventListener("click", () => setBg(false)); $("#replay").addEventListener("click", all);
+const NAMES = { gelb: "Gelb, Holz", metall: "Metall", keramik: "Keramik", textil: "Textil", schmuck: "Schmuck", glas: "Glas", stein: "Stein", malen: "Malen", makerspace: "Makerspace" };
+$("#pal").innerHTML = `<div class="h"><span></span><span>Licht</span><span>Hell</span><span>Basis</span><span>Schatten</span><span>Tief</span><span>Grund</span></div>` + Object.entries(GREETING_PALETTE).map(([k, f]) => `<div><span>${NAMES[k]}</span>${["l", "h", "b", "s", "t", "g"].map((x) => `<s title="${f[x]}" style="background:${f[x]}"></s>`).join("")}</div>`).join("");
+addEventListener("resize", fit); fit(); all();
+</script>
+</body></html>
