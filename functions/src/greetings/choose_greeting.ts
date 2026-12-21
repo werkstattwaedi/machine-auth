@@ -24,7 +24,11 @@ import {
   type WeatherMeasurement,
 } from "@oww/shared";
 import { NO_GREETING_CONTENT, loadGreetingContent, type GreetingContent } from "./content";
+import { waitAtMost } from "./patience";
 import { loadGreetingWeather } from "./weather";
+
+/** Rules and pictures after an admin's change normally take a fraction of it. */
+const CONTENT_WAIT_MS = 1000;
 
 export interface GreetingPerson {
   userId: string;
@@ -53,19 +57,23 @@ export type ChosenGreeting = Omit<KioskGreeting, "howto" | "countdownSeconds">;
 /**
  * Everything a greeting needs that doesn't depend on the person. Start it at
  * the beginning of a tap and await it at the end. Never rejects: a badge tap
- * must work without curated content.
+ * must work without curated content, and quickly. Content that takes too long
+ * still ends up in the cache, for the next tap.
  */
 export async function loadGreetingMaterial(now: Date = new Date()): Promise<GreetingMaterial> {
   const [content, weather] = await Promise.all([
-    loadGreetingContent().catch((error) => {
-      logger.warn("greeting content unavailable, using the built-in texts", {
-        error: String(error),
-      });
-      return NO_GREETING_CONTENT;
-    }),
+    waitAtMost(
+      loadGreetingContent().catch((error) => {
+        logger.warn("greeting content unavailable, using the built-in texts", {
+          error: String(error),
+        });
+        return NO_GREETING_CONTENT;
+      }),
+      CONTENT_WAIT_MS
+    ),
     loadGreetingWeather(now),
   ]);
-  return { content, weather };
+  return { content: content ?? NO_GREETING_CONTENT, weather };
 }
 
 export function chooseGreeting(

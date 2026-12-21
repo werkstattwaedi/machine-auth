@@ -401,7 +401,7 @@
       "maxTodayC": "number | null", // Highest of the business day so far
       "rain60Mm": "number | null", // Precipitation over the last 60 minutes
       "fetchedAt": "number | null", // Epoch ms of the last successful fetch
-      "attemptedAt": "number" // Epoch ms of the last fetch, failed ones included
+      "attemptedAt": "number" // Epoch ms of the last fetch, noted before it is made
     },
     "catalog-references": {
 
@@ -456,6 +456,7 @@
       "docId": "string", // Document ID in that collection
       "operation": "create | update | delete",
       "actorUid": "string | null", // Firebase Auth UID of actor
+      // For greeting_illustrations `svg` is only its size and a short hash.
       "before": "object | null", // Serialized document before change
       "after": "object | null", // Serialized document after change
       "timestamp": "timestamp"

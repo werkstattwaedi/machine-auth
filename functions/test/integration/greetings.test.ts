@@ -4,6 +4,7 @@
 process.env.FUNCTIONS_EMULATOR = "true";
 
 import { expect } from "chai";
+import * as sinon from "sinon";
 import type { CallableRequest } from "firebase-functions/v2/https";
 import { DEFAULT_GREETING_SETTINGS, type GreetingRule } from "@oww/shared";
 import {
@@ -19,7 +20,13 @@ import {
   saveGreetingRuleHandler,
   saveGreetingSettingsHandler,
 } from "../../src/greetings/admin_handlers";
-import { loadGreetingContent, resetGreetingContentCache } from "../../src/greetings/content";
+import {
+  NO_GREETING_CONTENT,
+  loadGreetingContent,
+  resetGreetingContentCache,
+} from "../../src/greetings/content";
+import * as greetingContent from "../../src/greetings/content";
+import { auditGreetingIllustrations } from "../../src/audit/audit-trigger";
 import { loadGreetingMaterial } from "../../src/greetings/choose_greeting";
 import {
   loadGreetingWeather,
@@ -205,6 +212,67 @@ describe("greetings (Integration)", () => {
       }
     });
 
+    it("log who deleted, which the audit entry can't tell", async () => {
+      // The logger's own functions can't be stubbed.
+      const written = sinon.stub(process.stdout, "write").returns(true);
+      try {
+        await seedPicture();
+        const { id } = await call(saveGreetingRuleHandler, { rule: RULE });
+        await call(deleteGreetingRuleHandler, { id });
+        await call(deleteGreetingIllustrationHandler, { id: "holz" });
+        const entries = written.args
+          .map(([line]) => String(line))
+          .filter((line) => line.includes("greeting content deleted"))
+          .map((line) => JSON.parse(line));
+        expect(entries).to.have.length(2);
+        expect(entries[0]).to.include({ collection: "greeting_rules", id, uid: "admin-1" });
+        expect(entries[1]).to.include({
+          collection: "greeting_illustrations",
+          id: "holz",
+          uid: "admin-1",
+        });
+      } finally {
+        written.restore();
+      }
+    });
+
+    it("take no more than 500 rules and 200 pictures, but still changes", async function () {
+      this.timeout(30_000);
+      const fill = async (collection: string, count: number, data: object) => {
+        const batch = db().batch();
+        for (let i = 0; i < count; i++) batch.set(db().doc(`${collection}/d${i}`), data);
+        await batch.commit();
+      };
+      await fill("greeting_rules", 499, RULE);
+      await call(saveGreetingRuleHandler, { rule: RULE });
+      const rule = await refusal(call(saveGreetingRuleHandler, { rule: RULE }));
+      expect(rule.code).to.equal("failed-precondition");
+      expect(rule.message).to.contain("500 Grüsse");
+      await call(saveGreetingRuleHandler, { id: "d0", rule: RULE });
+
+      const svg = SVG.replace("/>", '><path d="M0 0H9"/></svg>');
+      await fill("greeting_illustrations", 199, { name: "Holz", svg, tint: "#ffde80" });
+      await call(saveGreetingIllustrationHandler, { name: "Neu", svg });
+      const picture = await refusal(call(saveGreetingIllustrationHandler, { name: "Neu", svg }));
+      expect(picture.code).to.equal("failed-precondition");
+      expect(picture.message).to.contain("200 Bilder");
+      await call(saveGreetingIllustrationHandler, { id: "d0", name: "Neu", svg });
+    });
+
+    it("leave the drawing out of the audit log", async () => {
+      const ref = db().doc("greeting_illustrations/holz");
+      const missing = await ref.get();
+      await seedPicture();
+      await auditGreetingIllustrations.run({
+        params: { docId: "holz" },
+        data: { before: missing, after: await ref.get() },
+      } as unknown as Parameters<typeof auditGreetingIllustrations.run>[0]);
+      const entry = (await db().collection("audit_log").get()).docs[0].data();
+      expect(entry).to.include({ operation: "create", docId: "holz", before: null });
+      expect(entry.after.name).to.equal("Holz");
+      expect(entry.after.svg).to.match(new RegExp(`^${SVG.length} bytes, sha256 [0-9a-f]{12}$`));
+    });
+
     it("save the settings", async () => {
       const settings = { ...DEFAULT_GREETING_SETTINGS, howto: "Badgen, werken, badgen." };
       expect(await call(saveGreetingSettingsHandler, settings)).to.deep.equal({ ok: true });
@@ -252,6 +320,22 @@ describe("greetings (Integration)", () => {
       expect(illustrations.size).to.equal(0);
       expect(settings.howto).to.equal(DEFAULT_GREETING_SETTINGS.howto);
       expect(settings.weather.heatC).to.equal(28);
+    });
+
+    it("doesn't let a tap wait for slow content", async () => {
+      let finish: (content: greetingContent.GreetingContent) => void = () => undefined;
+      const load = sinon
+        .stub(greetingContent, "loadGreetingContent")
+        .returns(new Promise((resolve) => (finish = resolve)));
+      try {
+        const start = Date.now();
+        const { content } = await loadGreetingMaterial();
+        expect(content).to.equal(NO_GREETING_CONTENT);
+        expect(Date.now() - start).to.be.within(900, 2500);
+      } finally {
+        finish(NO_GREETING_CONTENT);
+        load.restore();
+      }
     });
 
     it("works on an empty database", async () => {
@@ -326,10 +410,39 @@ describe("greetings (Integration)", () => {
       expect(await loadGreetingWeather(NOW)).to.equal(null);
       expect(Date.now() - start).to.be.lessThan(2000);
       answer(file("14:00", "21"));
-      for (let i = 0; i < 40 && !(await stored()); i++) {
+      for (let i = 0; i < 40 && !(await stored())?.fetchedAt; i++) {
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
       expect((await stored())?.temperatureC).to.equal(21);
+    });
+
+    it("notes the attempt before asking, so nobody waits for a hanging station twice", async () => {
+      let attemptedAt: unknown;
+      const calls = station(async () => {
+        attemptedAt = (await stored())?.attemptedAt;
+        return new Promise(() => undefined);
+      });
+      expect(await loadGreetingWeather(NOW)).to.equal(null);
+      expect(attemptedAt).to.equal(NOW.getTime());
+
+      // Another instance: nothing of the first one's request in its memory.
+      const other = station(async () => file("14:00", "21"));
+      const start = Date.now();
+      expect(await loadGreetingWeather(minutesLater(1))).to.equal(null);
+      expect(Date.now() - start).to.be.lessThan(500);
+      expect([calls.count, other.count]).to.deep.equal([1, 0]);
+      expect((await loadGreetingWeather(minutesLater(2)))?.temperatureC).to.equal(21);
+    });
+
+    it("keeps the later measurement when the station's file is behind", async () => {
+      station(async () => file("14:00", "21"));
+      await loadGreetingWeather(NOW);
+      station(async () => file("13:50", "25"));
+      expect((await loadGreetingWeather(minutesLater(10)))?.temperatureC).to.equal(21);
+      expect(await stored()).to.include({
+        temperatureC: 21,
+        fetchedAt: minutesLater(10).getTime(),
+      });
     });
 
     it("never asks the real station from the emulator", async () => {

@@ -15,6 +15,7 @@ import {
   isSameBusinessDay,
   type WeatherMeasurement,
 } from "@oww/shared";
+import { waitAtMost } from "./patience";
 
 /** All of the current UTC day, one row per 10 minutes. */
 const STATION_URL =
@@ -155,34 +156,54 @@ function needsRefresh(stored: StoredWeather | undefined, now: number): boolean {
   return now - stored.attemptedAt >= (failed ? RETRY_AFTER_MS : REFRESH_AFTER_MS);
 }
 
+const NOTHING_YET: Omit<StoredWeather, "attemptedAt"> = {
+  measuredAt: null,
+  temperatureC: null,
+  maxTodayC: null,
+  rain60Mm: null,
+  fetchedAt: null,
+};
+
+/**
+ * Note the attempt before making it; false when another instance has just
+ * done so. Once the tap is answered the CPU is throttled, so with a station
+ * that hangs nothing after the fetch is sure to run: without the note, every
+ * tap on every instance would wait for it again.
+ */
+async function claimAttempt(now: number): Promise<boolean> {
+  return getFirestore().runTransaction(async (tx) => {
+    const stored = (await tx.get(weatherDoc())).data() as StoredWeather | undefined;
+    if (!needsRefresh(stored, now)) return false;
+    tx.set(weatherDoc(), {
+      ...NOTHING_YET,
+      ...stored,
+      attemptedAt: now,
+    } satisfies StoredWeather);
+    return true;
+  });
+}
+
+async function store(measurement: WeatherMeasurement, now: number): Promise<void> {
+  await getFirestore().runTransaction(async (tx) => {
+    const stored = (await tx.get(weatherDoc())).data() as StoredWeather | undefined;
+    // An instance frozen after its answer may get here long after another
+    // one has tried again.
+    if (!stored || stored.attemptedAt !== now) return;
+    const newer = stored.measuredAt === null || measurement.measuredAt >= stored.measuredAt;
+    tx.update(weatherDoc(), { ...(newer ? measurement : {}), fetchedAt: now });
+  });
+}
+
 /** Fetch and store; never rejects. */
 async function refresh(source: FetchCsv, now: number): Promise<WeatherMeasurement | null> {
   let measurement: WeatherMeasurement | null = null;
   try {
+    if (!(await claimAttempt(now))) return null;
     measurement = parseStationCsv(await source());
-    if (!measurement) logger.warn("greeting weather: no measurement in the station file");
+    if (measurement) await store(measurement, now);
+    else logger.warn("greeting weather: no measurement in the station file");
   } catch (error) {
-    logger.warn("greeting weather: station not reachable", { error: String(error) });
-  }
-  try {
-    await getFirestore().runTransaction(async (tx) => {
-      const stored = (await tx.get(weatherDoc())).data() as StoredWeather | undefined;
-      // An instance frozen after its response may get here much later than
-      // another one that has refreshed since.
-      if (stored && stored.attemptedAt >= now) return;
-      tx.set(weatherDoc(), {
-        measuredAt: null,
-        temperatureC: null,
-        maxTodayC: null,
-        rain60Mm: null,
-        fetchedAt: null,
-        ...stored,
-        ...(measurement ? { ...measurement, fetchedAt: now } : {}),
-        attemptedAt: now,
-      } satisfies StoredWeather);
-    });
-  } catch (error) {
-    logger.warn("greeting weather: not stored", { error: String(error) });
+    logger.warn("greeting weather: refresh failed", { error: String(error) });
   }
   return measurement;
 }
@@ -207,16 +228,13 @@ export async function loadGreetingWeather(
     refreshing ??= refresh(source, nowMs).finally(() => {
       refreshing = null;
     });
-    let timer: NodeJS.Timeout | undefined;
-    const patience = new Promise<null>((resolve) => {
-      timer = setTimeout(
-        () => resolve(null),
-        usable ? WAIT_WITH_MEASUREMENT_MS : WAIT_WITHOUT_MEASUREMENT_MS
-      );
-    });
-    const fresh = await Promise.race([refreshing, patience]);
-    clearTimeout(timer);
-    return fresh ?? usable;
+    const fresh = await waitAtMost(
+      refreshing,
+      usable ? WAIT_WITH_MEASUREMENT_MS : WAIT_WITHOUT_MEASUREMENT_MS
+    );
+    if (!fresh || !usable) return fresh ?? usable;
+    // The station's file comes from a cache and can be behind what we have.
+    return fresh.measuredAt >= usable.measuredAt ? fresh : usable;
   } catch (error) {
     logger.warn("greeting weather: unavailable", { error: String(error) });
     return null;

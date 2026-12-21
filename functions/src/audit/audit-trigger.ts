@@ -1,6 +1,7 @@
 // Copyright Offene Werkstatt Wädenswil
 // SPDX-License-Identifier: MIT
 
+import { createHash } from "crypto";
 import * as logger from "firebase-functions/logger";
 import { getFirestore, Timestamp, DocumentReference } from "firebase-admin/firestore";
 import {
@@ -39,9 +40,24 @@ function serializeDoc(data: Record<string, unknown> | undefined): Record<string,
   return serializeValue(data) as Record<string, unknown>;
 }
 
-async function handleAuditEvent(
+type DocData = Record<string, unknown> | undefined;
+
+/**
+ * A picture is up to 100 KB, twice per entry. Size and hash still tell
+ * whether, and to which version, the drawing changed.
+ */
+function withoutDrawing(data: DocData): DocData {
+  if (typeof data?.svg !== "string") return data;
+  const bytes = Buffer.byteLength(data.svg);
+  const hash = createHash("sha256").update(data.svg).digest("hex").slice(0, 12);
+  return { ...data, svg: `${bytes} bytes, sha256 ${hash}` };
+}
+
+/** Exported for tests. `condense` shortens a doc before it is copied. */
+export async function handleAuditEvent(
   collectionName: string,
-  event: FirestoreEvent<Change<DocumentSnapshot> | undefined, Record<string, string>>
+  event: FirestoreEvent<Change<DocumentSnapshot> | undefined, Record<string, string>>,
+  condense: (data: DocData) => DocData = (data) => data
 ) {
   const docId = Object.values(event.params)[0]; // first param is always the doc ID
   const before = event.data?.before?.data();
@@ -66,8 +82,8 @@ async function handleAuditEvent(
       docId,
       operation,
       actorUid,
-      before: serializeDoc(before),
-      after: serializeDoc(after),
+      before: serializeDoc(condense(before)),
+      after: serializeDoc(condense(after)),
       timestamp: Timestamp.now(),
     });
   } catch (error) {
@@ -78,9 +94,13 @@ async function handleAuditEvent(
 /**
  * Create an audit trigger for a given collection.
  */
-function createAuditTrigger(collectionName: string, documentPattern: string) {
+function createAuditTrigger(
+  collectionName: string,
+  documentPattern: string,
+  condense?: (data: DocData) => DocData
+) {
   return onDocumentWritten(documentPattern, (event) =>
-    handleAuditEvent(collectionName, event)
+    handleAuditEvent(collectionName, event, condense)
   );
 }
 
@@ -116,5 +136,6 @@ export const auditBills = createAuditTrigger("bills", "bills/{docId}");
 export const auditGreetingRules = createAuditTrigger("greeting_rules", "greeting_rules/{docId}");
 export const auditGreetingIllustrations = createAuditTrigger(
   "greeting_illustrations",
-  "greeting_illustrations/{docId}"
+  "greeting_illustrations/{docId}",
+  withoutDrawing
 );
