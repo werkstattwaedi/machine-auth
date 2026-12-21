@@ -85,6 +85,7 @@ export const RpcMethod = {
     "adminMarkBillsPaid",
     "correctCheckouts",
     "getSameDayVisits",
+    "cancelVisit",
   ],
 
   courseCall: [
