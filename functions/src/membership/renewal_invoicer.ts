@@ -238,6 +238,7 @@ export async function runRenewalInvoicer(
       // → the Vorstand renewal letter, see pickBillMail in bill_triggers).
       paymentMethod: "rechnung",
       billRef,
+      source: "membership-renewal",
       modifiedBy: null,
       modifiedAt: now2,
     };

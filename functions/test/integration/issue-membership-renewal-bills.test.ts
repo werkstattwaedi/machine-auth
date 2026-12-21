@@ -19,6 +19,7 @@ import { expect } from "chai";
 import {
   Timestamp,
   type DocumentReference,
+  FieldValue,
 } from "firebase-admin/firestore";
 import {
   setupEmulator,
@@ -31,6 +32,7 @@ import {
   RENEWAL_WINDOW_DAYS,
 } from "../../src/membership/renewal_invoicer";
 import { processMembershipForAckedBill } from "../../src/membership/process_membership_payment";
+import { loadOwnVisits } from "../../src/checkout/greeting_context";
 import { isCommittedAtClose } from "../../src/invoice/bill_triggers";
 import type { BillEntity } from "../../src/invoice/types";
 import type {
@@ -204,6 +206,14 @@ describe("runRenewalInvoicer (Integration, #323)", () => {
     // The synthetic checkout carries the membership SKU + recipient.
     const co = await bills[0].checkouts[0].get();
     expect(co.exists).to.be.true;
+    expect(co.get("source")).to.equal("membership-renewal");
+    // How a renewal from before the marker is recognised.
+    expect(co.get("created").isEqual(co.get("closedAt"))).to.equal(true);
+    // Nobody was there, so it is no day in the workshop (#872).
+    const owner = co.get("userId") as DocumentReference;
+    expect(await loadOwnVisits(owner)).to.deep.equal([]);
+    await co.ref.update({ source: FieldValue.delete() });
+    expect(await loadOwnVisits(owner)).to.deep.equal([]);
     const items = await bills[0].checkouts[0].collection("items").get();
     expect(items.size).to.equal(1);
     expect(items.docs[0].get("catalogId")?.id).to.equal(MEMBERSHIP_CATALOG_ID);

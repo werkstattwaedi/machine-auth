@@ -22,7 +22,13 @@ many badges and members it would mark: on the first run all badges, and all
 users with a membership. It prints counts only. Cost: one read per badge and
 user, one write per badge and member (each also fires the audit trigger).
 
-Deploy the functions right after it, on the same day if possible. Taps in
+Do the whole deploy while the workshop is closed, and go on to hosting right
+after the functions: the new functions use up the flags, while the old kiosk
+page ignores the greeting. Whoever taps in between misses their first-badge
+screen and gets the old countdown. A step between functions and hosting (the
+greetings seed) should not hold that up either.
+
+Deploy the functions right after this step, on the same day if possible. Taps in
 between do no harm: the functions running until then don't know the flags. A
 badge or a membership added in between stays unmarked and gets its special
 greeting once, as intended.

@@ -34,21 +34,33 @@ interface ZonedParts {
   hour: number
 }
 
+// Building a formatter is far slower than using one, and a kiosk tap needs the
+// day of every visit a person ever made.
+const partsFormatters = new Map<string, Intl.DateTimeFormat>()
+
+function partsFormatter(timeZone: string): Intl.DateTimeFormat {
+  let fmt = partsFormatters.get(timeZone)
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      hour12: false,
+    })
+    partsFormatters.set(timeZone, fmt)
+  }
+  return fmt
+}
+
 /**
  * Decompose `date` into workshop-local Y/M/D/H parts. Uses
  * `Intl.DateTimeFormat` with an explicit IANA zone so DST transitions are
  * handled correctly without a date library.
  */
 function zonedParts(date: Date, timeZone: string): ZonedParts {
-  const fmt = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    hour12: false,
-  })
-  const parts = fmt.formatToParts(date)
+  const parts = partsFormatter(timeZone).formatToParts(date)
   const get = (type: string): number => {
     const value = parts.find((p) => p.type === type)?.value ?? "0"
     return Number.parseInt(value, 10)
