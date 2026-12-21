@@ -99,6 +99,8 @@ export const AUDITED_COLLECTIONS = [
   "checkouts",
   "catalog",
   "bills",
+  "greeting_rules",
+  "greeting_illustrations",
 ] as const;
 
 // Export individual triggers for each audited collection
@@ -111,3 +113,8 @@ export const auditUsageMachine = createAuditTrigger("usage_machine", "usage_mach
 export const auditCheckouts = createAuditTrigger("checkouts", "checkouts/{docId}");
 export const auditCatalog = createAuditTrigger("catalog", "catalog/{docId}");
 export const auditBills = createAuditTrigger("bills", "bills/{docId}");
+export const auditGreetingRules = createAuditTrigger("greeting_rules", "greeting_rules/{docId}");
+export const auditGreetingIllustrations = createAuditTrigger(
+  "greeting_illustrations",
+  "greeting_illustrations/{docId}"
+);

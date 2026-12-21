@@ -1,0 +1,118 @@
+// Copyright Offene Werkstatt Wädenswil
+// SPDX-License-Identifier: MIT
+
+/**
+ * From a person's context to the greeting the kiosk shows (#872, KIO-39 /
+ * KIO-41): texts and picture filled in, ready to display. The countdown and
+ * the newcomers' line follow the situation in code, never the content, and
+ * are not decided here.
+ */
+
+import * as logger from "firebase-functions/logger";
+import {
+  BUILT_IN_FIRST_BADGE,
+  BUILT_IN_GREETING,
+  DEFAULT_GREETING_SETTINGS,
+  DEFAULT_GREETING_TINT,
+  fillGreeting,
+  fillGreetingIllustration,
+  pickGreeting,
+  weatherKinds,
+  type GreetingIllustration,
+  type GreetingLayoutId,
+  type GreetingSituation,
+  type GreetingText,
+  type KioskGreeting,
+  type WeatherMeasurement,
+} from "@oww/shared";
+import { loadGreetingContent, type GreetingContent } from "./content";
+import { loadGreetingWeather } from "./weather";
+
+export interface GreetingPerson {
+  userId: string;
+  /** `users.firstName` as stored. */
+  firstName: string | undefined;
+  /** Day number in the workshop, today included. */
+  dayNumber: number;
+  situation: GreetingSituation | null;
+  topWorkshop: string | null;
+}
+
+export interface GreetingMaterial {
+  content: GreetingContent;
+  weather: WeatherMeasurement | null;
+}
+
+/** The part of a `KioskGreeting` that comes from the content. */
+export type ChosenGreeting = Omit<KioskGreeting, "howto" | "countdownSeconds">;
+
+/**
+ * Everything a greeting needs that doesn't depend on the person. Start it at
+ * the beginning of a tap and await it at the end. Never rejects: a badge tap
+ * must work without curated content.
+ */
+export async function loadGreetingMaterial(now: Date = new Date()): Promise<GreetingMaterial> {
+  const [content, weather] = await Promise.all([
+    loadGreetingContent().catch((error): GreetingContent => {
+      logger.warn("greeting content unavailable, using the built-in texts", {
+        error: String(error),
+      });
+      return { rules: [], illustrations: new Map(), settings: DEFAULT_GREETING_SETTINGS };
+    }),
+    loadGreetingWeather(now),
+  ]);
+  return { content, weather };
+}
+
+export function chooseGreeting(
+  person: GreetingPerson,
+  { content, weather }: GreetingMaterial,
+  now: Date
+): ChosenGreeting {
+  const pick = pickGreeting(
+    {
+      userId: person.userId,
+      now,
+      dayNumber: person.dayNumber,
+      situation: person.situation,
+      weather: weatherKinds(weather, content.settings.weather, now),
+      topWorkshop: person.topWorkshop,
+    },
+    content.rules
+  );
+  if (pick) {
+    const { layout, illustration } = pick.rule;
+    return fill(
+      layout,
+      pick.text,
+      illustration === null ? undefined : content.illustrations.get(illustration),
+      person
+    );
+  }
+  return person.situation === "firstBadge"
+    ? fill("steps", BUILT_IN_FIRST_BADGE, undefined, person)
+    : fill("standard", BUILT_IN_GREETING, undefined, person);
+}
+
+function fill(
+  layout: GreetingLayoutId,
+  text: GreetingText,
+  illustration: GreetingIllustration | undefined,
+  person: GreetingPerson
+): ChosenGreeting {
+  const values = { name: person.firstName ?? "", n: person.dayNumber };
+  return {
+    layout,
+    title: fillGreeting(text.title, values),
+    line: fillGreeting(text.line, values),
+    tiles:
+      layout === "steps"
+        ? (text.tiles ?? []).map((tile) => ({
+            heading: fillGreeting(tile.heading, values),
+            text: fillGreeting(tile.text, values),
+          }))
+        : null,
+    illustrationSvg: illustration ? fillGreetingIllustration(illustration.svg, values) : null,
+    tint: illustration?.tint ?? DEFAULT_GREETING_TINT,
+  };
+}

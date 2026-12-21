@@ -304,4 +304,6 @@ export {
   auditCheckouts,
   auditCatalog,
   auditBills,
+  auditGreetingRules,
+  auditGreetingIllustrations,
 } from "./audit/audit-trigger";
