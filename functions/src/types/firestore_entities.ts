@@ -58,6 +58,10 @@ export interface UserEntity {
   // Freiwilligengruppe / Interne Nutzung usage types it may claim. Written
   // only by syncUsageGroups; absent = neither.
   usageGroups?: UsageGroup[];
+  // Id of the last membership the kiosk greeting celebrated (#872, KIO-38).
+  // Written only by verifyTagCheckout; a renewal keeps the id, so it isn't
+  // celebrated again.
+  celebratedMembershipId?: string;
 }
 
 export interface TokenEntity {
@@ -69,6 +73,10 @@ export interface TokenEntity {
   // verifyTagCheckout to defend against URL replay. Absent on tokens that
   // predate the replay-defense rollout (treated as 0).
   lastSdmCounter?: number;
+  // When this badge first reached the kiosk's greeting screen (#872, KIO-37).
+  // Written only by verifyTagCheckout, with the counter. Absent = the next
+  // greeting is the badge's first.
+  firstGreetedAt?: Timestamp;
 }
 
 export interface PermissionEntity {
