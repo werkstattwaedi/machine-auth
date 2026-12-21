@@ -151,7 +151,7 @@ export async function trimBefore(
   };
 
   // checkouts — composite index (status, closedAt); recursiveDelete for items.
-  // Cancelled visits (ADR-0042) keep their closedAt and age out the same way.
+  // Visits an admin cancelled (ADR-0042) keep their closedAt and age out the same way.
   const wmVisits = await getStreamState(db, "visits");
   let checkoutCount = 0;
   for (const status of ["closed", "cancelled"] as const) {
@@ -167,8 +167,22 @@ export async function trimBefore(
       }
     );
   }
+  // A visit its person cancelled (#872) never closed, so it has no closedAt
+  // and ages by `created` — composite index (status, created). It is never
+  // exported either, so there is no watermark to wait for. Cancelled visits
+  // with a closedAt belong to the pass above.
+  checkoutCount += await forEachPage(
+    db.collection("checkouts").where("status", "==", "cancelled").where("created", "<", cutoff),
+    "created",
+    async (docs) => {
+      const deletable = docs.filter((d) => d.get("closedAt") == null);
+      if (!ctx.dryRun) {
+        for (const doc of deletable) await db.recursiveDelete(doc.ref);
+      }
+      return deletable.length;
+    }
+  );
   ctx.outcome.counts["checkouts"] = checkoutCount;
-
 
   // usage_machine
   const wmUsage = await getStreamState(db, "machine_usage");
