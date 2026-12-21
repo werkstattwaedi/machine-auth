@@ -13,7 +13,7 @@
  * the built-in greeting.
  */
 
-import type { DocumentReference } from "firebase-admin/firestore";
+import type { DocumentReference, Timestamp } from "firebase-admin/firestore";
 import * as logger from "firebase-functions/logger";
 import {
   BUILT_IN_FIRST_BADGE,
@@ -36,6 +36,14 @@ import {
 
 /** With fewer earlier days than this a person gets more time and the how-to. */
 const NEWCOMER_DAYS = 5;
+
+/**
+ * How long a badge keeps its first greeting. The answer to the first tap may
+ * never reach the screen (a wobbling badge is read twice, a call fails), and
+ * the tap after it must not start a visit by itself. Seeing the explanation
+ * twice is harmless.
+ */
+const FIRST_GREETING_MS = 10 * 60 * 1000;
 
 /** What the greeting says and looks like, placeholders not filled in yet. */
 export interface GreetingContent {
@@ -162,9 +170,28 @@ export interface KioskGreetingInput {
   activeMembership: boolean;
   /** From `loadVisitsForGreeting`. */
   visits: readonly OwnVisit[] | null;
-  /** The badge had not been greeted before this tap. */
-  badgeUngreeted: boolean;
+  /** The badge's `firstGreetedAt` before this tap; null = never greeted. */
+  firstGreetedAt: Timestamp | null;
   now: Date;
+}
+
+/**
+ * Whether this still is the badge's first greeting: never greeted, or greeted
+ * a moment ago with no visit started since. The purchase of the badge itself,
+ * minutes before its first tap, is no such visit.
+ */
+export function isFirstGreeting(
+  firstGreetedAt: Timestamp | null,
+  visits: readonly OwnVisit[] | null,
+  now: Date
+): boolean {
+  if (firstGreetedAt === null) return true;
+  const greeted = firstGreetedAt.toMillis();
+  if (now.getTime() - greeted > FIRST_GREETING_MS) return false;
+  return !visits?.some(
+    (v) =>
+      v.status !== "cancelled" && v.created && v.created.getTime() >= greeted
+  );
 }
 
 /**
@@ -175,13 +202,14 @@ export interface KioskGreetingInput {
 export async function buildKioskGreeting(
   input: KioskGreetingInput
 ): Promise<KioskGreeting> {
-  const { userRef, user, visits, badgeUngreeted, now } = input;
+  const { userRef, user, visits, now } = input;
   // Unreadable visits count as none: too much time and explanation is
   // harmless, a countdown on somebody's very first tap is not.
   const summary = summarizeVisits(visits ?? [], now);
 
+  const newBadge = isFirstGreeting(input.firstGreetedAt, visits, now);
   let situation: GreetingSituation | undefined;
-  if (badgeUngreeted && summary.presenceDays === 0) {
+  if (newBadge && summary.presenceDays === 0) {
     // A pending celebration waits for the next greeting (KIO-38).
     situation = "firstBadge";
   } else if (
@@ -190,7 +218,7 @@ export async function buildKioskGreeting(
     (await claimMembershipCelebration(userRef, user))
   ) {
     situation = "membership";
-  } else if (badgeUngreeted) {
+  } else if (newBadge) {
     situation = "newBadge";
   }
 

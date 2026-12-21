@@ -66,7 +66,9 @@ async function main() {
     return;
   }
 
-  const now = Timestamp.now();
+  // Well in the past: a badge greeted within the last minutes still gets its
+  // first greeting (kiosk_greeting.ts, isFirstGreeting).
+  const greetedAt = Timestamp.fromMillis(Date.now() - 24 * 60 * 60 * 1000);
   type Update = {
     ref: FirebaseFirestore.DocumentReference;
     data: Record<string, unknown>;
@@ -75,7 +77,7 @@ async function main() {
   const tokens = await db.collection("tokens").select("firstGreetedAt").get();
   const tokenUpdates: Update[] = tokens.docs
     .filter((doc) => !doc.get("firstGreetedAt"))
-    .map((doc) => ({ ref: doc.ref, data: { firstGreetedAt: now } }));
+    .map((doc) => ({ ref: doc.ref, data: { firstGreetedAt: greetedAt } }));
 
   const users = await db
     .collection("users")
