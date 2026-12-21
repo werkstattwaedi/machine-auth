@@ -46,7 +46,7 @@ export const RETENTION_YEARS = 3;
 export const SUBJECT_DATA_MAP: SubjectDataEntry[] = [
   {
     collection: "users",
-    piiFields: ["firstName", "lastName", "email", "billingAddress"],
+    piiFields: ["firstName", "lastName", "email", "billingAddress", "celebratedMembershipId"],
     legalBasis: "Contract (membership / workshop usage)",
     retention: "Until erasure request",
     erasure: "special",
@@ -92,7 +92,7 @@ export const SUBJECT_DATA_MAP: SubjectDataEntry[] = [
   },
   {
     collection: "tokens",
-    piiFields: ["doc id = NFC tag UID", "userId", "label"],
+    piiFields: ["doc id = NFC tag UID", "userId", "label", "firstGreetedAt"],
     legalBasis: "Contract (badge access)",
     retention: "Until erasure request",
     erasure: "special",

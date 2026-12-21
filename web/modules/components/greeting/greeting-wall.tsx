@@ -1,0 +1,184 @@
+// Copyright Offene Werkstatt Wädenswil
+// SPDX-License-Identifier: MIT
+
+/**
+ * «Schnell wachsen» (#872): the movement between the start screen and the
+ * greeting. An overlay over the whole window whose wall lies exactly on the
+ * start screen's badge field, turns teal while the tap is verified, grows into
+ * the greeting and shrinks back.
+ *
+ * Purely driven by `phase`. The usual ways through it:
+ *
+ *   idle → loading → greeting → leaving → idle        visit started
+ *                    greeting → visit                 «Zu meinem Besuch»
+ *                    greeting → switching → greeting  second badge (KIO-6)
+ *          loading → idle                             unknown badge (KIO-13)
+ *
+ * The start screen stays mounted underneath: `field` is measured there when
+ * the wall leaves it and when it returns. It should be `inert` as long as the
+ * wall is up, so that Tab doesn't reach it.
+ */
+
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import type { ReactNode, RefObject } from "react"
+import { Loader2 } from "lucide-react"
+import type { KioskGreeting } from "@oww/shared"
+import { cn } from "@modules/lib/utils"
+import { GreetingContent, GreetingHeader, tintStyle } from "./greeting-stage"
+import "./greeting-wall.css"
+
+export type GreetingWallPhase =
+  | "idle"
+  | "loading"
+  | "greeting"
+  | "switching"
+  | "visit"
+  | "leaving"
+
+/** Milliseconds; the movements themselves are in greeting-wall.css. */
+export const GREETING_WALL_TIMING = {
+  /** The picture starts moving once most of the wall is there. */
+  artDelay: 130,
+  /** Everything has arrived: the countdown may start. */
+  greeting: 420,
+  /** The wall is back in the badge field and gone. */
+  leaving: 510,
+  /** The white sheet covers the wall. */
+  visit: 320,
+  /** How long a pressed start button stays before `leaving`. */
+  startedHold: 250,
+} as const
+
+export interface GreetingWallProps {
+  phase: GreetingWallPhase
+  /** Taken over on entering `greeting`; may be null in every other phase. */
+  greeting: KioskGreeting | null
+  /** One per tap: a new one replaces the content (and restarts the picture)
+   * even when the same person gets the same greeting. */
+  greetingKey: string
+  /** The badge field on the start screen. */
+  field: RefObject<HTMLElement | null>
+  menu?: ReactNode
+  footer?: ReactNode
+  notice?: ReactNode
+  /** What rides up on the white sheet in the phase `visit`. */
+  sheet?: ReactNode
+  /** Called once a phase with a movement has come to rest. */
+  onPhaseEnd?: (phase: "greeting" | "leaving" | "visit") => void
+}
+
+export function GreetingWall({
+  phase,
+  greeting,
+  greetingKey,
+  field,
+  menu,
+  footer,
+  notice,
+  sheet,
+  onPhaseEnd,
+}: GreetingWallProps) {
+  const root = useRef<HTMLDivElement>(null)
+
+  // The content that is on the wall stays until the next greeting begins, so
+  // it can fade out even if the caller has already dropped it.
+  const [shown, setShown] = useState<{
+    key: string
+    greeting: KioskGreeting
+  } | null>(null)
+  if (
+    phase === "greeting" &&
+    greeting &&
+    (shown?.greeting !== greeting || shown.key !== greetingKey)
+  ) {
+    setShown({ key: greetingKey, greeting })
+  }
+
+  useLayoutEffect(() => {
+    if (phase !== "loading" && phase !== "leaving") return
+    const place = () => {
+      if (root.current && field.current) placeOn(root.current, field.current)
+    }
+    place()
+    window.addEventListener("resize", place)
+    return () => window.removeEventListener("resize", place)
+  }, [phase, field])
+
+  const onPhaseEndRef = useRef(onPhaseEnd)
+  useEffect(() => {
+    onPhaseEndRef.current = onPhaseEnd
+  })
+  useEffect(() => {
+    if (phase !== "greeting" && phase !== "leaving" && phase !== "visit") return
+    // A timer rather than transitionend, which never comes when the window is
+    // hidden or a transition is cut short.
+    const timer = setTimeout(
+      () => onPhaseEndRef.current?.(phase),
+      GREETING_WALL_TIMING[phase],
+    )
+    return () => clearTimeout(timer)
+  }, [phase, greetingKey])
+
+  const wallIsUp = phase !== "idle" && phase !== "loading"
+  const verifying = phase === "loading" || phase === "switching"
+
+  return (
+    <div
+      ref={root}
+      className="gst gst-overlay"
+      data-testid="greeting-wall"
+      data-phase={phase}
+      style={tintStyle(shown?.greeting ?? null)}
+    >
+      <div className="gst-bench" />
+      <div className="gst-wall" />
+      {wallIsUp && shown && (
+        <GreetingContent
+          key={shown.key}
+          greeting={shown.greeting}
+          footer={footer}
+          notice={notice}
+          artDelayMs={GREETING_WALL_TIMING.artDelay}
+          inert={phase !== "greeting"}
+        />
+      )}
+      <Loader className="gst-loader" />
+      <Loader className="gst-loader gst-loader-big" />
+      <div role="status" className="sr-only">
+        {verifying && "Badge erkannt. Deine Daten werden geladen."}
+      </div>
+      {phase === "visit" && <div className="gst-sheet">{sheet}</div>}
+      {wallIsUp && <GreetingHeader menu={menu} />}
+    </div>
+  )
+}
+
+/** Hands the field's place to the stylesheet, relative to the overlay. */
+function placeOn(root: HTMLElement, field: HTMLElement) {
+  const outer = root.getBoundingClientRect()
+  const rect = field.getBoundingClientRect()
+  root.style.setProperty("--field-left", `${rect.left - outer.left}px`)
+  root.style.setProperty("--field-top", `${rect.top - outer.top}px`)
+  root.style.setProperty("--field-width", `${rect.width}px`)
+  root.style.setProperty("--field-height", `${rect.height}px`)
+  root.style.setProperty(
+    "--field-radius",
+    getComputedStyle(field).borderTopLeftRadius || "0px",
+  )
+}
+
+/** Same words and look as the badge field's own progress state. Always
+ * mounted, so that it can fade; the live region above does the talking. */
+function Loader({ className }: { className: string }) {
+  return (
+    <div className={cn(className, "text-white")} aria-hidden="true">
+      <span className="gst-loader-disc">
+        <Loader2 className="animate-spin" />
+      </span>
+      <div>
+        <div className="gst-loader-title">Badge erkannt</div>
+        <div className="gst-loader-line">Deine Daten werden geladen …</div>
+      </div>
+    </div>
+  )
+}

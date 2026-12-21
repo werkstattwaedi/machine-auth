@@ -15,11 +15,25 @@ export interface AppHeaderProps {
   width?: "full" | "centered"
   /** Right-side slot — an `AppMenu` (or nothing). */
   menu?: ReactNode
+  /**
+   * No background and no rule: the bar floats over the greeting's wall (#872)
+   * at exactly the place it has on every other page.
+   */
+  transparent?: boolean
 }
 
-export function AppHeader({ width = "full", menu }: AppHeaderProps) {
+export function AppHeader({
+  width = "full",
+  menu,
+  transparent = false,
+}: AppHeaderProps) {
   return (
-    <header className="w-full shrink-0 border-b border-border bg-background">
+    <header
+      className={cn(
+        "w-full shrink-0 border-b",
+        transparent ? "border-transparent" : "border-border bg-background",
+      )}
+    >
       <div
         className={cn(
           "flex w-full items-center justify-between gap-4 px-4 py-3 sm:px-6",

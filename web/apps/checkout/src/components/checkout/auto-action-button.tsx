@@ -5,8 +5,98 @@ import { useEffect, useRef, useState } from "react"
 import type { ReactNode } from "react"
 import { AlertDialogAction } from "@modules/components/ui/alert-dialog"
 import { Button } from "@modules/components/ui/button"
+import { cn } from "@modules/lib/utils"
+import { FROZEN_PERCENT, useAutoStartCountdown } from "./use-auto-start-countdown"
+import "./auto-action-button.css"
 
-interface AutoActionButtonProps {
+type AutoActionButtonProps = TimedButtonProps | InterruptibleButtonProps
+
+/**
+ * Two kinds of countdown share the look:
+ *  - `durationMs`: runs out no matter what (dialogs, "Fertig").
+ *  - `seconds`: a click, a key press or a dialog anywhere stops it for good,
+ *    the button then waits, filled as far as it got (greeting screen, #872).
+ */
+export function AutoActionButton(props: AutoActionButtonProps) {
+  return props.seconds === undefined ? (
+    <TimedButton {...props} />
+  ) : (
+    <InterruptibleButton {...props} />
+  )
+}
+
+interface InterruptibleButtonProps {
+  /** Null = no countdown, an ordinary button. */
+  seconds: number | null
+  /** Head start for the screen to arrive before the button begins to fill. */
+  delayMs?: number
+  /**
+   * Called when the countdown runs out (once) and on every click, so a failed
+   * start can be tried again: set `disabled` while the action runs.
+   */
+  onAction: () => void
+  /** The countdown was stopped by the person, or a dialog. */
+  onStop?: () => void
+  disabled?: boolean
+  className?: string
+  children: ReactNode
+}
+
+function InterruptibleButton({
+  seconds,
+  delayMs = 0,
+  onAction,
+  onStop,
+  disabled,
+  className,
+  children,
+}: InterruptibleButtonProps) {
+  const [pressed, setPressed] = useState(false)
+  const { running, fired, frozen } = useAutoStartCountdown({
+    seconds,
+    delayMs,
+    onFire: onAction,
+    onCancel: onStop,
+  })
+  const full = fired || pressed
+
+  return (
+    <Button
+      onClick={() => {
+        setPressed(true)
+        onAction()
+      }}
+      disabled={disabled}
+      className={cn("relative overflow-hidden", className)}
+      data-countdown={running ? "running" : undefined}
+    >
+      {seconds !== null && (
+        <span
+          aria-hidden
+          data-testid="auto-action-progress"
+          className="auto-action-fill absolute inset-0 bg-cog-teal-dark"
+          style={
+            full
+              ? { animation: "none" }
+              : {
+                  animationDuration: `${seconds}s`,
+                  // Paused, it stays where it was; a negative delay is how
+                  // far in a screenshot holds it.
+                  animationPlayState: running && !frozen ? "running" : "paused",
+                  animationDelay: frozen
+                    ? `${(-seconds * FROZEN_PERCENT) / 100}s`
+                    : `${delayMs}ms`,
+                }
+          }
+        />
+      )}
+      <span className="relative z-10">{children}</span>
+    </Button>
+  )
+}
+
+interface TimedButtonProps {
+  seconds?: undefined
   /** Time from mount until the action auto-fires. */
   durationMs: number
   /** Fired exactly once — by the timer or an explicit click, whichever
@@ -33,12 +123,12 @@ interface AutoActionButtonProps {
  * interpolates a lone transition smoothly. JS only schedules the one
  * completion timeout.
  */
-export function AutoActionButton({
+function TimedButton({
   durationMs,
   onAction,
   children,
   standalone = false,
-}: AutoActionButtonProps) {
+}: TimedButtonProps) {
   // false until the first paint committed width 0 — flipping to true then
   // starts the one full-duration transition to 100%.
   const [armed, setArmed] = useState(false)

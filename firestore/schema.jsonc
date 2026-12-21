@@ -371,6 +371,9 @@
       // install) bootstraps with it set.
       "referenceNumberFormat": "shifted-v1"
     },
+    // Written once by scripts/backfill-greeting-flags.ts (#872): a second run
+    // would mark badges handed out since as greeted. Absent on a fresh install.
+    "greetingFlagsBackfill": { "finishedAt": "timestamp" },
     // Oldest web-app release allowed to run (#845). Set by
     // scripts/deploy/set-min-client-version.ts; absent/null = no minimum.
     // Public read (the apps listen to it signed out too), admin write.
@@ -664,6 +667,10 @@
       "registered": "timestamp", // time the token was added to the user's profile
       "deactivated": "timestamp", // optional timestamp, when set the token is not in use anymore
       "label": "string", // Token label (e.g., "Key 1")
+      // When the badge first reached the kiosk's greeting screen (#872).
+      // Function-only (verifyTagCheckout, in the counter's transaction); the
+      // rules let no client set it. Absent = its next greeting is the first.
+      "firstGreetedAt": "timestamp",
       "lastSdmCounter": "number" // Last observed SDM read counter (24-bit). Updated atomically by verifyTagCheckout for replay defense; treated as 0 when absent.
     }
   },
@@ -761,6 +768,11 @@
       // Written only by the syncUsageGroups job (matched by `email`); the
       // rules pin it for every client, admins included. Absent = neither.
       "usageGroups": "('volunteering' | 'intern')[]",
+
+      // Id of the last membership the kiosk greeting celebrated (#872): each
+      // new one is celebrated once, a renewal keeps the id. Function-only
+      // (verifyTagCheckout); the rules pin it for every client.
+      "celebratedMembershipId": "string",
 
       "billingAddress": { // Required when userType == "firma" (Rechnungsadresse)
         "company": "string", // Company name (required)

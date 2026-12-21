@@ -5,7 +5,12 @@
  * for unauthenticated checkout via NFC tag tap.
  */
 
-import { getFirestore } from "firebase-admin/firestore";
+import {
+  getFirestore,
+  Timestamp,
+  type DocumentReference,
+} from "firebase-admin/firestore";
+import type { KioskGreeting } from "@oww/shared";
 import * as logger from "firebase-functions/logger";
 import { CallableRequest, HttpsError } from "firebase-functions/v2/https";
 import { decryptPICCData, verifyCMAC, PICCData } from "../ntag/sdm_crypto";
@@ -21,7 +26,13 @@ import {
   mintKioskSessionToken,
   type KioskUserPayload,
 } from "./kiosk_session";
+import {
+  buildKioskGreeting,
+  landsOnGreeting,
+  loadVisitsForGreeting,
+} from "./kiosk_greeting";
 import { mintBadgeVoucher } from "../badge/voucher";
+import type { TokenEntity, UserEntity } from "../types/firestore_entities";
 
 /**
  * Configuration passed from middleware
@@ -50,6 +61,8 @@ export interface VerifyTagRegisteredResponse extends KioskUserPayload {
   tokenId: string;
   uid: string;  // Hex-encoded UID for debugging
   customToken: string;  // Firebase custom token for client-side auth
+  /** What the greeting screen shows; null when the tap lands elsewhere. */
+  greeting: KioskGreeting | null;
 }
 
 /**
@@ -150,7 +163,8 @@ export function decryptAndVerifyTag(
  * 1. Decrypt PICC + verify CMAC (shared core) → UID + counter
  * 2. Look up token in Firestore by UID (must exist, not deactivated)
  * 3. Enforce SDM counter monotonicity (replay defense)
- * 4. Mint a synthetic-UID custom token + return user information
+ * 4. Mint a synthetic-UID custom token + return user information, with the
+ *    greeting when the tap lands on the greeting screen (#872)
  *
  * @param request - Request containing encrypted PICC and CMAC
  * @param config - Configuration with keys
@@ -202,47 +216,79 @@ export async function handleVerifyTagCheckout(
   }
 
   // Get user reference
-  const userRef = tokenData.userId;
+  const userRef = tokenData.userId as DocumentReference | undefined;
   if (!userRef) {
     logger.error("Token has no userId", { tokenId });
     throw new Error("Token has no associated user");
   }
 
   const realUserId = userRef.id;
+  const now = new Date();
+
+  // Refuse an obvious replay before reading the person's history for it; the
+  // transaction below is what decides.
+  const lastSeen = lastCounterOf(tokenData);
+  if (incomingCounter <= lastSeen) {
+    rejectReplay(tokenId, realUserId, incomingCounter, lastSeen);
+  }
+
+  // Everything the answer needs, read while the counter transaction runs: the
+  // person stands at the kiosk waiting for it.
+  const profile = userRef.get().then(async (doc) => {
+    const user = doc.data() as UserEntity | undefined;
+    return { user, payload: await buildKioskUserPayload(realUserId, user) };
+  });
+  // Awaited below; a transaction that throws first must not leave the
+  // rejection unhandled.
+  profile.catch(() => undefined);
+  const ownVisits = loadVisitsForGreeting(userRef);
 
   // Step 3: Verify SDM read counter is monotonically increasing (replay defense).
   // We read+write atomically so two concurrent requests with the same counter
-  // can't both succeed.
-  await db.runTransaction(async (tx) => {
-    const snap = await tx.get(tokenRef);
-    // Sentinel -1: a token that has never been tapped accepts any counter
-    // (including 0). After the first tap, subsequent counters must strictly
-    // increase. Real NTAG counters start at 0 and only go up.
-    const lastCounter =
-      (snap.data()?.lastSdmCounter as number | undefined) ?? -1;
+  // can't both succeed. The badge's first greeting is taken in the same write,
+  // so of two quick taps only one gets the first-badge screen (KIO-37).
+  const badgeUngreeted = await db.runTransaction(async (tx) => {
+    const token = (await tx.get(tokenRef)).data() as TokenEntity | undefined;
+    const lastCounter = lastCounterOf(token);
     if (incomingCounter <= lastCounter) {
-      logger.warn("SDM counter replay rejected", {
-        tokenId,
-        userId: realUserId,
-        incomingCounter,
-        lastCounter,
-      });
-      throw new TagRejectedError("SDM replay detected: counter not advancing");
+      rejectReplay(tokenId, realUserId, incomingCounter, lastCounter);
     }
-    tx.update(tokenRef, { lastSdmCounter: incomingCounter });
+    const [{ payload }, visits] = await Promise.all([profile, ownVisits]);
+    const ungreeted = !token?.firstGreetedAt;
+    // Only used up when the greeting screen surely shows:
+    // with unreadable visits the badge gets its real first screen next time.
+    const greets =
+      visits !== null && landsOnGreeting(payload.profileComplete, visits);
+    tx.update(tokenRef, {
+      lastSdmCounter: incomingCounter,
+      ...(ungreeted && greets
+        ? { firstGreetedAt: Timestamp.fromDate(now) }
+        : {}),
+    });
+    return ungreeted;
   });
 
-  // Step 4: Fetch user details for pre-fill
-  const userDoc = await userRef.get();
-  const userData = userDoc.exists ? userDoc.data() : undefined;
+  const [{ user, payload }, visits] = await Promise.all([profile, ownVisits]);
 
-  // Step 5: Mint the synthetic-uid kiosk session (see kiosk_session.ts for
-  // why the uid must NOT be the real user's).
+  // Step 4: Mint the synthetic-uid kiosk session (see kiosk_session.ts for
+  // why the uid must NOT be the real user's), and build the greeting.
   // Never elevated: the badge alone must not reach the member area; the
   // step-up (kiosk_elevation.ts) adds the claim after an OTP (ADR-0041).
-  const { customToken } = await mintKioskSessionToken(realUserId, "tag");
+  const [{ customToken }, greeting] = await Promise.all([
+    mintKioskSessionToken(realUserId, "tag"),
+    user && landsOnGreeting(payload.profileComplete, visits)
+      ? buildKioskGreeting({
+          userRef,
+          user,
+          activeMembership: payload.activeMembership,
+          visits,
+          badgeUngreeted,
+          now,
+        })
+      : null,
+  ]);
 
-  // Step 6: Return token and user information.
+  // Step 5: Return token and user information.
   // `userId` in the response is the REAL user, so the client can pre-fill
   // the form. The synthetic session UID is opaque to the client.
   return {
@@ -250,8 +296,33 @@ export async function handleVerifyTagCheckout(
     tokenId,
     uid: uidHex,
     customToken,
-    ...(await buildKioskUserPayload(realUserId, userData)),
+    ...payload,
+    greeting,
   };
+}
+
+/**
+ * Sentinel -1: a token that has never been tapped accepts any counter
+ * (including 0). After the first tap, subsequent counters must strictly
+ * increase. Real NTAG counters start at 0 and only go up.
+ */
+function lastCounterOf(token: Partial<TokenEntity> | undefined): number {
+  return token?.lastSdmCounter ?? -1;
+}
+
+function rejectReplay(
+  tokenId: string,
+  userId: string,
+  incomingCounter: number,
+  lastCounter: number
+): never {
+  logger.warn("SDM counter replay rejected", {
+    tokenId,
+    userId,
+    incomingCounter,
+    lastCounter,
+  });
+  throw new TagRejectedError("SDM replay detected: counter not advancing");
 }
 
 /**

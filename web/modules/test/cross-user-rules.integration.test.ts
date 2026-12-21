@@ -2033,6 +2033,59 @@ describe("cross-user: usageGroups is sync-only", () => {
   })
 })
 
+// #872: which badge and membership the kiosk greeting has welcomed. Only
+// verifyTagCheckout writes the two flags — no client, admins included.
+describe("cross-user: greeting flags are function-only", () => {
+  const USERS_RULE = "firestore.rules users create/update (celebratedMembershipUnchanged, #872)"
+  const TOKENS_RULE = "firestore.rules tokens create/update (firstGreetedAt, #872)"
+
+  it("denies every client writing users.celebratedMembershipId", async () => {
+    const mallory = getTestEnvironment()
+      .authenticatedContext("mallory", { email: "mallory@test.com" })
+      .firestore()
+    await assertCrossUserDenied("users/{userId} create with celebratedMembershipId", USERS_RULE, () =>
+      setDoc(doc(mallory, "users", "mallory"), {
+        firstName: "Self",
+        lastName: "mallory",
+        email: "mallory@test.com",
+        roles: [],
+        permissions: {},
+        userType: "erwachsen",
+        celebratedMembershipId: "m1",
+      }),
+    )
+    await seedUser("alice", { celebratedMembershipId: "m1" })
+    for (const db of [authedDb("alice"), elevatedTagSessionDb("alice"), adminDb()]) {
+      await assertCrossUserDenied("users/{userId} update changes celebratedMembershipId", USERS_RULE, () =>
+        updateDoc(doc(db, "users", "alice"), { celebratedMembershipId: "m2" }),
+      )
+      await assertSucceeds(updateDoc(doc(db, "users", "alice"), { firstName: "Alicia" }))
+    }
+  })
+
+  it("denies an admin setting tokens.firstGreetedAt", async () => {
+    await assertCrossUserDenied("tokens/{id} create with firstGreetedAt", TOKENS_RULE, () =>
+      setDoc(doc(adminDb(), "tokens", "t-new"), {
+        userId: doc(adminDb(), "users/alice"),
+        firstGreetedAt: new Date(),
+      }),
+    )
+    await seedToken("t1", "alice")
+    await assertCrossUserDenied("tokens/{id} update sets firstGreetedAt", TOKENS_RULE, () =>
+      updateDoc(doc(adminDb(), "tokens", "t1"), { firstGreetedAt: new Date() }),
+    )
+  })
+
+  it("allows an admin editing, re-registering and deleting a greeted badge", async () => {
+    await seedToken("t1", "alice")
+    await getAdminFirestore().doc("tokens/t1").update({ firstGreetedAt: new Date() })
+    const token = doc(adminDb(), "tokens", "t1")
+    await assertSucceeds(updateDoc(token, { deactivated: new Date() }))
+    await assertSucceeds(setDoc(token, { userId: doc(adminDb(), "users/bob"), label: "" }))
+    await assertSucceeds(deleteDoc(token))
+  })
+})
+
 // #843, MAC-4: `permissions` is the grant map (who, when, from where). The
 // rules can't check a map rewritten as a whole, so no client principal
 // writes it — an admin's included; admins go through grantPermission /
