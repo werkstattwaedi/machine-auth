@@ -265,6 +265,31 @@ describe("pickGreeting", () => {
     }
   })
 
+  it("doesn't repeat either when the hour and weekday rules come and go", () => {
+    const rules = [
+      rule("always", { texts: texts(2) }),
+      rule("morning", { when: { hour: { from: 8, to: 12 } } }),
+      rule("evening", { when: { hour: { from: 17, to: 21 } }, texts: texts(2) }),
+      rule("monday", { when: { weekday: [1] } }),
+      rule("wood", { when: { topWorkshop: "holz" }, weight: 2, texts: texts(3) }),
+    ]
+    for (let user = 0; user < 20; user++) {
+      let last = ""
+      for (let day = 1; day <= 40; day++) {
+        // Every day at another hour, sometimes with days in between.
+        const now = new Date(MONDAY_10.getTime() + (day * 29 + user) * 3_600_000)
+        const topWorkshop = user % 2 === 0 ? "holz" : null
+        const pick = pickGreeting(
+          ctx({ userId: `u${user}`, now, dayNumber: day, topWorkshop }),
+          rules
+        )!
+        const key = `${pick.rule.id}#${pick.textIndex}`
+        expect(key, `user ${user}, day ${day}`).not.toBe(last)
+        last = key
+      }
+    }
+  })
+
   it("repeats a single text", () => {
     expect(walk([rule("a", { weight: 5 })], 3)).toEqual(["a#0", "a#0", "a#0"])
   })
