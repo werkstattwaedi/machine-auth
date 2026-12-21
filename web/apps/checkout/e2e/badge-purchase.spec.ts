@@ -114,10 +114,11 @@ test.describe("Self-service badge purchase", () => {
       timeout: 15_000,
     })
 
-    // Proceed: check-in → visit renders the badge as a Diverses line item
+    // The purchase opened the visit, so Besuch offers its running-visit
+    // buttons. Proceed: visit renders the badge as a Diverses line item
     // (issue #505 — the standalone "Badge" block above the workshop sections
     // is gone; the SKU is bucketed under `diverses`, so it shows there).
-    await page.getByRole("button", { name: "Weiter" }).click()
+    await page.getByRole("button", { name: "Material erfassen" }).click()
     const diverses = page.getByTestId("workshop-block-diverses")
     await expect(diverses).toBeVisible({ timeout: 15_000 })
     await expect(diverses.getByText("Badge", { exact: true })).toBeVisible()

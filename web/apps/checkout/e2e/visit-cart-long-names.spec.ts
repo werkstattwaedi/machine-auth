@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * Regression coverage for issue #652 — the cart tables on the "Kosten" step
+ * Regression coverage for issue #652 — the cart tables on the "Material" step
  * must keep machine and material names readable on a phone. Before the fix
  * the four `PositionTable` columns stayed side by side at 375px and the
  * name column collapsed to "Sta…" / "Dre…" / "Kirschbau…".

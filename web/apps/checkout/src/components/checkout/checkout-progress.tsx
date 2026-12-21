@@ -5,37 +5,47 @@ import { Check } from "lucide-react"
 import { cn } from "@modules/lib/utils"
 
 const STEPS = [
-  { label: "Check In" },
-  { label: "Kosten" },
+  { label: "Besuch" },
+  { label: "Material" },
   { label: "Check Out" },
   { label: "Bezahlen" },
 ]
 
 interface CheckoutProgressProps {
   currentStep: number // 0-based
+  /** Per step, whether it can be opened from here (`reachableSteps`). */
+  reachable?: readonly boolean[]
+  onSelect?: (step: number) => void
 }
 
-export function CheckoutProgress({ currentStep }: CheckoutProgressProps) {
+export function CheckoutProgress({
+  currentStep,
+  reachable = [],
+  onSelect,
+}: CheckoutProgressProps) {
   return (
-    <div className="mb-10">
+    <nav aria-label="Schritte" className="mb-10">
       <div className="flex gap-1.5 sm:gap-2">
         {STEPS.map((step, i) => {
           const done = i < currentStep
           const current = i === currentStep
           const active = done || current
           return (
-            <div
+            <button
               key={i}
-              className="flex-1 flex flex-col"
+              type="button"
+              disabled={!reachable[i]}
+              onClick={() => onSelect?.(i)}
+              className="group flex-1 flex flex-col text-left outline-none enabled:cursor-pointer"
               aria-current={current ? "step" : undefined}
             >
-              <div
+              <span
                 className={cn(
-                  "h-[3px] mb-2.5 rounded-full transition-colors",
+                  "block w-full h-[3px] mb-2.5 rounded-full transition-colors",
                   active ? "bg-cog-teal" : "bg-[#d8d8d8]",
                 )}
               />
-              <div className="flex items-start gap-2 sm:gap-2.5">
+              <span className="flex items-start gap-2 sm:gap-2.5">
                 <span
                   aria-hidden
                   className={cn(
@@ -47,7 +57,9 @@ export function CheckoutProgress({ currentStep }: CheckoutProgressProps) {
                 </span>
                 <span
                   className={cn(
-                    "text-xs sm:text-sm leading-tight",
+                    // The underline is the only sign that a step can be
+                    // opened: at rest the indicator stays a plain indicator.
+                    "text-xs sm:text-sm leading-tight decoration-cog-teal decoration-2 underline-offset-4 group-enabled:group-hover:underline group-enabled:group-focus-visible:underline",
                     current
                       ? "font-semibold text-foreground"
                       : done
@@ -57,11 +69,11 @@ export function CheckoutProgress({ currentStep }: CheckoutProgressProps) {
                 >
                   {step.label}
                 </span>
-              </div>
-            </div>
+              </span>
+            </button>
           )
         })}
       </div>
-    </div>
+    </nav>
   )
 }

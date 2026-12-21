@@ -74,7 +74,7 @@ test("a badge tap on last week's forgotten second visit shows the fee as paid", 
   const { picc, cmac } = readE2eData()
   await page.goto(`/checkin?kiosk&picc=${picc}&cmac=${cmac}`)
 
-  // A checkout from an earlier day lands on Check Out (KIO-1).
+  // A checkout from an earlier day lands on Check Out (CHK-60).
   await expect(page.getByText("heute bereits abgerechnet").first()).toBeVisible({
     timeout: 15_000,
   })

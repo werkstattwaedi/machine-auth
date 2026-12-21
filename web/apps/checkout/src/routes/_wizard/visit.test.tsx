@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * VisitRoute — the wizard's "Kosten" step. Regression coverage for issue
+ * VisitRoute — the wizard's "Material" step. Regression coverage for issue
  * #362: buying a membership during an open visit must NOT hide the workshop
  * selectors. The `membershipOnly` gate used to flip true whenever the cart
  * held a membership SKU and no material line items — but a visitor who had
