@@ -17,6 +17,9 @@ function isFrozen(): boolean {
   )
 }
 
+/** How full the button is while held still for a screenshot. */
+export const FROZEN_PERCENT = 40
+
 const DIALOG_SELECTOR = '[role="dialog"], [role="alertdialog"]'
 
 export interface AutoStartCountdown {
@@ -26,6 +29,10 @@ export interface AutoStartCountdown {
   fillPercent: number
   /** Transition duration for the fill, in ms (0 = no transition). */
   fillDurationMs: number
+  /** True once the countdown has pressed the button itself. */
+  fired: boolean
+  /** True while a screenshot run holds the countdown still. */
+  frozen: boolean
 }
 
 /**
@@ -36,6 +43,11 @@ export interface AutoStartCountdown {
  * confirmation). Either ends it for good and calls `onCancel`; the button
  * then stays a plain primary.
  *
+ * `seconds` is the greeting screen's form (#872): stops on a click, a key or a
+ * dialog only — a scroll there is never the person's doing —, and may start
+ * after `delayMs`, while the screen is still moving in. A touch during the
+ * delay already ends it.
+ *
  * `durationMs` undefined = no countdown. Turning it undefined while running
  * stops the timer silently (the caller already knows why).
  *
@@ -43,15 +55,22 @@ export interface AutoStartCountdown {
  * JS only schedules the one completion timeout.
  */
 export function useAutoStartCountdown({
-  durationMs,
+  durationMs: durationMsProp,
+  seconds,
+  delayMs = 0,
   onFire,
   onCancel,
 }: {
-  durationMs: number | undefined
+  durationMs?: number
+  seconds?: number | null
+  delayMs?: number
   onFire: () => void
   onCancel?: () => void
 }): AutoStartCountdown {
+  const ignoreScroll = seconds != null
+  const durationMs = seconds != null ? seconds * 1000 : durationMsProp
   const [ended, setEnded] = useState(false)
+  const [fired, setFired] = useState(false)
   const [armed, setArmed] = useState(false)
   const onFireRef = useRef(onFire)
   const onCancelRef = useRef(onCancel)
@@ -69,6 +88,7 @@ export function useAutoStartCountdown({
       if (done) return
       done = true
       setEnded(true)
+      setFired(fire)
       if (fire) onFireRef.current()
       else onCancelRef.current?.()
     }
@@ -85,7 +105,10 @@ export function useAutoStartCountdown({
     observer.observe(document.body, { childList: true, subtree: true })
 
     const touched = () => finish(false)
-    for (const evt of ACTIVITY_EVENTS) {
+    const events = ignoreScroll
+      ? ACTIVITY_EVENTS.filter((evt) => evt !== "scroll")
+      : ACTIVITY_EVENTS
+    for (const evt of events) {
       // Capture: scroll inside an inner container doesn't bubble.
       window.addEventListener(evt, touched, { capture: true, passive: true })
     }
@@ -96,23 +119,37 @@ export function useAutoStartCountdown({
     const raf1 = requestAnimationFrame(() => {
       raf2 = requestAnimationFrame(() => setArmed(true))
     })
-    const timer = isFrozen() ? null : setTimeout(() => finish(true), durationMs)
+    const timer = isFrozen()
+      ? null
+      : setTimeout(() => finish(true), delayMs + durationMs)
 
     return () => {
       done = true
       observer.disconnect()
-      for (const evt of ACTIVITY_EVENTS) {
+      for (const evt of events) {
         window.removeEventListener(evt, touched, { capture: true })
       }
       cancelAnimationFrame(raf1)
       cancelAnimationFrame(raf2)
       if (timer) clearTimeout(timer)
     }
-  }, [durationMs, ended])
+  }, [durationMs, delayMs, ignoreScroll, ended])
 
-  if (!active) return { running: false, fillPercent: 0, fillDurationMs: 0 }
-  if (frozen) return { running: true, fillPercent: 40, fillDurationMs: 0 }
+  if (!active) {
+    return { running: false, fillPercent: 0, fillDurationMs: 0, fired, frozen }
+  }
+  if (frozen) {
+    return {
+      running: true,
+      fillPercent: FROZEN_PERCENT,
+      fillDurationMs: 0,
+      fired,
+      frozen,
+    }
+  }
   return {
+    fired,
+    frozen,
     running: true,
     fillPercent: armed ? 100 : 0,
     fillDurationMs: durationMs,
