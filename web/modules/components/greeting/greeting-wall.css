@@ -1,0 +1,323 @@
+/* Copyright Offene Werkstatt Wädenswil
+   SPDX-License-Identifier: MIT */
+
+/* Movements of the greeting's wall (#872); reference:
+   docs/plans/kiosk-welcome/prototype/ablauf.html, variant «grow».
+   Only transform, opacity and clip-path move, so a modest kiosk PC keeps up:
+   colours change by fading a second layer in. The totals the page waits for
+   are GREETING_WALL_TIMING in greeting-wall.tsx. */
+
+.gst.gst-overlay {
+  --ease: cubic-bezier(0.3, 0, 0.1, 1);
+  --lag: 0.12s;
+  position: fixed;
+  inset: 0;
+  /* Under dialogs and toasts (50 and up). */
+  z-index: 40;
+  pointer-events: none;
+}
+
+.gst-overlay:is(
+    [data-phase="greeting"],
+    [data-phase="switching"],
+    [data-phase="visit"],
+    [data-phase="leaving"]
+  ) {
+  pointer-events: auto;
+}
+
+/* The page reserves a scrollbar gutter on both sides, which would frame the
+   wall in white. Being symmetric, it can go without moving the page. */
+html:has(.gst-overlay:not([data-phase="idle"])) {
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
+
+/* ---------- Bench: covers the lower third of the start screen ---------- */
+.gst-overlay .gst-bench {
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+.gst-overlay:is(
+    [data-phase="greeting"],
+    [data-phase="switching"],
+    [data-phase="visit"]
+  )
+  .gst-bench {
+  opacity: 1;
+}
+.gst-overlay[data-phase="leaving"] .gst-bench {
+  transition-delay: 0.13s;
+}
+
+/* ---------- Wall ---------- */
+.gst-overlay .gst-wall {
+  background: var(--color-cog-teal);
+  clip-path: inset(
+    var(--field-top, 45%)
+      calc(100% - var(--field-left, 40%) - var(--field-width, 20%))
+      calc(100% - var(--field-top, 45%) - var(--field-height, 10%))
+      var(--field-left, 40%) round var(--field-radius, 4px)
+  );
+}
+.gst-overlay .gst-wall::before,
+.gst-overlay .gst-wall::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+.gst-overlay .gst-wall::before {
+  background: var(--tint);
+}
+/* The badge field's resting colour, to land on. */
+.gst-overlay .gst-wall::after {
+  background: var(--color-cog-teal-light);
+}
+
+.gst-overlay[data-phase="idle"] .gst-wall {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.2s,
+    visibility 0s 0.2s;
+}
+.gst-overlay[data-phase="loading"] .gst-wall {
+  transition: opacity 0.2s;
+}
+.gst-overlay:is(
+    [data-phase="greeting"],
+    [data-phase="switching"],
+    [data-phase="visit"]
+  )
+  .gst-wall {
+  clip-path: inset(0 0 calc(100% / 3) 0 round 0);
+  transition: clip-path 0.3s var(--ease);
+}
+.gst-overlay:is([data-phase="greeting"], [data-phase="visit"])
+  .gst-wall::before {
+  opacity: 1;
+  transition: opacity 0.24s;
+}
+.gst-overlay[data-phase="switching"] .gst-wall::before {
+  transition: opacity 0.25s;
+}
+.gst-overlay[data-phase="leaving"] .gst-wall {
+  opacity: 0;
+  /* Arrived, it fades and uncovers the real field in the same colour. */
+  transition:
+    clip-path 0.32s 0.03s var(--ease),
+    opacity 0.15s 0.35s;
+}
+.gst-overlay[data-phase="leaving"] .gst-wall::before {
+  opacity: 1;
+}
+.gst-overlay[data-phase="leaving"] .gst-wall::after {
+  opacity: 1;
+  transition: opacity 0.32s 0.03s;
+}
+
+/* ---------- Content: arrives with the wall ---------- */
+@keyframes gst-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes gst-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes gst-rise {
+  from {
+    transform: translateY(18px);
+  }
+}
+@keyframes gst-pennants-in {
+  from {
+    transform: translateY(-110%);
+  }
+}
+@keyframes gst-pennants-out {
+  to {
+    transform: translateY(-110%);
+  }
+}
+@keyframes gst-art-out {
+  to {
+    transform: translate(-70px, 20px) scale(0.3);
+  }
+}
+@keyframes gst-notice {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  5%,
+  95% {
+    opacity: 1;
+  }
+}
+
+/* `visit` keeps the same animations: changing them would play them again. */
+.gst-overlay:is([data-phase="greeting"], [data-phase="visit"])
+  :is(.gst-title, .gst-line, .gst-howto, .gst-tiles, .gst-footer, .gst-menu) {
+  animation:
+    gst-fade-in 0.18s var(--lag) both,
+    gst-rise 0.25s var(--lag) cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.gst-overlay:is([data-phase="greeting"], [data-phase="visit"]) .gst-line {
+  animation-delay: 0.15s;
+}
+.gst-overlay:is([data-phase="greeting"], [data-phase="visit"])
+  :is(.gst-howto, .gst-tiles, .gst-footer) {
+  animation-delay: 0.18s;
+}
+.gst-overlay:is([data-phase="greeting"], [data-phase="visit"]) .gst-menu {
+  animation: gst-fade-in 0.25s var(--lag) both;
+}
+.gst-overlay:is([data-phase="greeting"], [data-phase="visit"])
+  .gst-pennants
+  svg {
+  animation: gst-pennants-in 0.6s var(--lag) var(--ease) both;
+}
+.gst-overlay .gst-notice {
+  animation: gst-notice 6s 0.7s both;
+}
+
+.gst-overlay[data-phase="switching"]
+  :is(
+    .gst-title,
+    .gst-line,
+    .gst-howto,
+    .gst-tiles,
+    .gst-footer,
+    .gst-notice,
+    .gst-art,
+    .gst-menu
+  ) {
+  animation: gst-fade-out 0.18s both;
+}
+.gst-overlay[data-phase="leaving"]
+  :is(
+    .gst-title,
+    .gst-line,
+    .gst-howto,
+    .gst-tiles,
+    .gst-footer,
+    .gst-notice
+  ) {
+  animation: gst-fade-out 0.07s both;
+}
+.gst-overlay[data-phase="leaving"] .gst-menu {
+  animation: gst-fade-out 0.25s both;
+}
+.gst-overlay[data-phase="leaving"] .gst-art {
+  animation:
+    gst-art-out 0.24s var(--ease) both,
+    gst-fade-out 0.11s 0.1s both;
+}
+.gst-overlay:is([data-phase="switching"], [data-phase="leaving"])
+  .gst-pennants
+  svg {
+  animation: gst-pennants-out 0.25s var(--ease) both;
+}
+
+/* ---------- «Badge erkannt» ---------- */
+.gst-loader {
+  left: var(--field-left, 40%);
+  top: var(--field-top, 45%);
+  width: var(--field-width, 20%);
+  height: var(--field-height, 10%);
+  padding: 0 24px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.gst-overlay[data-phase="loading"] .gst-loader:not(.gst-loader-big),
+.gst-overlay[data-phase="switching"] .gst-loader-big {
+  opacity: 1;
+  transition-delay: 0.12s;
+}
+.gst-loader-disc {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 25%);
+}
+.gst-loader-disc svg {
+  width: 50%;
+  height: 50%;
+}
+.gst-loader-title {
+  font-family: "Bitter", Georgia, serif;
+  font-weight: 700;
+  font-size: 17px;
+  line-height: 1.3;
+}
+.gst-loader-line {
+  margin-top: 2px;
+  font-size: 13px;
+}
+
+/* A second badge: the wall is up, so it says so in the greeting's place. */
+.gst-loader-big {
+  left: var(--edge);
+  top: var(--header);
+  width: auto;
+  height: calc(var(--wall) - var(--header));
+  padding: 0;
+  gap: 24px;
+}
+.gst-loader-big .gst-loader-disc {
+  width: 64px;
+  height: 64px;
+}
+.gst-loader-big .gst-loader-title {
+  font-weight: 800;
+  font-size: 40px;
+  line-height: 1.2;
+}
+.gst-loader-big .gst-loader-line {
+  font-size: 20px;
+}
+
+/* ---------- «Zu meinem Besuch»: the bench rides up over the wall ---------- */
+@keyframes gst-sheet-up {
+  from {
+    transform: translateY(calc(200% / 3));
+  }
+}
+.gst-sheet {
+  inset: 0;
+  padding-top: calc(var(--header) + 1px);
+  overflow: hidden;
+  background: var(--background);
+  animation: gst-sheet-up 0.32s var(--ease) both;
+}
+/* The header bar's rule, which the transparent bar doesn't draw. */
+.gst-sheet::before {
+  content: "";
+  position: absolute;
+  inset: var(--header) 0 auto;
+  height: 1px;
+  background: var(--border);
+}
+
+/* Not `*`: the filling start button is information, not decoration. */
+@media (prefers-reduced-motion: reduce) {
+  .gst-overlay [class*="gst-"]:not(.gst-notice),
+  .gst-overlay .gst-pennants svg,
+  .gst-overlay .gst-wall::before,
+  .gst-overlay .gst-wall::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0s !important;
+    transition-duration: 1ms !important;
+    transition-delay: 0s !important;
+  }
+}

@@ -1,0 +1,236 @@
+/* Copyright Offene Werkstatt Wädenswil
+   SPDX-License-Identifier: MIT */
+
+/* The kiosk's greeting screen, «Werkbank» (#872): a tinted wall over the upper
+   two thirds, a white bench below it, the picture standing on the edge.
+   Drawn at 1280x720; the numbers below are that drawing's pixels. */
+
+.gst {
+  /* One drawn pixel. Never above 1px, so that the greeting's column stays the
+     app's own; only a window smaller than the drawing shrinks it, which is
+     why nothing ever overflows. */
+  --u: min(1px, 100cqw / 1280, 100cqh / 720);
+  /* The picture and the pennants do grow with a larger window. */
+  --a: min(100cqw / 1280, 100cqh / 720);
+  /* App header: the same bar as on every page, so not in --u. */
+  --header: 68px;
+  /* Left edge of the app's 1000px column with its 24px padding. */
+  --edge: calc(max(0px, (100cqw - 1000px) / 2) + 24px);
+  --bench: calc(100cqh / 3);
+  --wall: calc(100cqh - var(--bench));
+
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  container-type: size;
+  line-height: 1.4;
+  color: var(--foreground);
+}
+
+.gst > *,
+.gst-content > * {
+  position: absolute;
+}
+
+.gst-bench {
+  inset: var(--wall) 0 0;
+  background: var(--background);
+}
+
+.gst-wall {
+  inset: 0;
+  clip-path: inset(0 0 calc(100% / 3) 0 round 0);
+  background: var(--tint);
+}
+
+/* Lets clicks through to whatever lies below; its buttons take their own. */
+.gst-content {
+  inset: 0;
+  pointer-events: none;
+}
+
+.gst-header {
+  inset: 0 0 auto;
+}
+
+/* ---------- Picture ---------- */
+.gst-art {
+  width: calc(720 * var(--a));
+  height: calc(540 * var(--a));
+  left: calc(50% - 50 * var(--a));
+  /* Pictures have their ground at 4/5 of their height: on the bench's edge. */
+  top: calc(var(--wall) - 428 * var(--a));
+  transform-origin: 60% 74%;
+}
+
+.gst-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* ---------- Text ---------- */
+.gst-text {
+  left: var(--edge);
+  width: calc(590 * var(--u));
+  top: var(--header);
+  bottom: var(--bench);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.gst-title {
+  margin: 0;
+  font-weight: 800;
+  font-size: calc(var(--title-size, 66) * var(--u));
+  line-height: 1.06;
+  letter-spacing: -0.012em;
+  text-wrap: balance;
+}
+
+/* The clamps are the last resort for a text the editor should have refused. */
+.gst-line,
+.gst-howto,
+.gst-tile h2,
+.gst-tile p {
+  margin: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+}
+
+.gst-line {
+  margin-top: calc(16 * var(--u));
+  font-size: calc(26 * var(--u));
+  line-height: 1.35;
+  -webkit-line-clamp: 3;
+}
+
+/* Down by the footer: wide pictures reach over the bench's edge. */
+.gst-howto {
+  left: var(--edge);
+  bottom: calc(108 * var(--u));
+  width: calc(760 * var(--u));
+  font-size: calc(19 * var(--u));
+  line-height: 1.45;
+  color: #515c5d;
+  -webkit-line-clamp: 4;
+}
+
+/* ---------- Footer ---------- */
+.gst-footer {
+  left: calc(var(--edge) - 24px);
+  right: calc(var(--edge) - 24px);
+  bottom: 0;
+  height: calc(91 * var(--u));
+  padding: calc(12 * var(--u)) 24px 0;
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: calc(12 * var(--u));
+}
+
+.gst-footer > * {
+  pointer-events: auto;
+}
+
+.gst-button {
+  height: calc(52 * var(--u));
+  padding: 0 calc(24 * var(--u));
+  border-radius: calc(6 * var(--u));
+  font-size: calc(19 * var(--u));
+  font-weight: 600;
+}
+
+.gst-notice {
+  left: var(--edge);
+  top: calc(var(--wall) + 80 * var(--u));
+  display: flex;
+  align-items: center;
+  gap: calc(10 * var(--u));
+  font-size: calc(17 * var(--u));
+}
+
+.gst-notice svg {
+  width: calc(26 * var(--u));
+  height: calc(26 * var(--u));
+  padding: calc(5 * var(--u));
+  border-radius: 50%;
+  background: #306145;
+  color: #fff;
+  flex: none;
+}
+
+/* ---------- Layout «Wimpel» ---------- */
+.gst-pennants {
+  inset: var(--header) 0 auto;
+  /* Room for the pennants' tips, and the edge they come down from. */
+  padding-bottom: 1.25cqw;
+  overflow: hidden;
+}
+
+.gst-pennants svg {
+  display: block;
+  width: 100%;
+}
+
+.gst-content[data-layout="wimpel"] .gst-text {
+  top: calc(var(--header) + 5cqw);
+  bottom: calc(var(--bench) + 12 * var(--u));
+}
+
+/* ---------- Layout «Erklärung» ---------- */
+.gst-content[data-layout="steps"] .gst-text {
+  top: calc(var(--header) + 16 * var(--u));
+  bottom: calc(var(--bench) + 106 * var(--u));
+}
+
+.gst-content[data-layout="steps"] .gst-art {
+  width: calc(480 * var(--a));
+  height: calc(360 * var(--a));
+  left: calc(50% + 50 * var(--a));
+  top: calc(var(--wall) - 444 * var(--a));
+}
+
+.gst-tiles {
+  left: var(--edge);
+  right: var(--edge);
+  top: calc(var(--wall) - 88 * var(--u));
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: calc(20 * var(--u));
+}
+
+.gst-tile {
+  height: calc(206 * var(--u));
+  padding: calc(20 * var(--u)) calc(22 * var(--u));
+  border: 1px solid var(--border);
+  border-radius: calc(10 * var(--u));
+  background: var(--card);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 7%);
+  font-size: calc(19 * var(--u));
+  line-height: 1.45;
+}
+
+.gst-tile h2 {
+  margin-bottom: calc(8 * var(--u));
+  font-weight: 800;
+  font-size: calc(25 * var(--u));
+  line-height: 1.2;
+  -webkit-line-clamp: 1;
+}
+
+.gst-tile p {
+  -webkit-line-clamp: 4;
+}
+
+/* Its place is taken: it moves beside the buttons. */
+.gst-tiles ~ .gst-notice,
+.gst-howto ~ .gst-notice {
+  top: auto;
+  bottom: calc(40 * var(--u));
+}
