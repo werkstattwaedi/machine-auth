@@ -1,10 +1,10 @@
 ---
 name: documentation
 description: >-
-  Documentation guardian for keeping ADRs (docs/adr/), product specs
-  (docs/spec/), requirements, and component docs in sync with code. Use when
-  planning or implementing architectural changes, adding dependencies,
-  modifying APIs or data models, or changing established conventions.
+  Documentation guardian for keeping ADRs (docs/adr/), requirements, and
+  component docs in sync with code. Use when planning or implementing
+  architectural changes, adding dependencies, modifying APIs or data models, or
+  changing established conventions.
 ---
 
 # Documentation Guardian Skill

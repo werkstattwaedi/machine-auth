@@ -34,7 +34,7 @@ test("none without a reason, or with the template placeholder, fails", () => {
 });
 
 test("a missing or doubled line fails", () => {
-  assert.match(check("## Summary\n\nSpec: none — x\n")[0], /no `Deploy:` line/);
+  assert.match(check("## Summary\n\nNo deploy line here.\n")[0], /no `Deploy:` line/);
   assert.match(check("Deploy: none — a\nDeploy: none — b")[0], /more than one/);
 });
 

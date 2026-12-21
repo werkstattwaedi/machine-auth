@@ -9,8 +9,7 @@
 // nothing. Whether `none` is honest — and whether the checklist got its
 // fresh-install half — is the reviewer's job (the code-reviewer agent
 // asks); this only keeps the line present and consistent, so it can be a
-// required check — the same split as the `Spec:` line
-// (scripts/check-spec-line.ts).
+// required check.
 //
 // CLI (CI): PR_BODY, PR_AUTHOR and PR_FILES (one JSON object per line,
 // {"path", "status"} as the GitHub pulls/files API reports them) in the

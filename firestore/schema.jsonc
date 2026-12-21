@@ -371,7 +371,7 @@
       // install) bootstraps with it set.
       "referenceNumberFormat": "shifted-v1"
     },
-    // Oldest web-app release allowed to run (#845, docs/spec/apps.md). Set by
+    // Oldest web-app release allowed to run (#845). Set by
     // scripts/deploy/set-min-client-version.ts; absent/null = no minimum.
     // Public read (the apps listen to it signed out too), admin write.
     "clients": {
@@ -560,7 +560,7 @@
       }
     }
   },
-  // edoobox courses (#842, docs/spec/courses.md). Function-written only
+  // edoobox courses (#842). Function-written only
   // (courseCall + syncCourses); admins read. Course data itself stays in
   // edoobox and is read live.
   "courses": {

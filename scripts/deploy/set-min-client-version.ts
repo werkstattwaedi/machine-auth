@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * Sets the minimum web-app version (#845, docs/spec/apps.md APP-2/APP-3):
+ * Sets the minimum web-app version (#845):
  * `config/clients.minVersion`. Every open app older than it shows its reload
  * screen, and the dispatchers refuse its calls. Run it right after the
  * hosting deploy of a release whose data change old apps can't handle (a

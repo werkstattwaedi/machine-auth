@@ -29,15 +29,6 @@ Captures important architectural and design decisions. Use ADRs for:
 - Obvious or standard practices
 - Temporary workarounds (use code comments + issues instead)
 
-### `spec/` - Product Spec
-
-What the product does, as short checkable rules with permanent ids
-(`MEM-3`), one file per domain. ADRs record *why*; the spec records *what*.
-A branch first writes down the area as it is, then changes it in the same PR
-as the behaviour; `/spec-check` and the Spec check workflow compare code
-against it, and the `spec-expert` agent does the thinking. Conventions and glossary:
-[spec/README.md](spec/README.md); see [ADR-0047](adr/0047-product-spec.md).
-
 ### `deploy/` - Deploy Steps
 
 One file per migration a deploy needs around it — a data migration, a
@@ -51,8 +42,7 @@ because another installation may deploy from an older tag. Conventions:
 
 ### `requirements/` - Product Requirements
 
-Longer requirement documents for a feature before it exists. Rules about how
-the product behaves today belong in `spec/`. Use for:
+Longer requirement documents for a feature before it exists. Use for:
 - Feature requirements
 - User workflows
 - Business rules

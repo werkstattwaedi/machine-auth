@@ -23,10 +23,7 @@ operations repo**, a sibling of this one:
   smoke mailbox (`mail mark` / `mail show`), virtual badge taps (`tap`) and
   staging facts (`staging …`). `npm run agent -- help` lists everything.
 
-What *good* means beyond the runbook's scenarios is `docs/spec/` in this
-repo — the product rules, one sentence each (e.g. MEM-25: only the family
-owner is told about the renewal bill). Read the domains your scenarios
-touch, and cite a rule id in a finding when the app breaks one.
+What *good* means beyond the runbook's scenarios is `docs/adr/` and `docs/requirements/` in this repo.
 
 If that directory does not exist, stop and say so — do not improvise a test
 against staging without the runbook.
@@ -60,8 +57,7 @@ against staging without the runbook.
 - Arguments: $ARGUMENTS (e.g. "only H and I", "include the mobile viewport").
   With none, run all scenarios. A full run is long — say so up front and
   report scenario by scenario rather than going silent.
-- When the user answers one of your "is this intended?" questions, the
-  answer is a product rule: have the `spec-expert` agent word it for
-  `docs/spec/` (task *word*; it also resolves the matching *Open questions*
-  entry). Put it into the runbook's "Known
-  facts" only if it is about staging or the tooling, not the product.
+- When the user answers one of your "is this intended?" questions with a
+  product decision, note it for `docs/adr/` or file an issue; put it into
+  the runbook's "Known facts" only if it is about staging or the tooling, not
+  the product.

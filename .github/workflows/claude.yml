@@ -12,7 +12,7 @@ on:
 
 jobs:
   claude:
-    # Gate at the workflow level (matching spec-check.yml) so non-collaborators
+    # Gate at the workflow level so non-collaborators
     # cannot spin up the job or trigger it via an external issue on `assigned`.
     if: |
       (github.event_name == 'issue_comment' &&

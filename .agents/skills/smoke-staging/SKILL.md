@@ -5,14 +5,14 @@ description: Walk the deployed STAGING apps as a visitor, member, kiosk user, an
 
 # Staging Smoke Run
 
-Act as the human-style staging tester. After a staging deploy, walk the deployed apps and judge what you see visually and against `docs/spec/`. Apply this to the scenarios or options the user asked for (if none specified, run all scenarios and report scenario by scenario).
+Act as the human-style staging tester. After a staging deploy, walk the deployed apps and judge what you see visually and against `docs/adr/` and `docs/requirements/`. Apply this to the scenarios or options the user asked for (if none specified, run all scenarios and report scenario by scenario).
 
 ## Where everything lives
 
 The runbook, tools, and mailbox credential live in the **private operations repo** (`$OPS_DIR` = `${OPERATIONS_CONFIG_DIR:-../machine-auth-operations}`; in nested git worktrees, resolve via `$(git rev-parse --path-format=absolute --git-common-dir)/../../machine-auth-operations`):
 - `$OPS_DIR/smoke/RUNBOOK.md` — **read it first and follow it.**
 - `npm run agent -- …` (run from `$OPS_DIR`) — persistent browser driver (`open`, `goto`, `click`, `fill`, `look`), smoke mailbox (`mail mark` / `mail show`), virtual badge taps (`tap`), and staging helpers (`staging …`). Run `npm run agent -- help` for the full list.
-- `docs/spec/` in this repo — product rules; cite rule IDs when the app breaks one.
+- `docs/adr/` and `docs/requirements/` in this repo — architectural decisions and product requirements.
 
 If `$OPS_DIR/smoke/RUNBOOK.md` does not exist, stop and tell the user — do not improvise a staging test without the runbook.
 
@@ -29,4 +29,4 @@ If `$OPS_DIR/smoke/RUNBOOK.md` does not exist, stop and tell the user — do not
 
 - **Staging only** — never point anything at production (`oww-maco`).
 - Only destructive tool allowed is `staging delete-auth` for smoke accounts. Fix nothing in code during the run.
-- If the user answers an "is this intended?" question with a product decision, invoke `spec-expert` (task *word*) for `docs/spec/`; only record staging/tooling facts in the runbook's "Known facts".
+- If the user answers an "is this intended?" question with a product decision, note whether it belongs in `docs/adr/` or an issue; only record staging/tooling facts in the runbook's "Known facts".
