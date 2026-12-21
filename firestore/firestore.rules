@@ -38,6 +38,9 @@ service cloud.firestore {
     // older is history and needs the step-up. A query must bound
     // `closedAt` inside the window or it is refused as a whole; the
     // same-day fee preview asks `getSameDayVisits` instead (#854).
+    // A cancelled visit is not at hand any more: a badge session's listener
+    // on it ends with permission-denied, so the kiosk resets on
+    // cancelVisit's answer (#872).
     function isKioskVisitCheckout(data) {
       return data.status in ['open', 'awaiting_payment'] ||
         (data.status == 'closed' &&
@@ -431,19 +434,25 @@ service cloud.firestore {
       // checkouts take no client writes at all, nor does one awaiting
       // payment (#812: the terminal approved, Wallee hasn't confirmed).
       // The terminal attempt and approval fields are server-only too.
+      // So are the cancellation and correction fields: cancelVisit (#872)
+      // checks that nothing is recorded before it sets them.
       allow update: if isAdmin() ||
         (isCheckoutPrincipalFor(resource.data.userId) &&
          resource.data.status == "open" &&
          !request.resource.data.diff(resource.data).affectedKeys().hasAny([
            'status', 'summary', 'closedAt', 'billRef', 'firebaseUid', 'remindersSent',
-           'paymentMethod', 'terminalAttempts', 'terminalAttemptCount', 'terminalApproval', 'walleeTransactionId'
+           'paymentMethod', 'terminalAttempts', 'terminalAttemptCount', 'terminalApproval', 'walleeTransactionId',
+           'cancelledAt', 'cancelledBy', 'cancellationReason', 'statsFlushedAt',
+           'supersededByCheckoutRef', 'supersedesCheckoutRef'
          ])) ||
         (resource.data.userId == null && isAnonymousAuth() &&
          resource.data.get('firebaseUid', null) == request.auth.uid &&
          resource.data.status == "open" &&
          !request.resource.data.diff(resource.data).affectedKeys().hasAny([
            'status', 'summary', 'closedAt', 'billRef', 'userId', 'firebaseUid', 'remindersSent',
-           'paymentMethod', 'terminalAttempts', 'terminalAttemptCount', 'terminalApproval', 'walleeTransactionId'
+           'paymentMethod', 'terminalAttempts', 'terminalAttemptCount', 'terminalApproval', 'walleeTransactionId',
+           'cancelledAt', 'cancelledBy', 'cancellationReason', 'statsFlushedAt',
+           'supersededByCheckoutRef', 'supersedesCheckoutRef'
          ]));
       allow delete: if isAdmin();
 

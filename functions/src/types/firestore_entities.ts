@@ -241,6 +241,8 @@ export interface CatalogEntity {
 // "cancelled" (ADR-0042): an admin voided this closed visit. The doc stays
 // in place as the as-billed record; a corrected re-issue is a *new* closed
 // checkout linked via `supersededByCheckoutRef` / `supersedesCheckoutRef`.
+// Or its own person cancelled it while it was open and empty (#872): then it
+// has no bill, no `closedAt` and no `statsFlushedAt`.
 // Legacy docs lack the cancellation fields entirely — never filter on
 // `== null`; the `status == "closed"` queries exclude cancelled docs.
 //
@@ -351,14 +353,14 @@ export interface CheckoutEntity {
   // can't self-mute their reminders.
   remindersSent?: Timestamp[];
 
-  // --- Cancellation / corrected re-issue (ADR-0042). Server-only. ---
+  // --- Cancellation (ADR-0042, #872) / corrected re-issue. Server-only. ---
   cancelledAt?: Timestamp | null;
-  cancelledBy?: string | null; // admin uid
+  cancelledBy?: string | null; // uid of the admin, or of the visit's own person
   cancellationReason?: string | null;
   supersededByCheckoutRef?: DocumentReference | null;
   supersedesCheckoutRef?: DocumentReference | null;
   // Explicit `null` on cancelled + replacement checkouts written by the
-  // correction callable; the daily stats export flushes those rows (they
+  // correction callable (never on a visit its person cancelled); the daily stats export flushes those rows (they
   // sit behind the `closedAt` watermark) and stamps the timestamp. Absent
   // on every other doc, so `where("statsFlushedAt", "==", null)` is a
   // precise "pending flush" query.

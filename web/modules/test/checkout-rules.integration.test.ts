@@ -436,6 +436,15 @@ describe("Checkout update: payment method and terminal fields are server-only (#
     ["walleeTransactionId", 123],
     ["paymentMethod", "wallee_terminal"],
     ["paymentMethod", "rechnung"],
+    // Cancelling goes through cancelVisit (#872), corrections through
+    // correctCheckouts (ADR-0042).
+    ["status", "cancelled"],
+    ["cancelledAt", serverTimestamp()],
+    ["cancelledBy", "u1"],
+    ["cancellationReason", "x"],
+    ["statsFlushedAt", null],
+    ["supersededByCheckoutRef", null],
+    ["supersedesCheckoutRef", null],
   ])("owner cannot write %s on their open checkout", async (field, value) => {
     await createOpenCheckout("co-term1", "u1")
     await assertFails(
