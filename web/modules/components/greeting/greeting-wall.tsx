@@ -133,6 +133,8 @@ export function GreetingWall({
     const place = () => {
       if (root.current && target.current) placeOn(root.current, target.current)
     }
+    // The page that follows starts at its top.
+    if (phase === "switching" || phase === "leaving") window.scrollTo(0, 0)
     place()
     window.addEventListener("resize", place)
     return () => window.removeEventListener("resize", place)

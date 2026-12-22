@@ -39,9 +39,11 @@ import {
   holdResetFor,
   isBadgeTakingOver,
   pageIsReplaced,
+  TAP_CHECK_TIMEOUT_MS,
   pendingReset,
   wipeStep,
 } from "./checkout/page-replacement"
+import { settlesWithin } from "@modules/lib/settles-within"
 import { leaveStill, readyForStill } from "./checkout/page-still"
 import {
   BadgePurchaseDialog,
@@ -111,6 +113,8 @@ export async function confirmTagSwitch(deps: {
   /** First name of the visitor whose visit was just started — the next
    * badge's screen confirms it (issue #732). */
   startedHint?: string | null
+  /** Until the badges tapped so far are looked up. */
+  lookups?: () => Promise<unknown>
   /** A guest's visit is thrown away: its last edits needn't be stored. */
   discard?: boolean
   /** Ends the session on this page, should it have to stay for lack of a
@@ -142,6 +146,8 @@ export async function confirmTagSwitch(deps: {
   })
   if (!isNewest()) return
   await readyForStill()
+  // One tapped by now may take over yet.
+  await deps.lookups?.()
   if (!isNewest()) return
   leaveStill()
   pageIsReplaced()
@@ -224,6 +230,8 @@ export function BridgeNfcRouter() {
   // not of the answers. A tap that led nowhere doesn't hold up an older one.
   const tapCount = useRef(0)
   const lastTapUsed = useRef(0)
+  /** Badges being looked up. Only that: what follows may be a switch itself. */
+  const lookups = useRef(new Set<Promise<unknown>>())
   /** Hand-offs under way: a visit is being started for the next badge. */
   const handOffs = useRef(0)
   const startedFor = useRef<string | null>(null)
@@ -248,7 +256,7 @@ export function BridgeNfcRouter() {
     (
       to: Omit<
         Parameters<typeof confirmTagSwitch>[0],
-        "resetSession" | "reload" | "signOut"
+        "resetSession" | "reload" | "signOut" | "lookups"
       >
     ) =>
       confirmTagSwitch({
@@ -257,6 +265,14 @@ export function BridgeNfcRouter() {
         resetSession,
         reload: (target) => window.location.replace(target),
         signOut: () => signOut(auth),
+        lookups: async () => {
+          await settlesWithin(
+            Promise.allSettled([...lookups.current]),
+            TAP_CHECK_TIMEOUT_MS
+          )
+          // Its tap goes first: what it leads to is claimed by then.
+          await new Promise((resolve) => setTimeout(resolve))
+        },
       }),
     [resetSession, auth]
   )
@@ -277,6 +293,15 @@ export function BridgeNfcRouter() {
       }
     }
 
+    const lookUpTag = async (picc: string, cmac: string) => {
+      const bearer = await resolveBridgeBearer()
+      const probeTag = rpcCallable<
+        { picc: string; cmac: string; bearer?: string },
+        { tokenId: string; registered: boolean; badgeVoucher?: string }
+      >(functions, "authCall", "probeTag")
+      return probeTag({ picc, cmac, bearer: bearer ?? undefined })
+    }
+
     /**
      * Mid-session tap: before choosing which confirmation to show, ask the
      * server whether the badge is registered at all — WITHOUT consuming the
@@ -291,16 +316,11 @@ export function BridgeNfcRouter() {
     ) => {
       const overtaken = () => lastTapUsed.current > tap
       try {
-        const bearer = await resolveBridgeBearer()
-        const probeTag = rpcCallable<
-          { picc: string; cmac: string; bearer?: string },
-          { tokenId: string; registered: boolean; badgeVoucher?: string }
-        >(functions, "authCall", "probeTag")
-        const { data } = await probeTag({
-          picc,
-          cmac,
-          bearer: bearer ?? undefined,
-        })
+        const lookup = lookUpTag(picc, cmac)
+        lookups.current.add(lookup)
+        const { data } = await lookup.finally(() =>
+          lookups.current.delete(lookup)
+        )
         if (overtaken()) return
         // As it is now, not at the tap: the person may have gone on to the
         // check-in, or the reset begun.
@@ -612,7 +632,7 @@ export function BridgeNfcRouter() {
               else setSwitching(pendingTag)
               void switchTo({
                 tag: pendingTag,
-                  discard: anonymous,
+                discard: anonymous,
               })
             }}
           >

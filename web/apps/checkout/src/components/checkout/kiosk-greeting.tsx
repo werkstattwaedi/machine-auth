@@ -113,14 +113,11 @@ function GreetingLayer({ menu, children }: KioskGreetingProps) {
     }
   }, [waiting])
 
-  // The wall goes back into the badge field, which has to be on the screen and
-  // to go on looking the same in the page that follows.
+  // The badge field goes on looking the same in the page that follows.
   const page = useRef<HTMLDivElement>(null)
   const goesBack = phase === "leaving" || phase === "switching"
   useLayoutEffect(() => {
-    if (!goesBack) return
-    window.scrollTo(0, 0)
-    alignLoops(page.current)
+    if (goesBack) alignLoops(page.current)
   }, [goesBack])
 
   // Farewells to the person before don't stand over the next one's greeting.
@@ -136,7 +133,7 @@ function GreetingLayer({ menu, children }: KioskGreetingProps) {
   const goFrom = (from: GreetingFlow["phase"], phase: GreetingFlow["phase"]) =>
     setFlow((f) => (f.phase === from ? { ...f, phase } : f))
 
-  const { start, busy, firstName } = useStartVisit({
+  const { start, busy, firstName, mayHaveStarted } = useStartVisit({
     active: isWallUp(phase),
     countdownRunning: phase === "greeting" && countdownRunning,
     unstarted: phase === "greeting" || phase === "visit",
@@ -175,7 +172,8 @@ function GreetingLayer({ menu, children }: KioskGreetingProps) {
     )
   }
   const onCancel = () => {
-    resetWith({ triedHint: firstName })
+    // «Nichts gestartet» only when that is certain.
+    resetWith(mayHaveStarted() ? {} : { triedHint: firstName })
     goFrom("greeting", "leaving")
   }
 
