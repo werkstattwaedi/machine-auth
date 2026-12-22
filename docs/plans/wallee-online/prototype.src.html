@@ -111,7 +111,7 @@ const bills=x=>acc("bills",`<h1>Rechnungen</h1><div class="stats"><div class="ca
  group("nov","Sammelrechnung","01.12.2026<br>RE-4200098"+(x==="failed"?`<br><span class="err">Zahlung nicht abgeschlossen</span>`:""),"86.50",x==="paid"?badge("Bezahlt","g"):x==="checking"?`<span role="status" style="display:flex;gap:8px;align-items:center"><span class="sp"></span>Wird geprüft</span>`:go("bills-wallee","Bezahlen","btn sm"),kid("BL-4200094","27.11.2026","Keramik","18.00")+kid("BL-4200088","19.11.2026","Holz","41.00")+kid("BL-4200081","06.11.2026","Textil, Holz","27.50"))+
  row("Keramik","08.10.2026<br>BL-4200071","18.00",go("bills-wallee","Bezahlen","btn sm"))+
  row("Holz, Metall","14.09.2026<br>RE-4200055","42.50",badge("Bezahlt","g"))+`</div>`);
-const S={
+const S=new Map(Object.entries({
 summary:()=>page(steps(3)+`<div class="list"><div><span>Nutzungsgebühren</span><span>CHF 15.00</span></div><div><span>Materialbezug</span><span>CHF 6.00</span></div><div><span>Trinkgeld/Spende</span><span>CHF 4.00</span></div></div><div class="tot"><span>Total</span><span>CHF 25.00</span></div>`,go("summary","←","btn out")+`<div class="pay"><button class="btn">Auf Rechnung bezahlen</button>${go("wallee","Online bezahlen")}</div>`),
 wallee:()=>ext("25.00",""),
 checking:()=>page(steps(4)+frame("25.00",`<div class="st" role="status"><span class="sp"></span>Zahlung wird geprüft</div>`)),
@@ -119,12 +119,12 @@ paid:()=>page(steps(4)+frame("25.00",`<div class="st" role="status">${tick}Bezah
 failed:()=>page(steps(4)+frame("25.00",`<div class="st" role="status">${cross}Zahlung nicht abgeschlossen</div><div>${go("wallee","Nochmals versuchen")}</div>`),go("summary","← Zurück","btn out")),
 pending:()=>page(steps(4)+frame("25.00",`<div class="st" role="status"><span class="sp"></span>Zahlung wird bestätigt</div><div class="ok">Sobald sie bestätigt ist, kommt die Quittung per E-Mail an <strong>max.muster@example.ch</strong>.</div>`),`<span></span>`+go("bills","Fertig")),
 menu:()=>top_()+`<div class="menu">${nav("")}</div>`,
-bills:()=>bills(""),"bills-wallee":()=>ext("86.50","bills-"),"bills-checking":()=>bills("checking"),"bills-paid":()=>bills("paid"),"bills-failed":()=>bills("failed")};
+bills:()=>bills(""),"bills-wallee":()=>ext("86.50","bills-"),"bills-checking":()=>bills("checking"),"bills-paid":()=>bills("paid"),"bills-failed":()=>bills("failed")}));
 const seg=(id,arr,cur,fn)=>{const e=$(id);e.querySelectorAll("button").forEach(b=>b.remove());for(const[k,t]of arr){const b=document.createElement("button");b.textContent=t;b.setAttribute("aria-pressed",String(k===cur));b.onclick=()=>fn(k);e.append(b)}};
 function show(to,auto){clearTimeout(timer);if(!ids.includes(to))to="summary";s=to;
  if(auto&&to.endsWith("checking"))timer=setTimeout(()=>show(to.replace("checking","paid")),1600);
  if(location.hash.slice(1)!==to)history.replaceState(null,"","#"+to);draw()}
-function draw(){const d=$("dev");d.className=wide?"wide":"";d.innerHTML=S[s]();
+function draw(){const d=$("dev");d.className=wide?"wide":"";d.innerHTML=S.get(s)();
  const[h,...p]=N[s];$("note").innerHTML=`<h2>${h}</h2>`+p.map(x=>`<p>${x}</p>`).join("");
  seg("sw",[["h","Handy"],["d","Desktop"]],wide?"d":"h",k=>{wide=k==="d";draw()});
  seg("s1",VISIT,s,k=>show(k));seg("s2",ACC,s,k=>show(k))}

@@ -1,6 +1,8 @@
 // Copyright Offene Werkstatt Wädenswil
 // SPDX-License-Identifier: MIT
 
+import type { StatementPeriod } from "@oww/shared"
+
 /**
  * Client-side statement parsing + matching for the Rechnungen statement
  * import. Two upload formats resolve to the same shape:
@@ -35,6 +37,8 @@ export interface ParsedStatement {
   entries: StatementEntry[]
   /** Statement period end ("abgeglichen bis"), when present. */
   toDateMs: number | null
+  /** What a bank file covers; empty for a TWINT export, or if it doesn't say. */
+  periods: StatementPeriod[]
 }
 
 /**
@@ -92,10 +96,12 @@ export function parseCamt053(xml: string): ParsedStatement {
   }
 
 
+  const periods = statementPeriods(doc)
   return {
     kind: "camt",
     entries,
-    toDateMs: statementEndMs(doc),
+    periods,
+    toDateMs: periods.length > 0 ? Math.max(...periods.map((p) => p.untilMs)) : null,
   }
 }
 
@@ -106,26 +112,28 @@ function byLocal(root: Element | Document, name: string): Element[] {
 }
 
 /**
- * Up to when the file covers every account in it. A file may hold several
- * statements: consecutive days of one account reach to the last of them,
- * but different accounts only to the one that ends first. Null when an
- * account names no end.
+ * What each statement in the file covers. One that doesn't say is left out.
+ * A statement drawn before its period ended can't hold that day's later
+ * payments, so it counts to the end of the day before.
  */
-function statementEndMs(doc: Document): number | null {
-  const endByAccount = new Map<string, number>()
-  for (const stmt of byLocal(doc, "Stmt")) {
-    const acct = byLocal(stmt, "Acct")[0]
-    const account = acct ? (byLocal(acct, "Id")[0]?.textContent?.trim() ?? "") : ""
-    const period = byLocal(stmt, "FrToDt")[0]
-    const text = period ? byLocal(period, "ToDtTm")[0]?.textContent?.trim() : undefined
-    const end = text ? Date.parse(text) : NaN
-    endByAccount.set(
-      account,
-      Math.max(endByAccount.get(account) ?? -Infinity, Number.isFinite(end) ? end : -Infinity),
-    )
+function statementPeriods(doc: Document): StatementPeriod[] {
+  const time = (root: Element | undefined, name: string): number => {
+    const text = root && byLocal(root, name)[0]?.textContent?.trim()
+    return text ? Date.parse(text) : NaN
   }
-  const earliest = Math.min(...endByAccount.values())
-  return Number.isFinite(earliest) ? earliest : null
+  const fileCreated = time(byLocal(doc, "GrpHdr")[0], "CreDtTm")
+  return byLocal(doc, "Stmt").flatMap((stmt) => {
+    const period = byLocal(stmt, "FrToDt")[0]
+    const fromMs = time(period, "FrDtTm")
+    let untilMs = time(period, "ToDtTm")
+    const ownCreated = time(stmt, "CreDtTm")
+    const created = Number.isNaN(ownCreated) ? fileCreated : ownCreated
+    if (created < untilMs) untilMs = new Date(created).setHours(0, 0, 0, 0) - 1
+    if (!(fromMs <= untilMs)) return []
+    const account = byLocal(stmt, "Acct")[0]
+    const iban = account && byLocal(account, "IBAN")[0]?.textContent?.replace(/\s/g, "")
+    return [{ iban: iban || null, fromMs, untilMs }]
+  })
 }
 
 /**
@@ -182,7 +190,7 @@ export function parseRaiseNowCsv(csv: string): ParsedStatement {
       debtorName,
     })
   }
-  return { kind: "raisenow", entries, toDateMs: latestMs }
+  return { kind: "raisenow", entries, toDateMs: latestMs, periods: [] }
 }
 
 /** RaiseNow "Erstellt" format: `07/05/2026 10:14:26 PM` (MM/DD/YYYY, 12h). */

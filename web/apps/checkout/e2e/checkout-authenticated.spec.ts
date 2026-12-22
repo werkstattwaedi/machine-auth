@@ -124,7 +124,7 @@ test.describe("Authenticated checkout", () => {
     expect(userIdRef.path).toContain("users/")
   })
 
-  // Regression for #361 (header identity must reach the past-usage page) and
+  // Regression for #361 (header identity must reach the bills page) and
   // the "Kontobereich sichtbar machen" handoff: the header identity is now a
   // menu trigger whose entries name the member-area destinations.
   test("wizard header account menu names and reaches the member area", async ({
@@ -181,8 +181,8 @@ test.describe("Authenticated checkout", () => {
       "href",
       "/account/profile",
     )
-    const usageItem = page.getByRole("menuitem", { name: "Rechnungen" })
-    await expect(usageItem).toHaveAttribute("href", "/account/bills")
+    const billsItem = page.getByRole("menuitem", { name: "Rechnungen" })
+    await expect(billsItem).toHaveAttribute("href", "/account/bills")
     await expect(
       page.getByRole("menuitem", { name: "Mitgliedschaft" }),
     ).toHaveAttribute("href", "/account/membership")
@@ -193,9 +193,9 @@ test.describe("Authenticated checkout", () => {
     await expect(menu).not.toBeVisible()
     expect(new URL(page.url()).pathname).toBe("/checkin")
 
-    // Selecting the usage entry lands on the usage page.
+    // Selecting the bills entry lands on the bills page.
     await trigger.click()
-    await usageItem.click()
+    await billsItem.click()
     await page.waitForURL("**/account/bills", { timeout: 10_000 })
     expect(new URL(page.url()).pathname).toBe("/account/bills")
 

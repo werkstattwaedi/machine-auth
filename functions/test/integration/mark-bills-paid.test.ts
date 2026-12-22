@@ -128,9 +128,28 @@ describe("adminRecordStatementImport (integration)", function () {
   const stored = async () =>
     (await getFirestore().doc("config/paymentImport").get()).get("reconciledUntil")?.toMillis();
 
+  const OURS = "CH93 0076 2011 6238 5295 7";
+  let ibanBefore: string | undefined;
+  before(() => {
+    ibanBefore = process.env.PAYMENT_IBAN;
+    process.env.PAYMENT_IBAN = OURS;
+  });
+  after(() => {
+    if (ibanBefore === undefined) delete process.env.PAYMENT_IBAN;
+    else process.env.PAYMENT_IBAN = ibanBefore;
+  });
+
+  const period = (from: string, until: string, iban: string | null = "CH9300762011623852957") => ({
+    iban,
+    fromMs: Date.parse(`${from}T00:00:00Z`),
+    untilMs: Date.parse(`${until}T23:59:59Z`),
+  });
+  const record = (...periods: object[]) =>
+    adminRecordStatementImportHandler(adminRequest({ periods }));
+
   it("requires the admin claim", async () => {
     const request = {
-      data: { untilMs: Date.parse("2026-06-30T23:59:59Z") },
+      data: { periods: [period("2026-06-01", "2026-06-30")] },
       auth: { uid: "user1", token: {} },
     } as unknown as CallableRequest<unknown>;
     try {
@@ -142,30 +161,59 @@ describe("adminRecordStatementImport (integration)", function () {
     expect(await stored()).to.equal(undefined);
   });
 
-  it("moves forward and never back", async () => {
-    const may = Date.parse("2026-05-31T23:59:59Z");
-    const june = Date.parse("2026-06-30T23:59:59Z");
-    await adminRecordStatementImportHandler(adminRequest({ untilMs: may }));
-    expect(await stored()).to.equal(may);
-    await adminRecordStatementImportHandler(adminRequest({ untilMs: june }));
-    const again = await adminRecordStatementImportHandler(adminRequest({ untilMs: may }));
-    expect(again.reconciledUntilMs).to.equal(june);
-    expect(await stored()).to.equal(june);
+  it("moves on with the next statement and never back", async () => {
+    const may = period("2026-05-01", "2026-05-31");
+    const june = period("2026-06-01", "2026-06-30");
+    await record(may);
+    expect(await stored()).to.equal(may.untilMs);
+    await record(june);
+    const again = await record(may);
+    expect(again).to.deep.equal({ outcome: "recorded", reconciledUntilMs: june.untilMs });
+    expect(await stored()).to.equal(june.untilMs);
+  });
+
+  it("stops at a statement nobody imported, between files and inside one", async () => {
+    const june = period("2026-06-01", "2026-06-30");
+    const august = period("2026-08-01", "2026-08-31");
+    await record(june);
+    expect(await record(august)).to.deep.equal({
+      outcome: "gap",
+      reconciledUntilMs: june.untilMs,
+    });
+    expect(await stored()).to.equal(june.untilMs);
+    const july = period("2026-07-01", "2026-07-31");
+    expect((await record(august, july)).reconciledUntilMs).to.equal(august.untilMs);
+  });
+
+  it("notices a single missing day", async () => {
+    await record(period("2026-06-01", "2026-06-30"));
+    expect((await record(period("2026-07-02", "2026-07-31"))).outcome).to.equal("gap");
+  });
+
+  it("ignores a statement of another account", async () => {
+    const other = period("2026-06-01", "2026-06-30", "CH5604835012345678009");
+    expect((await record(other)).outcome).to.equal("other-account");
+    expect(await stored()).to.equal(undefined);
   });
 
   it("never claims payments that haven't happened yet", async () => {
-    const tomorrow = Date.now() + 24 * 60 * 60 * 1000;
-    const result = await adminRecordStatementImportHandler(adminRequest({ untilMs: tomorrow }));
+    const now = Date.now();
+    const result = await record({
+      iban: OURS,
+      fromMs: now - 1000,
+      untilMs: now + 24 * 60 * 60 * 1000,
+    });
     expect(result.reconciledUntilMs).to.be.at.most(Date.now());
   });
 
-  it("rejects a missing or nonsense date", async () => {
-    for (const untilMs of [undefined, null, NaN, 0, "2026-06-30"]) {
+  it("rejects missing or nonsense periods", async () => {
+    const june = period("2026-06-01", "2026-06-30");
+    for (const periods of [undefined, [], [null], [{ ...june, untilMs: "x" }], [{ ...june, fromMs: 0 }]]) {
       try {
-        await adminRecordStatementImportHandler(adminRequest({ untilMs }));
+        await adminRecordStatementImportHandler(adminRequest({ periods }));
         expect.fail("should have thrown");
       } catch (err) {
-        expect(String(err)).to.contain("untilMs");
+        expect(String(err)).to.contain("periods[]");
       }
     }
   });

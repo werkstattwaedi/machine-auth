@@ -1,7 +1,12 @@
 // Copyright Offene Werkstatt Wädenswil
 // SPDX-License-Identifier: MIT
 
-import { awaitsSammelrechnung, isCollectedBeleg } from "@oww/shared"
+import {
+  WORKSHOP_LABELS,
+  awaitsSammelrechnung,
+  isCollectedBeleg,
+  isWorkshopId,
+} from "@oww/shared"
 import type { BillDoc, CheckoutDoc } from "@modules/lib/firestore-entities"
 
 export type BillRow = BillDoc & { id: string }
@@ -51,6 +56,6 @@ export function isOpenBill(bill: BillDoc): boolean {
 
 export function workshopNames(checkout: Pick<CheckoutDoc, "workshopsVisited"> | undefined): string {
   return (checkout?.workshopsVisited ?? [])
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .map((w) => (isWorkshopId(w) ? WORKSHOP_LABELS[w] : w))
     .join(", ")
 }

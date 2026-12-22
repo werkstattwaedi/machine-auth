@@ -48,10 +48,10 @@ Same principle as the terminal (ADR-0051): **the checkout stays open until Walle
 - **Rule:** payable online when the bill is the person's own, unpaid, not cancelled, not a Beleg waiting for the Sammelrechnung, and **created before the end of the last imported bank statement** (`reconciledUntil`).
   - Why: a newer bill may already be paid by bank transfer without us knowing.
   - A newer bill shows the button disabled, with the reason in a tooltip.
-- **`reconciledUntil` doesn't exist yet.** The import page reads the statement's end date (`toDateMs` in `camt.ts`) and only displays it. It must be stored:
-  - written by the server when an admin completes an import, never moved backwards;
-  - also when a statement matches no bill: today the "buchen" button only appears with at least one match;
-  - a statement without an end date doesn't move it.
+- **`reconciledUntil`** is stored by the statement import (`adminRecordStatementImport`):
+  - only from statements of the account on our invoices, also when nothing matched;
+  - it stops at a missing statement, so a forgotten month can't count as booked;
+  - a statement drawn during the day counts to the end of the day before.
 - `prepareBillPayment(billId)` checks the rule on the server and creates the transaction. Reference `{P|S}-bill-{billId}-{n}`.
 - Settling sets `paidAt`, `paidVia: "wallee_web"` and the transaction id. `paymentMethod` and `document` stay as committed (ADR-0052).
 - The person returns to "Rechnungen"; the result shows in the bill's row.
@@ -85,10 +85,10 @@ Same principle as the terminal (ADR-0051): **the checkout stays open until Walle
 
 - Space, application user and key are already configured per environment, so moving staging is a config, secret and webhook change.
 - The config holds **one** space per environment. Staging's terminal and online payments therefore move together. Until the terminal moves, staging stays in the shared space and pays 5 Rappen; the `S` prefix keeps those apart from production.
-- The test space has a test processor. Active: credit/debit card, PostFinance Card, TWINT, PostFinance Pay. Staging's existing application user and key have admin rights there.
+- The test space has a test processor. Active: credit/debit card, PostFinance Card, TWINT, PostFinance Pay. Staging's existing application user and key work there.
 - The API lists a Mastercard connector but none for Visa. The regular space has both.
 - Not set up yet: the webhook (`scripts/wallee-webhook-setup.ts`).
-- **Production must refuse any transaction authorized in Wallee's `TEST` environment** and create its transactions with `FORCE_PRODUCTION_ENVIRONMENT`. In the regular space, a simulated TWINT payment ("Erfolg simulieren" on a normal phone) ended `FULFILL` like a real one. The field to check is `authorizationEnvironment`; `environment` said `LIVE` even for test payments.
+- **Production must refuse any transaction authorized in Wallee's `TEST` environment** and create its transactions with `FORCE_PRODUCTION_ENVIRONMENT`. The field to check is `authorizationEnvironment`; `environment` reads `LIVE` even for test payments.
 
 Ask Wallee support for: the move of the staging terminal to this space.
 
@@ -125,9 +125,7 @@ The privacy and stats tests carry `raisenow` fixtures and change with step 4. A 
 - A card payment can still be `AUTHORIZED` when the person returns. The return page must wait briefly instead of reporting a failure.
 
 Still open:
-1. **The regular space is not live for online payments yet.** With live mode forced, Wallee offers no method at all, card included; without it, the methods shown can be simulated ones. TWINT isn't activated yet; the card acquirers show as active, so ask Wallee what is missing for card online.
-   - The space still has the "Test" (9) and "Simulator" (8) connectors active beside the 12 of "Wallee All In One - PayFac". Only PayFac should remain; Mike has asked Wallee support.
-   - Removing them may not be enough: the PayFac connectors read as active and usable, yet none is offered in forced live mode. Ask support whether PayFac is enabled for live e-commerce.
+1. The regular space isn't set up for live online payments yet; Mike is in contact with Wallee.
    - Building and testing don't depend on it.
    - Card can go live before TWINT. Turn RaiseNow off only when TWINT works, or nobody can pay by TWINT on their own device.
    - Once TWINT is live: does the app open on an iPhone and an Android phone, and which browser comes back?

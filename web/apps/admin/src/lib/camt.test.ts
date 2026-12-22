@@ -259,26 +259,47 @@ const scorFor7 = (() => {
   throw new Error("unreachable")
 })()
 
-describe("parseCamt053 with several statements", () => {
-  const stmt = (iban: string, to: string | null) =>
-    `<Stmt><Acct><Id><IBAN>${iban}</IBAN></Id></Acct>${
-      to ? `<FrToDt><ToDtTm>${to}</ToDtTm></FrToDt>` : ""
-    }</Stmt>`
-  const endOf = (...stmts: string[]) =>
+describe("what a bank file covers", () => {
+  const file = (body: string, created?: string) =>
     parseCamt053(
-      `<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.08"><BkToCstmrStmt>${stmts.join("")}</BkToCstmrStmt></Document>`,
-    ).toDateMs
+      `<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.08"><BkToCstmrStmt>${
+        created ? `<GrpHdr><CreDtTm>${created}</CreDtTm></GrpHdr>` : ""
+      }${body}</BkToCstmrStmt></Document>`,
+    ).periods
+  const stmt = (from: string, to: string) =>
+    `<Stmt><FrToDt><FrDtTm>${from}</FrDtTm><ToDtTm>${to}</ToDtTm></FrToDt>` +
+    `<Acct><Id><IBAN>CH93 0076 2011 6238 5295 7</IBAN></Id></Acct></Stmt>`
 
-  it("reaches to an account's last day, in any order", () => {
-    expect(endOf(stmt("A", "2026-06-02T23:59:59Z"), stmt("A", "2026-06-01T23:59:59Z"))).toBe(
-      Date.parse("2026-06-02T23:59:59Z"),
+  it("lists each statement with its account", () => {
+    expect(
+      file(
+        stmt("2026-06-01T00:00:00", "2026-06-01T23:59:59") +
+          stmt("2026-06-02T00:00:00", "2026-06-02T23:59:59"),
+        "2026-06-03T04:00:00",
+      ),
+    ).toEqual([
+      {
+        iban: "CH9300762011623852957",
+        fromMs: Date.parse("2026-06-01T00:00:00"),
+        untilMs: Date.parse("2026-06-01T23:59:59"),
+      },
+      {
+        iban: "CH9300762011623852957",
+        fromMs: Date.parse("2026-06-02T00:00:00"),
+        untilMs: Date.parse("2026-06-02T23:59:59"),
+      },
+    ])
+  })
+
+  it("counts only finished days when drawn during the last one", () => {
+    const [period] = file(stmt("2026-06-01T00:00:00", "2026-06-30T23:59:59"), "2026-06-30T10:00:00")
+    expect(period.untilMs).toBe(Date.parse("2026-06-30T00:00:00") - 1)
+    expect(file(stmt("2026-06-30T00:00:00", "2026-06-30T23:59:59"), "2026-06-30T10:00:00")).toEqual(
+      [],
     )
   })
 
-  it("reaches only as far as the account that ends first", () => {
-    expect(endOf(stmt("A", "2026-06-30T23:59:59Z"), stmt("B", "2026-06-15T23:59:59Z"))).toBe(
-      Date.parse("2026-06-15T23:59:59Z"),
-    )
-    expect(endOf(stmt("A", "2026-06-30T23:59:59Z"), stmt("B", null))).toBeNull()
+  it("leaves out a statement without a period", () => {
+    expect(file("<Stmt></Stmt>")).toEqual([])
   })
 })

@@ -231,13 +231,10 @@ describe("Bills page", () => {
 
     renderBillsPage()
 
-    // Both the mobile <ul> and desktop <table> layouts render in the DOM
-    // (CSS visibility-only); JSDOM doesn't apply media queries, so the
-    // bill text appears twice. Issue #215 fix.
     await waitFor(() => {
-      expect(screen.getAllByText("RE-000042").length).toBeGreaterThan(0)
+      expect(screen.getByText("RE-000042")).toBeInTheDocument()
     })
-    expect(screen.getAllByText("Bezahlt (TWINT)").length).toBeGreaterThan(0)
+    expect(screen.getByText("Bezahlt (TWINT)")).toBeInTheDocument()
   })
 
   it("renders a cancelled bill as 'Storniert' and keeps it out of the open total (ADR-0042)", async () => {
@@ -269,11 +266,11 @@ describe("Bills page", () => {
     renderBillsPage()
 
     await waitFor(() => {
-      expect(screen.getAllByText("Storniert").length).toBeGreaterThan(0)
+      expect(screen.getByText("Storniert")).toBeInTheDocument()
     })
     // The cancelled original and the open re-issue are both listed.
-    expect(screen.getAllByText("RE-000042").length).toBeGreaterThan(0)
-    expect(screen.getAllByText("RE-000042-1").length).toBeGreaterThan(0)
+    expect(screen.getByText("RE-000042")).toBeInTheDocument()
+    expect(screen.getByText("RE-000042-1")).toBeInTheDocument()
     // Only the open bill counts: CHF 10.00, not 85.50.
     expect(screen.queryByText(/85[.,]50/)).toBeNull()
   })
@@ -295,11 +292,10 @@ describe("Bills page", () => {
     renderBillsPage()
 
     await waitFor(() => {
-      expect(screen.getAllByText("RE-000010").length).toBeGreaterThan(0)
+      expect(screen.getByText("RE-000010")).toBeInTheDocument()
     })
-    // "Offen" appears as the stat-card label and once per layout (mobile
-    // + desktop) — assert at least one occurrence.
-    expect(screen.getAllByText("Offen").length).toBeGreaterThan(0)
+    // The tile, the filter and the row.
+    expect(screen.getAllByText("Offen")).toHaveLength(3)
   })
 
   it("renders a Beleg with a BL-… reference and a 'Beleg' badge, not 'Offen' (#405)", async () => {
@@ -322,12 +318,12 @@ describe("Bills page", () => {
     renderBillsPage()
 
     await waitFor(() => {
-      expect(screen.getAllByText("BL-000023").length).toBeGreaterThan(0)
+      expect(screen.getByText("BL-000023")).toBeInTheDocument()
     })
     // Reference uses the Beleg prefix, never the invoice prefix.
     expect(screen.queryByText("RE-000023")).not.toBeInTheDocument()
     // Neutral "Beleg" badge instead of the payable "Offen" status.
-    expect(screen.getAllByText("Beleg").length).toBeGreaterThan(0)
+    expect(screen.getByText("Beleg")).toBeInTheDocument()
     // A Beleg is not payable: the "Offen" stat shows CHF 0.00 (the only
     // bill is a Beleg, which must not be counted). Note "Offen" the word
     // still appears as the stat-card label and the filter pill, so we
@@ -398,6 +394,34 @@ describe("Bills page", () => {
     expect(screen.queryByTestId("upcoming-sammelrechnung")).not.toBeInTheDocument()
   })
 
+  it("calls a free visit paid, without a channel", async () => {
+    seedBill("free", 1000, 0, { document: "beleg", paymentMethod: null, paidAt: new Date(), paidVia: "free" })
+    renderBillsPage()
+    const row = await screen.findByTestId("bills")
+    expect(row).toHaveTextContent("Bezahlt")
+    expect(row).not.toHaveTextContent("free")
+  })
+
+  it("recognises an old Sammelrechnung that collected a single visit", async () => {
+    seedVisit("co1", ["holz"])
+    const checkouts = [fakeDb.doc("checkouts", "co1")]
+    seedBill("old", 1000, 20, { document: "rechnung", paymentMethod: "rechnung", checkouts })
+    seedBill("bl", 900, 20, {
+      ...beleg,
+      checkouts,
+      aggregatedIntoBillRef: fakeDb.doc("bills", "old"),
+    })
+    renderBillsPage()
+    expect(await screen.findByRole("button", { name: /Sammelrechnung/ })).toBeInTheDocument()
+    expect(screen.queryByText("Holz")).not.toBeInTheDocument()
+  })
+
+  it("dates the next Sammelrechnung by the month its Belege are from", async () => {
+    seedBill("bl", 900, 20, { ...beleg, created: new Date(2026, 11, 20) })
+    renderBillsPage()
+    expect(await screen.findByTestId("upcoming-sammelrechnung")).toHaveTextContent("1. Januar")
+  })
+
   it("names a membership bill, bought or renewed", async () => {
     mockAuthReturn = {
       ...mockAuthReturn,
@@ -462,10 +486,9 @@ describe("Bills page", () => {
     renderBillsPage()
 
     await waitFor(() => {
-      expect(screen.getAllByText("RE-000005").length).toBeGreaterThan(0)
+      expect(screen.getByText("RE-000005")).toBeInTheDocument()
     })
 
-    // Mobile + desktop layouts both render — pick the first download button.
     const downloadBtn = screen.getAllByRole("button", {
       name: "PDF herunterladen",
     })[0]
@@ -508,7 +531,7 @@ describe("Bills page", () => {
     renderBillsPage()
 
     await waitFor(() => {
-      expect(screen.getAllByText("RE-000007").length).toBeGreaterThan(0)
+      expect(screen.getByText("RE-000007")).toBeInTheDocument()
     })
 
     const downloadBtn = screen.getAllByRole("button", {
@@ -557,7 +580,7 @@ describe("Bills page", () => {
     renderBillsPage()
 
     await waitFor(() => {
-      expect(screen.getAllByText("RE-000099").length).toBeGreaterThan(0)
+      expect(screen.getByText("RE-000099")).toBeInTheDocument()
     })
 
     expect(
@@ -582,7 +605,7 @@ describe("Bills page", () => {
     renderBillsPage()
 
     await waitFor(() => {
-      expect(screen.getAllByText("RE-000098").length).toBeGreaterThan(0)
+      expect(screen.getByText("RE-000098")).toBeInTheDocument()
     })
 
     expect(

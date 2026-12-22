@@ -33,7 +33,9 @@ export const Route = createFileRoute("/_authenticated/account/bills")({
   component: BillsPage,
 })
 
-const paidViaLabel: Partial<Record<PaidVia, string>> = {
+/** Null: "Bezahlt" says it all. */
+const paidViaLabel: Record<PaidVia, string | null> = {
+  free: null,
   raisenow: "TWINT",
   ebanking: "E-Banking",
   wallee_terminal: "Karte/TWINT",
@@ -163,7 +165,9 @@ function BillsContent({ userDoc }: { userDoc: UserDoc }) {
             <Panel testId="upcoming-sammelrechnung">
               <Row
                 title="Nächste Sammelrechnung"
-                details={[firstOfNextMonth()]}
+                // After the oldest Beleg's month: on the 1st, before the run,
+                // that is today.
+                details={[firstOfNextMonth(toJsDate(upcoming.at(-1)?.created) ?? undefined)]}
                 amount={sumOf(upcoming)}
                 belege={upcoming}
                 titleOf={titleOf}
@@ -195,7 +199,11 @@ function BillsContent({ userDoc }: { userDoc: UserDoc }) {
               {shownGroups.map(({ bill, belege }) => (
                 <Row
                   key={bill.id}
-                  title={titleOf(bill)}
+                  // One from before ADR-0052 that collected a single visit is
+                  // stored as a plain Rechnung.
+                  title={
+                    belege.length > 0 ? BILL_DOCUMENT_INFO.sammelrechnung.label : titleOf(bill)
+                  }
                   details={[formatDate(bill.created), formatBillReference(bill)]}
                   amount={bill.amount}
                   status={<BillStatusBadge bill={bill} />}
@@ -390,9 +398,7 @@ function BillStatusBadge({ bill }: { bill: BillDoc }) {
     return (
       <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100 border-transparent">
         Bezahlt
-        {bill.paidVia
-          ? ` (${paidViaLabel[bill.paidVia] ?? bill.paidVia})`
-          : ""}
+        {bill.paidVia && paidViaLabel[bill.paidVia] ? ` (${paidViaLabel[bill.paidVia]})` : ""}
       </Badge>
     )
   }

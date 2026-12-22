@@ -39,17 +39,31 @@ export interface MarkBillsPaidResult {
   rejected: string[]
 }
 
-/**
- * Wire contract of `adminRecordStatementImport` (billingCall): a bank
- * statement was gone through, so payments up to `untilMs` are booked.
- */
-export interface RecordStatementImportRequest {
+/** What one statement of a bank file covers. */
+export interface StatementPeriod {
+  /** The account it is about, without spaces; null when the file names none. */
+  iban: string | null
+  fromMs: number
   untilMs: number
 }
 
+/**
+ * Wire contract of `adminRecordStatementImport` (billingCall): the admin went
+ * through these statements — what matched is booked, what didn't is listed
+ * for booking by hand.
+ */
+export interface RecordStatementImportRequest {
+  periods: StatementPeriod[]
+}
+
 export interface RecordStatementImportResult {
-  /** Where the bills are reconciled up to now — an older statement never moves it back. */
-  reconciledUntilMs: number
+  /**
+   * `gap`: a statement before (part of) these is missing, the date stops
+   * there. `other-account`: none is about the account our invoices name.
+   */
+  outcome: "recorded" | "gap" | "other-account"
+  /** Up to when statements have been gone through without a gap. */
+  reconciledUntilMs: number | null
 }
 
 // ── correctCheckouts (ADR-0042) ────────────────────────────────────────────
