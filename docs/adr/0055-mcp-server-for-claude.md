@@ -1,6 +1,6 @@
 # ADR-0055: An MCP Server Gives Claude Access by Account and Capability
 
-**Status:** Proposed
+**Status:** Accepted
 
 **Date:** 2026-12-22
 
@@ -36,16 +36,18 @@ Four things shape the solution:
 
 **One remote MCP server per environment, on its own domain.** It is a
 function in `europe-west6` behind Firebase Hosting: `mcp.werkstattwaedi.ch`
-for production and a separate domain for staging. The MCP endpoint, the
-sign-in endpoints and the approval page share that domain, which keeps the
-OAuth discovery documents away from the web apps' catch-all rewrites. The
-server is stateless and calls our own server code; it never gives out raw
+for production and a separate domain for staging. The MCP endpoint and the
+OAuth endpoints share that domain, which keeps the discovery documents away
+from the web apps' catch-all rewrites. The approval page itself is a page of
+the admin app, where only admins can connect today anyway; a third web app
+would be one more origin to build and protect. The server is stateless and calls our own server code; it never gives out raw
 Firestore or SQL access.
 
 **The person signs in and approves; Claude gets a limited token.** We run a
 small OAuth authorization server for this one resource:
 
-- Claude opens the approval page. The person signs in with their existing
+- Claude opens the sign-in address, which redirects to the approval page. The
+  person signs in with their existing
   account and sees the app, the environment and what it may do.
 - Only the published client identities of claude.ai and Claude Code are
   accepted; there is no open client registration. This limits where a token
@@ -107,9 +109,9 @@ the admin app reads Firestore directly (ADR-0023); the field list is its gate.
 
 - Each collection has a list of fields that may be shown as they are, such as
   amounts, dates, statuses and bill numbers. Every other value, including
-  document ids, is
-  replaced by an encrypted handle, written `person_7k2f…` here. A new field is a handle until
-  someone decides otherwise, and an empty value stays visibly empty.
+  document ids, is replaced by an encrypted handle, written `person_7k2f…`
+  here. A new field is a handle until someone decides otherwise, and an empty
+  value stays visibly empty.
 - Handles belong to a *query session*, which has one random key. The server
   encrypts with that key and can decrypt a handle again, so it stores the key
   and no table of handles.
