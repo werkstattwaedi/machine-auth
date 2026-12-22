@@ -15,6 +15,7 @@ import { getInvoiceDownloadUrlHandler } from "./get_invoice_download_url";
 import { closeCheckoutAndGetPaymentHandler } from "./close_checkout_and_get_payment";
 import { prepareTerminalPaymentHandler, reportTerminalApprovalHandler } from "./terminal_payment";
 import { adminMarkBillsPaidHandler } from "./mark_bills_paid";
+import { adminRecordStatementImportHandler } from "./record_statement_import";
 import { correctCheckoutsHandler } from "./correct_checkouts";
 import { cancelVisitHandler } from "../checkout/cancel_visit";
 import { addBadgeToCheckoutHandler } from "../badge/purchase";
@@ -35,6 +36,7 @@ const HANDLERS: Record<string, RpcHandler> = {
   // The person cancels their own visit with nothing recorded (#872).
   cancelVisit: cancelVisitHandler,
   adminMarkBillsPaid: adminMarkBillsPaidHandler,
+  adminRecordStatementImport: adminRecordStatementImportHandler,
   correctCheckouts: correctCheckoutsHandler,
 
   addBadgeToCheckout: addBadgeToCheckoutHandler,

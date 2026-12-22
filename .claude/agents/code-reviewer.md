@@ -1,7 +1,7 @@
 ---
 name: code-reviewer
 description: Review code changes (staged, unstaged, or specific files) for quality and consistency with project documentation.
-model: sonnet
+model: opus
 color: yellow
 ---
 

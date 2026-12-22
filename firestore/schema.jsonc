@@ -391,6 +391,13 @@
     "clients": {
       "minVersion": "string | null" // e.g. "2026.11.4"
     },
+    // How far bank statements have been imported. Function-written
+    // (adminRecordStatementImport), never moves back. Holds no person's data:
+    // config docs are publicly readable.
+    "paymentImport": {
+      "reconciledUntil": "timestamp",
+      "modifiedAt": "timestamp"
+    },
     // Kiosk greetings (#872). All three function-written, admin-readable.
     "greetings": {
       "howto": "string", // The newcomers' line under the greeting

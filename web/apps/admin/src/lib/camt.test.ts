@@ -258,3 +258,48 @@ const scorFor7 = (() => {
   }
   throw new Error("unreachable")
 })()
+
+describe("what a bank file covers", () => {
+  const file = (body: string, created?: string) =>
+    parseCamt053(
+      `<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.08"><BkToCstmrStmt>${
+        created ? `<GrpHdr><CreDtTm>${created}</CreDtTm></GrpHdr>` : ""
+      }${body}</BkToCstmrStmt></Document>`,
+    ).periods
+  const stmt = (from: string, to: string) =>
+    `<Stmt><FrToDt><FrDtTm>${from}</FrDtTm><ToDtTm>${to}</ToDtTm></FrToDt>` +
+    `<Acct><Id><IBAN>CH93 0076 2011 6238 5295 7</IBAN></Id></Acct></Stmt>`
+
+  it("lists each statement with its account", () => {
+    expect(
+      file(
+        stmt("2026-06-01T00:00:00", "2026-06-01T23:59:59") +
+          stmt("2026-06-02T00:00:00", "2026-06-02T23:59:59"),
+        "2026-06-03T04:00:00",
+      ),
+    ).toEqual([
+      {
+        iban: "CH9300762011623852957",
+        fromMs: Date.parse("2026-06-01T00:00:00"),
+        untilMs: Date.parse("2026-06-01T23:59:59"),
+      },
+      {
+        iban: "CH9300762011623852957",
+        fromMs: Date.parse("2026-06-02T00:00:00"),
+        untilMs: Date.parse("2026-06-02T23:59:59"),
+      },
+    ])
+  })
+
+  it("counts only finished days when drawn during the last one", () => {
+    const [period] = file(stmt("2026-06-01T00:00:00", "2026-06-30T23:59:59"), "2026-06-30T10:00:00")
+    expect(period.untilMs).toBe(Date.parse("2026-06-30T00:00:00") - 1)
+    expect(file(stmt("2026-06-30T00:00:00", "2026-06-30T23:59:59"), "2026-06-30T10:00:00")).toEqual(
+      [],
+    )
+  })
+
+  it("leaves out a statement without a period", () => {
+    expect(file("<Stmt></Stmt>")).toEqual([])
+  })
+})

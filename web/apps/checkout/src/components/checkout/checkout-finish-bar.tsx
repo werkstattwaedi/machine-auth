@@ -7,7 +7,7 @@
  *    person (KIO-8). While held (the QR slip was unfolded — someone is
  *    scanning it; a TWINT payment still runs in the overlay) "Fertig"
  *    waits for a tap instead;
- *  - own device, signed in: "Fertig" without a countdown, to "Meine Besuche";
+ *  - own device, signed in: "Fertig" without a countdown, to "Rechnungen";
  *  - own device without an account: nothing to go to, just a line saying
  *    the window can be closed.
  */

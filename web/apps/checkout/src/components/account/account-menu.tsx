@@ -13,13 +13,13 @@
  */
 
 import { useNavigate } from "@tanstack/react-router"
-import { BadgeCheck, History, User } from "lucide-react"
+import { BadgeCheck, ReceiptText, User } from "lucide-react"
 import { AppMenu, type AppMenuEntry } from "@modules/components/app-header/app-menu"
 import { useKioskElevation } from "@/components/checkout/kiosk-elevation-dialog"
 import { useWizardContext } from "@/components/checkout/wizard-context"
 import { HELP_MENU_ENTRY } from "@/lib/help-links"
 
-type AccountRoute = "/account/profile" | "/account/membership" | "/account/usage"
+type AccountRoute = "/account/profile" | "/account/membership" | "/account/bills"
 
 export interface AccountMenuProps {
   /** Display name shown in the trigger and the menu header. */
@@ -52,7 +52,7 @@ export function AccountMenu({
       : { label, icon, to }
 
   const profile = entry("/account/profile", User, "Profil")
-  const usage = entry("/account/usage", History, "Nutzungsverlauf")
+  const bills = entry("/account/bills", ReceiptText, "Rechnungen")
   const membership = entry("/account/membership", BadgeCheck, "Mitgliedschaft")
 
   return (
@@ -60,8 +60,8 @@ export function AccountMenu({
       identity={{ name, email, userId }}
       // Desktop dropdown: the profile leads because it names the person in
       // the header. The mobile sheet follows the member-area sidebar order.
-      menuItems={[profile, usage, membership]}
-      navItems={[usage, membership, profile]}
+      menuItems={[profile, bills, membership]}
+      navItems={[bills, membership, profile]}
       helpItems={[HELP_MENU_ENTRY]}
       onSignOut={() => void startOver()}
     />

@@ -633,8 +633,8 @@ export function WizardProvider({
 
   // Same-day usage-fee waiver preview (issue #268, ADR-0050): the owner's
   // visits closed since the start of this visit's opening business day —
-  // an earlier visit opened that day can't have closed before it. Same
-  // index as the account usage page (userId, status, closedAt desc).
+  // an earlier visit opened that day can't have closed before it. Uses the
+  // index (userId, status, closedAt desc).
   //
   // A plain badge session can't run these queries: the rules hold it to the
   // visit at hand (#854), and a checkout left open since an earlier day

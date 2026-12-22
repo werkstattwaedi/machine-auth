@@ -8,12 +8,13 @@
 import { billStatus } from "@oww/shared"
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
 import { useMemo, useState } from "react"
-import { where, orderBy, limit } from "firebase/firestore"
+import { where, limit } from "firebase/firestore"
 import { useCollection } from "@modules/lib/firestore"
 import { useDb } from "@modules/lib/firebase-context"
 import { billsCollection, userRef } from "@modules/lib/firestore-helpers"
 import { useLookup, resolveRef } from "@modules/lib/lookup"
 import { PageLoading } from "@modules/components/page-loading"
+import { QueryError } from "@modules/components/query-error"
 import { PageHeader } from "@/components/admin/page-header"
 import { ActiveFilterChip } from "@/components/admin/active-filter-chip"
 import { FilterPills } from "@/components/admin/filter-pills"
@@ -21,7 +22,8 @@ import { BulkBar } from "@/components/admin/bulk-bar"
 import { StatCards } from "@/components/admin/stat-cards"
 import { MarkPaidDialog } from "@/components/admin/mark-paid-dialog"
 import { BillStatusBadge } from "@/components/admin/bill-status-badge"
-import { billTotals } from "@/lib/bill-status"
+import { billTotals, monthStartMs } from "@/lib/bill-status"
+import { useBills } from "@/lib/use-bills"
 import {
   formatBillReference,
   formatCHF,
@@ -129,12 +131,18 @@ function InvoicesContent({
   const [markPaidOpen, setMarkPaidOpen] = useState(false)
   const [search, setSearch] = useState("")
 
-  const constraints = userId
-    ? [where("userId", "==", userRef(db, userId)), limit(500)]
-    : [orderBy("created", "desc"), limit(300)]
-  const { data, loading } = useCollection(billsCollection(db), ...constraints)
-
   const nowMs = Date.now()
+  const ofPerson = useCollection(
+    userId ? billsCollection(db) : null,
+    ...(userId ? [where("userId", "==", userRef(db, userId)), limit(500)] : []),
+  )
+  const ofEveryone = useBills({
+    recent: 300,
+    paidSinceMs: monthStartMs(nowMs),
+    enabled: !userId,
+  })
+  const { data, loading, error } = userId ? ofPerson : ofEveryone
+
   const rows = useMemo(() => {
     const needle = search.trim().toLowerCase()
     return data
@@ -159,6 +167,8 @@ function InvoicesContent({
   }, [data, statusFilter, search, users])
 
   if (loading) return <PageLoading />
+  // Part of the bills would read as "nothing overdue".
+  if (error) return <QueryError context="invoices" />
 
   const totals = billTotals(data, nowMs)
   const selectedRows = rows.filter((r) => selected.has(r.id))

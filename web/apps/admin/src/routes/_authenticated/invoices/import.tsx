@@ -9,13 +9,17 @@
 
 import { createFileRoute } from "@tanstack/react-router"
 import { useMemo, useState } from "react"
-import { orderBy, limit } from "firebase/firestore"
-import { useCollection } from "@modules/lib/firestore"
-import { useDb, useFunctions } from "@modules/lib/firebase-context"
-import { billsCollection } from "@modules/lib/firestore-helpers"
+import { useFunctions } from "@modules/lib/firebase-context"
 import { useAsyncMutation } from "@modules/hooks/use-async-mutation"
-import { bookBillsPaid, type MarkBillsPaidResult } from "@/lib/book-bills"
+import {
+  bookBillsPaid,
+  recordStatementImport,
+  type MarkBillsPaidResult,
+} from "@/lib/book-bills"
+import type { RecordStatementImportResult } from "@oww/shared"
+import { useBills } from "@/lib/use-bills"
 import { PageLoading } from "@modules/components/page-loading"
+import { QueryError } from "@modules/components/query-error"
 import { PageHeader } from "@/components/admin/page-header"
 import { BulkBar } from "@/components/admin/bulk-bar"
 import { StatCards } from "@/components/admin/stat-cards"
@@ -53,7 +57,6 @@ export const Route = createFileRoute("/_authenticated/invoices/import")({
 })
 
 function StatementImportPage() {
-  const db = useDb()
   const functions = useFunctions()
   const { users } = useLookup()
   const [fileName, setFileName] = useState<string | null>(null)
@@ -65,17 +68,17 @@ function StatementImportPage() {
   const [bookedResult, setBookedResult] = useState<MatchResult | null>(null)
   const booked = bookedResult != null
 
-  // Match against the full recent bill window. Reference numbers are
-  // sequential, so anything older than the last 1000 bills is long paid.
-  const { data: bills, loading } = useCollection(
-    billsCollection(db),
-    orderBy("created", "desc"),
-    limit(1000),
-  )
+  // Every unpaid bill can match, however old; the newest 1000 also tell a
+  // payment that is already booked from one without a bill.
+  const { data: bills, loading, error } = useBills({ recent: 1000 })
 
   const book = useAsyncMutation<MarkBillsPaidResult>({
     context: "admin.statementImportBook",
     errorMessage: "Zahlungen konnten nicht gebucht werden",
+  })
+  const record = useAsyncMutation<RecordStatementImportResult>({
+    context: "admin.statementImportRecord",
+    errorMessage: "Der Abgleich konnte nicht abgeschlossen werden. Bitte nochmals versuchen.",
   })
 
   const liveResult: MatchResult | null = useMemo(() => {
@@ -99,7 +102,6 @@ function StatementImportPage() {
         }
       }),
     )
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [parsed, bills])
   const result = bookedResult ?? liveResult
 
@@ -116,33 +118,67 @@ function StatementImportPage() {
     }
   }
 
+  // A bank statement without a match still tells that nothing else was paid,
+  // so it can be completed too.
+  const periods = parsed?.periods ?? []
+  const canBook = !!result && (result.matched.length > 0 || periods.length > 0)
+
   const handleBook = async () => {
-    if (!result || !parsed || result.matched.length === 0) return
+    if (!result || !parsed || !canBook) return
     // The upload's channel decides the booked payment method: bank
     // exports book as e-banking, RaiseNow (TWINT) exports as raisenow.
     const paidVia = parsed.kind === "raisenow" ? "raisenow" : "ebanking"
-    let res: MarkBillsPaidResult
     try {
-      // bookBillsPaid chunks past the server's per-call cap — a statement
-      // covering a Sammelrechnung cycle can match 200+ invoices.
-      res = await book.mutate(() =>
-        bookBillsPaid(
-          functions,
-          result.matched.map((m) => ({
-            billId: m.bill.id,
-            paidVia,
-            paidAtMs: m.entry.bookingDateMs ?? undefined,
-          })),
-        ),
-      )
+      if (result.matched.length > 0) {
+        // Chunks past the server's per-call cap — a statement covering a
+        // Sammelrechnung cycle can match 200+ invoices.
+        const res = await book.mutate(() =>
+          bookBillsPaid(
+            functions,
+            result.matched.map((m) => ({
+              billId: m.bill.id,
+              paidVia,
+              paidAtMs: m.entry.bookingDateMs ?? undefined,
+            })),
+          ),
+        )
+        if (res.rejected.length > 0) {
+          // Changed since the page matched them (cancelled, say): the live
+          // match stays on screen and shows where each payment stands now.
+          toast.warning(
+            `${res.paid} Zahlungen gebucht, ${res.rejected.length} nicht möglich. Bitte prüfen.`,
+          )
+          return
+        }
+        toast.success(`${res.paid} Zahlungen gebucht.`)
+      }
+      if (periods.length > 0) {
+        const { outcome, reconciledUntilMs } = await record.mutate(() =>
+          recordStatementImport(functions, periods),
+        )
+        if (outcome === "gap" && reconciledUntilMs != null) {
+          toast.warning(
+            `Es fehlt ein früherer Kontoauszug. Lückenlos abgeglichen bis ${formatDate(
+              Timestamp.fromMillis(reconciledUntilMs),
+            )}. Importiere den fehlenden, danach diesen nochmals.`,
+            { duration: Infinity, closeButton: true },
+          )
+        } else if (outcome === "other-account") {
+          toast.warning("Der Auszug gehört nicht zum Konto auf unseren Rechnungen.")
+        } else if (result.matched.length === 0) {
+          toast.success("Abgleich abgeschlossen.")
+        }
+      } else if (parsed.kind === "camt") {
+        toast.warning("Der Auszug nennt keinen Zeitraum. «Abgeglichen bis» bleibt unverändert.")
+      }
     } catch {
       return
     }
     setBookedResult(result)
-    toast.success(`${res.paid} Zahlungen gebucht.`)
   }
 
   if (loading) return <PageLoading />
+  if (error) return <QueryError context="invoices-import" />
 
   const bookableAmount =
     result?.matched.reduce((s, m) => s + m.entry.amount, 0) ?? 0
@@ -221,17 +257,17 @@ function StatementImportPage() {
             ]}
           />
 
-          {result.matched.length > 0 && !booked && (
+          {canBook && !booked && (
             <BulkBar
               label={`${result.matched.length} zugeordnet · ${formatCHF(bookableAmount)}`}
             >
-              <Button size="sm" onClick={handleBook} disabled={book.loading}>
-                {book.loading ? (
+              <Button size="sm" onClick={handleBook} disabled={book.loading || record.loading}>
+                {book.loading || record.loading ? (
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                 ) : (
                   <CheckCheck className="mr-2 h-4 w-4" />
                 )}
-                Zahlungen buchen
+                {result.matched.length > 0 ? "Zahlungen buchen" : "Abgleich abschliessen"}
               </Button>
             </BulkBar>
           )}

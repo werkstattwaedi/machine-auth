@@ -559,7 +559,9 @@ service cloud.firestore {
     }
     match /config/{configId} {
       allow read: if !isGreetingConfig(configId) || isAdmin();
-      allow write: if isAdmin() && !isGreetingConfig(configId);
+      // paymentImport: only adminRecordStatementImport moves the date.
+      allow write: if isAdmin() && !isGreetingConfig(configId) &&
+        configId != 'paymentImport';
     }
 
     // Kiosk greetings (#872): written by the catalogCall methods only, which

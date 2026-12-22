@@ -29,7 +29,7 @@ describe("wizardStep", () => {
     expect(wizardStep(state({ paymentChosen: true }))).toBe(3)
     expect(wizardStep(state({ committed: true }))).toBe(3)
     expect(wizardStep(state({ pathname: "/visit" }))).toBe(1)
-    expect(wizardStep(state({ pathname: "/account/usage" }))).toBe(null)
+    expect(wizardStep(state({ pathname: "/account/bills" }))).toBe(null)
   })
 })
 
