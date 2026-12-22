@@ -20,7 +20,6 @@
 .gst-overlay:is(
     [data-phase="greeting"],
     [data-phase="switching"],
-    [data-phase="bare"],
     [data-phase="visit"],
     [data-phase="leaving"]
   ) {
@@ -39,17 +38,8 @@ html:has(.gst-overlay:not([data-phase="idle"])) {
   opacity: 0;
   transition: opacity 0.25s;
 }
-.gst-overlay:is(
-    [data-phase="greeting"],
-    [data-phase="switching"],
-    [data-phase="bare"],
-    [data-phase="visit"]
-  )
-  .gst-bench {
+.gst-overlay:is([data-phase="greeting"], [data-phase="visit"]) .gst-bench {
   opacity: 1;
-}
-.gst-overlay[data-phase="leaving"] .gst-bench {
-  transition-delay: 0.13s;
 }
 
 /* ---------- Wall ---------- */
@@ -87,51 +77,79 @@ html:has(.gst-overlay:not([data-phase="idle"])) {
 .gst-overlay[data-phase="loading"] .gst-wall {
   transition: opacity 0.2s;
 }
-.gst-overlay:is(
-    [data-phase="greeting"],
-    [data-phase="switching"],
-    [data-phase="bare"],
-    [data-phase="visit"]
-  )
-  .gst-wall {
+.gst-overlay:is([data-phase="greeting"], [data-phase="visit"]) .gst-wall {
   clip-path: inset(0 0 calc(100% / 3) 0 round 0);
   transition: clip-path 0.3s var(--ease);
 }
 .gst-overlay:is([data-phase="greeting"], [data-phase="visit"])
   .gst-wall::before {
   opacity: 1;
-  /* The next person's greeting may come in another tint. */
-  transition:
-    opacity 0.24s,
-    background-color 0.24s;
+  transition: opacity 0.24s;
 }
-.gst-overlay:is([data-phase="switching"], [data-phase="bare"])
-  .gst-wall::before {
-  opacity: 1;
+/* ---------- Back into the field ----------
+   Everything on the wall goes with it, cut off at its edge: the start screen,
+   its logo too, comes out from under it in the same movement. */
+.gst-overlay .gst-header {
+  bottom: 0;
+  pointer-events: none;
+}
+.gst-overlay .gst-header > * {
+  pointer-events: auto;
+}
+.gst-overlay :is(.gst-content, .gst-header) {
+  clip-path: inset(0 0 0 0 round 0);
+}
+/* Out of it as well: over the page's own, the logo would look bolder. */
+@keyframes gst-with-wall {
+  from {
+    clip-path: inset(
+      var(--field-top, 45%)
+        calc(100% - var(--field-left, 40%) - var(--field-width, 20%))
+        calc(100% - var(--field-top, 45%) - var(--field-height, 10%))
+        var(--field-left, 40%) round var(--field-radius, 4px)
+    );
+  }
+}
+.gst-overlay:is([data-phase="greeting"], [data-phase="visit"]) .gst-header {
+  animation: gst-with-wall 0.3s var(--ease);
+}
+.gst-overlay:is([data-phase="leaving"], [data-phase="switching"])
+  :is(.gst-wall, .gst-content, .gst-header) {
+  clip-path: inset(
+    var(--field-top, 45%)
+      calc(100% - var(--field-left, 40%) - var(--field-width, 20%))
+      calc(100% - var(--field-top, 45%) - var(--field-height, 10%))
+      var(--field-left, 40%) round var(--field-radius, 4px)
+  );
+  transition:
+    clip-path 0.42s var(--ease),
+    opacity 0.2s 0.04s;
+}
+.gst-overlay:is([data-phase="leaving"], [data-phase="switching"]) .gst-content {
+  opacity: 0;
 }
 .gst-overlay[data-phase="leaving"] .gst-wall {
   opacity: 0;
   /* Arrived, it fades and uncovers the real field in the same colour. */
   transition:
-    clip-path 0.32s 0.03s var(--ease),
-    opacity 0.15s 0.35s;
+    clip-path 0.42s var(--ease),
+    opacity 0.16s 0.42s;
 }
 .gst-overlay[data-phase="leaving"] .gst-wall::before {
   opacity: 1;
 }
 .gst-overlay[data-phase="leaving"] .gst-wall::after {
   opacity: 1;
-  transition: opacity 0.32s 0.03s;
+  transition: opacity 0.36s 0.04s;
+}
+/* The next badge is being read: teal. */
+.gst-overlay[data-phase="switching"] .gst-wall::before {
+  transition: opacity 0.3s 0.06s;
 }
 
 /* ---------- Content: arrives with the wall ---------- */
 @keyframes gst-fade-in {
   from {
-    opacity: 0;
-  }
-}
-@keyframes gst-fade-out {
-  to {
     opacity: 0;
   }
 }
@@ -145,22 +163,6 @@ html:has(.gst-overlay:not([data-phase="idle"])) {
     transform: translateY(-110%);
   }
 }
-@keyframes gst-pennants-out {
-  to {
-    transform: translateY(-110%);
-  }
-}
-@keyframes gst-notice {
-  0%,
-  100% {
-    opacity: 0;
-  }
-  5%,
-  95% {
-    opacity: 1;
-  }
-}
-
 /* `visit` keeps the same animations: changing them would play them again. */
 .gst-overlay:is([data-phase="greeting"], [data-phase="visit"])
   :is(.gst-title, .gst-line, .gst-howto, .gst-tiles, .gst-footer, .gst-menu) {
@@ -183,34 +185,6 @@ html:has(.gst-overlay:not([data-phase="idle"])) {
   svg {
   animation: gst-pennants-in 0.6s var(--lag) var(--ease) both;
 }
-.gst-overlay .gst-notice {
-  animation: gst-notice 6s 0.7s both;
-}
-
-.gst-overlay:is([data-phase="switching"], [data-phase="bare"])
-  :is(
-    .gst-title,
-    .gst-line,
-    .gst-howto,
-    .gst-tiles,
-    .gst-footer,
-    .gst-notice,
-    .gst-art
-  ) {
-  animation: gst-fade-out 0.18s both;
-}
-/* No animation: the next person's menu comes in while the wall is waiting, and
-   would play it. */
-.gst-overlay:is([data-phase="switching"], [data-phase="bare"]) .gst-menu {
-  opacity: 0;
-  transition: opacity 0.18s;
-}
-.gst-overlay:is([data-phase="switching"], [data-phase="bare"])
-  .gst-pennants
-  svg {
-  animation: gst-pennants-out 0.25s var(--ease) both;
-}
-
 /* ---------- «Badge erkannt» ---------- */
 .gst-loader {
   left: var(--field-left, 40%);
@@ -224,9 +198,13 @@ html:has(.gst-overlay:not([data-phase="idle"])) {
   opacity: 0;
   transition: opacity 0.2s;
 }
-.gst-overlay[data-phase="loading"] .gst-loader:not(.gst-loader-next) {
+.gst-overlay[data-phase="loading"] .gst-loader {
   opacity: 1;
   transition-delay: 0.12s;
+}
+.gst-overlay[data-phase="switching"] .gst-loader {
+  opacity: 1;
+  transition-delay: 0.24s;
 }
 .gst-loader-disc {
   display: grid;
@@ -251,22 +229,17 @@ html:has(.gst-overlay:not([data-phase="idle"])) {
   margin-top: 2px;
   font-size: 13px;
 }
-
-/* A second badge: only when it takes long, where its greeting will stand. */
-.gst-loader-next {
-  left: var(--edge);
-  top: var(--header);
-  width: auto;
-  height: calc(var(--wall) - var(--header));
-  padding: 0;
-  color: var(--foreground);
+.gst-loader-started {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
 }
-.gst-loader-next .gst-loader-disc {
-  background: rgb(0 0 0 / 7%);
-}
-.gst-overlay[data-phase="switching"] .gst-loader-next {
-  opacity: 1;
-  animation: gst-fade-in 0.2s 0.6s both;
+.gst-loader-started svg {
+  width: 14px;
+  height: 14px;
 }
 
 /* ---------- «Zu meinem Besuch»: the page rides up over the wall ---------- */
@@ -294,15 +267,6 @@ html:has(.gst-overlay:not([data-phase="idle"])) {
   transition: none;
 }
 
-/* A second badge without a greeting: the whole wall just fades. */
-.gst-overlay[data-phase="idle"][data-via="switching"] .gst-wall {
-  clip-path: inset(0 0 calc(100% / 3) 0);
-}
-.gst-overlay:is([data-phase="idle"], [data-phase="card"])[data-via="switching"]
-  .gst-wall::before {
-  opacity: 1;
-}
-
 /* ---------- A visit is running: the badge field becomes the person's box ---------- */
 .gst-overlay[data-phase="card"] .gst-wall {
   opacity: 0;
@@ -322,7 +286,7 @@ html:has(.gst-overlay:not([data-phase="idle"])) {
 /* Not `*`: the filling start button is information, not decoration. */
 @media (prefers-reduced-motion: reduce) {
   .gst-ride-up,
-  .gst-overlay [class*="gst-"]:not(.gst-notice),
+  .gst-overlay [class*="gst-"],
   .gst-overlay .gst-pennants svg,
   .gst-overlay .gst-wall::before,
   .gst-overlay .gst-wall::after {

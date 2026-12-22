@@ -97,12 +97,11 @@ describe("runStartOver", () => {
         resetSession: never,
         kiosk: true,
         startedHint: "Zoë",
-        wall: "f6edd8",
       })
       void runStartOver(deps)
       await vi.advanceTimersByTimeAsync(2 * WIPE_STEP_TIMEOUT_MS)
       expect(deps.reload).toHaveBeenCalledWith(
-        "/checkin?kiosk&started=Zo%C3%AB&wall=f6edd8",
+        "/checkin?kiosk&started=Zo%C3%AB",
       )
     } finally {
       vi.useRealTimers()

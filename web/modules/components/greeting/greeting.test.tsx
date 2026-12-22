@@ -166,23 +166,25 @@ describe("GreetingWall", () => {
     expect(container.querySelector(".gst-art img")).not.toBeNull()
   })
 
-  it("keeps the old greeting while the second badge is verified, inert", () => {
+  it("takes the greeting back into the field, inert, for the next badge", () => {
+    const el = document.createElement("div")
+    el.getBoundingClientRect = () => new DOMRect(683, 330, 433, 172)
     const { container, rerender } = render(
       wall({ phase: "greeting", greeting: greeting() }),
     )
     const content = () => container.querySelector(".gst-content")
     expect(content()).not.toHaveAttribute("inert")
 
-    // The caller may have dropped or replaced it already.
-    rerender(wall({ phase: "switching", greeting: null }))
-    expect(screen.getByText("title-a")).toBeInTheDocument()
+    // The caller may have dropped it already.
+    rerender(
+      wall({ phase: "switching", greeting: null, field: { current: el }, startedBy: "Ada" }),
+    )
     expect(content()).toHaveAttribute("inert")
-
-    const next = greeting({ title: "title-b" })
-    rerender(wall({ phase: "greeting", greeting: next, greetingKey: "2" }))
-    expect(screen.queryByText("title-a")).toBeNull()
-    expect(screen.getByText("title-b")).toBeInTheDocument()
-    expect(content()).not.toHaveAttribute("inert")
+    expect(screen.getByText("title-a")).toBeInTheDocument()
+    expect(
+      screen.getByTestId("greeting-wall").style.getPropertyValue("--field-top"),
+    ).toBe("330px")
+    expect(screen.getByRole("status")).toHaveTextContent("Ada")
   })
 
   it("mounts the footer anew for every tap", () => {
@@ -193,7 +195,7 @@ describe("GreetingWall", () => {
     expect(screen.getByText("go")).not.toBe(before)
   })
 
-  it.each(["greeting", "bare", "leaving", "visit", "card"] as const)(
+  it.each(["greeting", "leaving", "visit", "card"] as const)(
     "reports the end of %s once",
     (phase) => {
       const onPhaseEnd = vi.fn()

@@ -42,7 +42,7 @@
 .gst-wall {
   inset: 0;
   clip-path: inset(0 0 calc(100% / 3) 0 round 0);
-  background: var(--tint);
+  background: var(--tint, #f6edd8);
 }
 
 /* Lets clicks through to whatever lies below; its buttons take their own. */
@@ -164,25 +164,6 @@
   height: calc(20 * var(--u));
 }
 
-.gst-notice {
-  left: var(--edge);
-  top: calc(var(--wall) + 80 * var(--u));
-  display: flex;
-  align-items: center;
-  gap: calc(10 * var(--u));
-  font-size: calc(17 * var(--u));
-}
-
-.gst-notice svg {
-  width: calc(26 * var(--u));
-  height: calc(26 * var(--u));
-  padding: calc(5 * var(--u));
-  border-radius: 50%;
-  background: #306145;
-  color: #fff;
-  flex: none;
-}
-
 /* ---------- Layout «Wimpel» ---------- */
 .gst-pennants {
   inset: var(--header) 0 auto;
@@ -248,11 +229,4 @@
 
 .gst-tile p {
   -webkit-line-clamp: 4;
-}
-
-/* Its place is taken: it moves beside the buttons. */
-.gst-tiles ~ .gst-notice,
-.gst-howto ~ .gst-notice {
-  top: auto;
-  bottom: calc(40 * var(--u));
 }

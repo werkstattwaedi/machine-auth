@@ -192,7 +192,7 @@ describe("BridgeNfcRouter", () => {
     const { to, search, replace } = mockNavigate.mock.calls[0][0]
     expect({ to, replace }).toEqual({ to: "/checkin", replace: true })
     // Whose visit was started is still to be told, if it is still there.
-    expect(search({ kiosk: "", tried: "A", wall: "", started: "Bo" })).toEqual({
+    expect(search({ kiosk: "", tried: "A", started: "Bo" })).toEqual({
       picc: "PICC1",
       cmac: "CMAC1",
       kiosk: "",
@@ -714,7 +714,6 @@ describe("a tap whose lookup is answered later than something else happens", () 
     identified: true,
     holderFirstName: "Andrea",
     onGreeting: true,
-    wall: "f6edd8",
   }
   beforeEach(() => {
     vi.stubGlobal("location", { ...window.location, replace })
@@ -874,7 +873,7 @@ describe("a tap whose lookup is answered later than something else happens", () 
       started.resolve("Andrea")
       await settle()
       expect(replace).toHaveBeenCalledExactlyOnceWith(
-        "/checkin?kiosk=&picc=P2&cmac=C&started=Andrea&wall=f6edd8",
+        "/checkin?kiosk=&picc=P2&cmac=C&started=Andrea",
       )
     })
 
@@ -904,7 +903,7 @@ describe("a tap whose lookup is answered later than something else happens", () 
       await settle()
       expect(screen.queryByTestId("badge-purchase-stub")).toBeNull()
       expect(replace).toHaveBeenCalledExactlyOnceWith(
-        "/checkin?kiosk=&picc=P2&cmac=C&started=Andrea&wall=f6edd8",
+        "/checkin?kiosk=&picc=P2&cmac=C&started=Andrea",
       )
     })
 
@@ -1078,17 +1077,6 @@ describe("confirmTagSwitch", () => {
     expect(reload).toHaveBeenCalledWith(
       "/checkin?kiosk=&picc=P2&cmac=C2&started=Zo%C3%AB",
     )
-  })
-
-  it("has the next page start with the wall it was tapped over (#872)", async () => {
-    const reload = vi.fn()
-    await confirmTagSwitch({
-      tag: { picc: "P2", cmac: "C2" },
-      resetSession: vi.fn().mockResolvedValue(undefined),
-      reload,
-      wall: "f6edd8",
-    })
-    expect(reload).toHaveBeenCalledWith("/checkin?kiosk=&picc=P2&cmac=C2&wall=f6edd8")
   })
 
   it("wipes the bridge session then reloads into /checkin with the new params", async () => {
