@@ -28,9 +28,9 @@ Tests in a Wallee test space (`docs/plans/wallee-online.md`) showed what the des
    - *Open bill:* the attempt is stored on the bill, reference `{P|S}-bill-{billId}-{n}`. Settling marks it paid; its method and document stay what was committed (ADR-0052). No mail.
 4. **Only Wallee's word, read by the server, settles.** Three things start that reading: the person's return, the webhook and the nightly reconcile. The return address is the same for success and failure and proves nothing. Unlike at the terminal we create the transaction, so its id is stored on the attempt and only that transaction counts.
 5. **Paid means captured** (`COMPLETED` or `FULFILL`), not merely `AUTHORIZED`. Payments complete by themselves within seconds; until then Wallee may still void them. At the terminal `AUTHORIZED` keeps counting, because it lasts until the daily closing.
-6. **Before a new attempt, the server asks Wallee about the earlier ones.** A paid one is settled; an unfinished one with the same content is continued on its page; otherwise a new transaction is created. If an old page is paid after all, that is a double charge: alerted and refunded by hand, as in ADR-0051.
+6. **Before a new attempt, the server asks Wallee about the earlier ones.** The invoice close, the kiosk's terminal and "Besuch stornieren" ask too. A paid one is settled; an unfinished one with the same content is continued on its page; otherwise a new transaction is created. If an old page is paid after all, that is a double charge: alerted and refunded by hand, as in ADR-0051.
 7. **Production takes real money only.** The reference letter `P` creates transactions with `FORCE_PRODUCTION_ENVIRONMENT`, and the settlement refuses and alerts any payment not authorized in `PRODUCTION`. Every other environment forces simulated money.
-8. **An open bill is payable online only when the bank import has covered it:** it is due on its own (unpaid, not cancelled, not collected by a Sammelrechnung) and was created before `config/paymentImport.reconciledUntil`. A newer bill may already be paid by bank transfer without us knowing. Server and page share one function for this (`billOnlinePayability`).
+8. **An open bill is payable online only when the bank import has covered it:** it is due on its own (unpaid, not cancelled, not collected by a Sammelrechnung) and was created before `config/paymentImport.reconciledUntil`. A newer bill may already be paid by bank transfer without us knowing. A RaiseNow bill is excluded altogether: a bank statement says nothing about it, and the RaiseNow report names no period it covers. It becomes payable once the last RaiseNow import is booked and the removal of RaiseNow has turned its method into the invoice. Server and page share one function for this (`billOnlinePayability`).
 9. **No client writes the attempts,** admins included: an attempt says which transaction may close a visit, and at what price.
 10. **The terminal becomes optional in the config.** An empty terminal id switches off the terminal only.
 
@@ -38,12 +38,13 @@ Tests in a Wallee test space (`docs/plans/wallee-online.md`) showed what the des
 
 **Pros:**
 - Money paid online is confirmed, the same way for both Wallee integrations.
-- Old open bills, including unpaid RaiseNow ones, can be paid online.
+- Old open bills can be paid online; unpaid RaiseNow ones once RaiseNow is removed.
 - Wallee learns an amount and a reference, nothing about the visit or the person.
 
 **Cons:**
 - The redirect reloads our app, so what lives only in the page (the donation) must come back from the attempt.
-- Someone who pays by bank after the import and then also online pays twice. That is alerted and refunded by hand.
+- Someone who pays by bank after the import and then also online pays twice, refunded by hand. If the bank payment is booked first, Wallee's raises `web_double_charge`. In the usual order (online first) nothing can alert at once: the next import lists the bank payment under "Doppelt bezahlt".
+- An old payment page stays payable for hours, not seconds as at the terminal (ADR-0051). Whoever pays it closes the visit at its old price, and machine time recorded since goes unbilled. That is logged as an error (`web_checkout_changed` with `lostUsageIds`), so the team hears of it the same day; billing it is manual.
 - A paid visit can't be corrected (ADR-0042), and online payment makes more visits paid.
 
 **Tradeoffs:**

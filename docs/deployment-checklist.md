@@ -424,7 +424,9 @@ needs, in this order:
    refuses it.
 
 Open bills become payable online once a bank statement has been imported
-(admin → Rechnungen → Import), and then only those older than its end.
+(admin → Rechnungen → Import), and then only those older than its end. Bills
+with the method `raisenow` stay excluded: a bank statement doesn't show
+whether they were paid.
 
 ### Transactional mail templates (ADR-0046)
 

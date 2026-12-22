@@ -18,7 +18,7 @@ Status: **draft for discussion**, 2026-12-22. UI mockup: `wallee-online/prototyp
 | Which open bills can be paid online | Only bills the last payment import has covered. This includes old, still open RaiseNow bills. |
 | Membership page | Shows no bills. |
 | Mail when an open bill is paid online | None. |
-| Testing | A separate Wallee test space, created by Mike. The staging terminal moves there later (Wallee has to do that). Until staging itself moves, 5-Rappen payments are fine. |
+| Testing | A separate Wallee test space. |
 | Account pages | "Nutzungsverlauf" becomes one page, "Rechnungen". No separate list of visits: every completed visit has a bill or Beleg. |
 | Sammelrechnung | Unfolds into its Belege. |
 
@@ -48,6 +48,7 @@ Same principle as the terminal (ADR-0051): **the checkout stays open until Walle
 - **Rule:** payable online when the bill is the person's own, unpaid, not cancelled, not a Beleg waiting for the Sammelrechnung, and **created before the end of the last imported bank statement** (`reconciledUntil`).
   - Why: a newer bill may already be paid by bank transfer without us knowing.
   - A newer bill shows the button disabled, with the reason in a tooltip.
+  - A RaiseNow bill follows only after the last RaiseNow import: no bank statement shows its payment. Until then its button is disabled too; the migration (see "Removing RaiseNow", 3) turns it into a `rechnung`, and that makes it payable.
 - **`reconciledUntil`** is stored by the statement import (`adminRecordStatementImport`):
   - only from statements of the account on our invoices, also when nothing matched;
   - it stops at a missing statement, so a forgotten month can't count as booked;
@@ -56,7 +57,7 @@ Same principle as the terminal (ADR-0051): **the checkout stays open until Walle
 - Settling sets `paidAt`, `paidVia: "wallee_web"` and the transaction id. `paymentMethod` and `document` stay as committed (ADR-0052).
 - The person returns to "Rechnungen"; the result shows in the bill's row.
 - Not booked by the import: payments without a readable reference, and payments on a cancelled bill. They are listed for manual booking, and until then their bill would look payable online.
-- Remaining risk: someone pays by bank *after* the import and then also online. That raises a double-payment alert and is refunded by hand.
+- Remaining risk: someone pays by bank *after* the import and then also online. The next import lists the bank payment as "Doppelt bezahlt"; it is refunded by hand.
 
 ### The "Rechnungen" page
 - **Rows:** what it was for first (workshops of the visit, "Mitgliedschaft", "Sammelrechnung"), then date and number.
@@ -84,13 +85,8 @@ Same principle as the terminal (ADR-0051): **the checkout stays open until Walle
 ## Test space
 
 - Space, application user and key are already configured per environment, so moving staging is a config, secret and webhook change.
-- The config holds **one** space per environment. Staging's terminal and online payments therefore move together. Until the terminal moves, staging stays in the shared space and pays 5 Rappen; the `S` prefix keeps those apart from production.
-- The test space has a test processor. Active: credit/debit card, PostFinance Card, TWINT, PostFinance Pay. Staging's existing application user and key work there.
-- The API lists a Mastercard connector but none for Visa. The regular space has both.
-- Not set up yet: the webhook (`scripts/wallee-webhook-setup.ts`).
+- The config holds **one** space per environment, so an environment's terminal and online payments move together. While two environments share a space, the `P`/`S` prefix keeps their payments apart.
 - **Production must refuse any transaction authorized in Wallee's `TEST` environment** and create its transactions with `FORCE_PRODUCTION_ENVIRONMENT`. The field to check is `authorizationEnvironment`; `environment` reads `LIVE` even for test payments.
-
-Ask Wallee support for: the move of the staging terminal to this space.
 
 ## Removing RaiseNow
 
@@ -125,8 +121,7 @@ The privacy and stats tests carry `raisenow` fixtures and change with step 4. A 
 - A card payment can still be `AUTHORIZED` when the person returns. The return page must wait briefly instead of reporting a failure.
 
 Still open:
-1. The regular space isn't set up for live online payments yet; Mike is in contact with Wallee.
-   - Building and testing don't depend on it.
+1. Going live, method by method. The state of the space and the contract belongs in the private operations repo, not here.
    - Card can go live before TWINT. Turn RaiseNow off only when TWINT works, or nobody can pay by TWINT on their own device.
    - Once TWINT is live: does the app open on an iPhone and an Android phone, and which browser comes back?
 2. Webhooks for payment page transactions.
@@ -139,4 +134,4 @@ Still open:
 4. Store `reconciledUntil` and the "Rechnungen" page with grouped Belege (branch `feat/rechnungen-page`); then "Bezahlen" for older open bills.
 5. Last RaiseNow import, migration, removal (deploy step, plus the minimum web-app version so no open tab still offers RaiseNow).
 
-Step 4 can ship before 5, but old RaiseNow bills must stay excluded until the last RaiseNow import is booked.
+Step 4 can ship before 5, but old RaiseNow bills must stay excluded until the last RaiseNow import is booked. `billOnlinePayability` does that by their method.
