@@ -264,6 +264,10 @@ const TEST_FIXTURE_OVERRIDES: Record<string, string> = {
   WALLEE_AUTH_KEY: "ci-test-wallee-key",
   EDOOBOX_API_KEY: "ci-test-edoobox-key",
   EDOOBOX_API_SECRET: "ci-test-edoobox-secret",
+  // Online payment is off by default, so the apps are tested without it. The
+  // server accepts it for online-payment.spec.ts, which switches it on in the
+  // page (Wallee is faked, payments/wallee_fake.ts).
+  PAYMENT_METHODS_WEB: "rechnung,monthly,raisenow,wallee_web",
   // The emulator serves edoobox from Firestore (courses/edoobox_fake.ts).
   EDOOBOX_API_BASE_URL: "emulator-fake",
 };
