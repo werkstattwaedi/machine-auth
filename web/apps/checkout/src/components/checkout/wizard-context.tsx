@@ -79,7 +79,13 @@ import {
 } from "./use-checkout-state"
 import { hasPreservableState } from "./kiosk-inactivity-watcher"
 import { forgetServerCheckout, useServerCheckout } from "./server-checkout"
-import { personName, rosterSignature, useRosterSync } from "./roster-sync"
+import {
+  lineIdOf,
+  personName,
+  rosterSignature,
+  uniquePersons,
+  useRosterSync,
+} from "./roster-sync"
 import { ownerMustBeAlone, validatePerson } from "./validation"
 import { asCloseRefusal, asVisitClosed, VisitClosedError } from "./visit-closed"
 import { isStartedVisit } from "./visit-state"
@@ -751,6 +757,16 @@ export function WizardProvider({
     persons,
   )
 
+  // A burst of adds on an empty cart (double-tap, a manual add racing a badge
+  // auto-add), or two presses in the same tick, must not mint one checkout per
+  // call. The first call owns the
+  // create; calls arriving before it resolves attach to the same write.
+  const checkoutCreateRef = useRef<{
+    promise: Promise<DocumentReference<CheckoutDoc>>
+    /** What the create stamped as visited. */
+    workshop: string | null
+  } | null>(null)
+
   // The roster of the open checkout (issue #246), shown and kept in step.
   const storedRoster = useMemo(
     () =>
@@ -769,8 +785,11 @@ export function WizardProvider({
     dispatch: personsDispatch,
     isAnonymous,
     stored: storedRoster,
-    save: (id, merge) =>
-      transact(
+    save: async (id, merge) => {
+      // The query shows a checkout made here before the server has it. If it
+      // never gets it, that was told already.
+      await checkoutCreateRef.current?.promise
+      await transact(
         checkoutRef(db, id),
         (stored) => {
           if (stored?.status !== "open") throw new VisitClosedError()
@@ -786,7 +805,8 @@ export function WizardProvider({
           )
         },
         onCheckout(id, SAVE_PERSONS),
-      ),
+      )
+    },
   })
   const rosterIncomplete =
     roster.inStep(checkoutId) &&
@@ -875,16 +895,6 @@ export function WizardProvider({
       ),
     [],
   )
-
-  // A burst of adds on an empty cart (double-tap, a manual add racing a badge
-  // auto-add), or two presses in the same tick, must not mint one checkout per
-  // call. The first call owns the
-  // create; calls arriving before it resolves attach to the same write.
-  const checkoutCreateRef = useRef<{
-    promise: Promise<DocumentReference<CheckoutDoc>>
-    /** What the create stamped as visited. */
-    workshop: string | null
-  } | null>(null)
 
   // Persist the current persons array to the open checkout doc.
   const latestOpen = useRef(openCheckout as (CheckoutDoc & { id: string }) | null)
@@ -1625,6 +1635,7 @@ export function personLocalToDoc(
   db: ReturnType<typeof useDb>,
 ): CheckoutPersonDoc {
   const doc: CheckoutPersonDoc = {
+    lineId: lineIdOf(p),
     name: personName(p),
     email: p.email ?? "",
     userType: p.userType,
@@ -1688,12 +1699,14 @@ export function rehydratePersons(
 ): CheckoutPerson[] {
   const legacy = (checkout.usageType as UsageType | undefined) ?? "regular"
   const alone = checkout.persons.length === 1
-  return checkout.persons.map((p) => {
+  const persons = checkout.persons.map((p) => {
     const isOwner = !!ownerId && p.userRef?.id === ownerId
     const fallback: UsageType =
       isOwnerOnlyUsage(legacy) && !(isOwner && alone) ? "regular" : legacy
     return personDocToLocal(p, fallback)
   })
+  // Before lines had ids, two devices could store the same person twice.
+  return uniquePersons(persons)
 }
 
 export function personDocToLocal(
@@ -1706,7 +1719,8 @@ export function personDocToLocal(
   const lastName = spaceIdx >= 0 ? name.slice(spaceIdx + 1).trim() : ""
   const userId = p.userRef?.id ?? null
   return {
-    id: crypto.randomUUID(),
+    id: p.lineId ?? crypto.randomUUID(),
+    ...(p.lineId ? { lineId: p.lineId } : {}),
     firstName,
     lastName,
     email: p.email ?? "",

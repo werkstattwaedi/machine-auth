@@ -190,6 +190,10 @@
           "zip": "string",
           "city": "string"
         },
+        // Optional (#872). Which line this is, on every device sharing the open
+        // checkout: random, given by the checkout app when the line is made.
+        // Missing on lines the server or an older app wrote; dropped at close.
+        "lineId": "string (optional)",
         // Optional link to a known user account. Only ever the checkout
         // owner's own line (ADR-0048) — every other person is a guest by
         // name. Older checkouts may link a login-less family member (ADR-0029).

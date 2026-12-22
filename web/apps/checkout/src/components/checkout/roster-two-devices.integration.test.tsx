@@ -63,7 +63,7 @@ const storedPersons = async () =>
 const inShort = (persons: { name: string; usageType: string }[]) =>
   persons.map((p) => `${p.name}: ${p.usageType}`)
 
-async function device() {
+async function device(knows = 2) {
   const db = getTestEnvironment()
     .authenticatedContext("ada")
     .firestore() as unknown as Firestore
@@ -80,7 +80,8 @@ async function device() {
     </FirebaseProvider>
   )
   const { result } = renderHook(() => useWizardContext(), { wrapper })
-  await waitFor(() => expect(result.current.persons).toHaveLength(2))
+  await waitFor(() => expect(result.current.persons).toHaveLength(knows))
+  await waitFor(() => expect(result.current.checkoutId).toBe("visit"))
   const line = (firstName: string) =>
     result.current.persons.find((p) => p.firstName.trim() === firstName)!
   return {
@@ -192,6 +193,37 @@ it("an address filled in on Check Out leaves the usage type to the other", async
   expect(ada).toMatchObject({
     usageType: "ermaessigt",
     billingAddress: { street: "Seestrasse 1" },
+  })
+})
+
+it("a visit the machine opened: whoever goes on, its person is there once", async () => {
+  await checkout().update({ persons: [] })
+  const [phone, laptop] = [await device(1), await device(1)]
+  await act(() =>
+    Promise.all([phone.wizard.persistPersons(), laptop.wizard.persistPersons()]),
+  )
+  const once = ["Ada L: regular"]
+  expect(inShort(await storedPersons())).toEqual(once)
+  await waitFor(() => {
+    expect(phone.shown()).toEqual(once)
+    expect(laptop.shown()).toEqual(once)
+  })
+})
+
+it("the same saved person added on both is there once", async () => {
+  const [phone, laptop] = [await device(), await device()]
+  const saved = { id: "s1", firstName: "Cy", lastName: "N", userType: "kind" } as const
+  await act(async () => {
+    phone.wizard.editPersons({ type: "ADD_SAVED_PERSON", saved })
+    laptop.wizard.editPersons({ type: "ADD_SAVED_PERSON", saved })
+  })
+  await act(() =>
+    Promise.all([phone.wizard.saveRosterNow(), laptop.wizard.saveRosterNow()]),
+  )
+  expect((await storedPersons()).map((p) => p.name)).toEqual(["Ada L", "Bo M", "Cy N"])
+  await waitFor(() => {
+    expect(phone.wizard.persons).toHaveLength(3)
+    expect(laptop.wizard.persons).toHaveLength(3)
   })
 })
 

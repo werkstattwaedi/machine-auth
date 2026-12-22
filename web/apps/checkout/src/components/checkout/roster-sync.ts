@@ -58,46 +58,67 @@ export function rosterSignature(persons: readonly CheckoutPerson[]): string {
 /** Per line id, what was edited here and isn't stored yet. */
 export type RosterEdits = ReadonlyMap<string, ReadonlySet<Field>>
 
-/** Stored lines have no id: the same person, most certain first. */
+/** Who a line is, on every device: given when the line is made, stored with
+ * it. A line read from a checkout without one has it from its next save on. */
+export const lineIdOf = (p: Pick<CheckoutPerson, "id" | "lineId">): string =>
+  p.lineId ?? p.id
+
+/** The same person, most certain first. An account, like a saved person, is on
+ * a visit once, whichever device put it there. A name says nothing. */
 const SAME_PERSON: ((a: CheckoutPerson, b: CheckoutPerson) => boolean)[] = [
-  (a, b) => personSignature(a) === personSignature(b),
+  (a, b) => lineIdOf(a) === lineIdOf(b),
   (a, b) => !!a.userId && a.userId === b.userId,
   (a, b) => !!a.savedPersonId && a.savedPersonId === b.savedPersonId,
-  (a, b) => !a.userId && !b.userId && personName(a) === personName(b),
 ]
 
-/** Which of `known` each stored line is. */
+/** Each person once, on their first line. */
+export function uniquePersons(persons: readonly CheckoutPerson[]): CheckoutPerson[] {
+  return persons.filter(
+    (p, i) => !persons.slice(0, i).some((q) => SAME_PERSON.some((same) => same(p, q))),
+  )
+}
+
+/**
+ * Which line of the screen each stored one is: one it was in `synced` with,
+ * or one added here that has got there another way (`added`).
+ */
 function matchLines(
-  known: readonly CheckoutPerson[],
   stored: readonly CheckoutPerson[],
+  synced: readonly CheckoutPerson[],
+  added: readonly CheckoutPerson[],
 ): Map<CheckoutPerson, CheckoutPerson> {
   const matches = new Map<CheckoutPerson, CheckoutPerson>()
-  const free = new Set(known)
-  const pair = (line: CheckoutPerson, match: CheckoutPerson | undefined) => {
-    if (!match) return
-    matches.set(line, match)
-    free.delete(match)
+  const free = new Set([...synced, ...added])
+  const pair = (line: CheckoutPerson, known: CheckoutPerson | undefined) => {
+    if (!known) return
+    matches.set(line, known)
+    free.delete(known)
   }
   for (const same of SAME_PERSON) {
     for (const line of stored) {
       if (!matches.has(line)) pair(line, [...free].find((k) => same(k, line)))
     }
   }
-  // Renamed elsewhere: still in its place, with nobody added or removed.
-  if (known.length === stored.length) {
-    stored.forEach((line, i) => {
-      const there = known[i]
-      const typedIn = [line, there].every((p) => !p.userId && !p.savedPersonId)
-      if (!matches.has(line) && free.has(there) && typedIn) pair(line, there)
+  // A line stored without an id (by an older app, or the server) can only be
+  // told by all it says, and only when as many say the same as before.
+  for (const line of stored) {
+    if (matches.has(line)) continue
+    const alike = (p: CheckoutPerson) => personSignature(p) === personSignature(line)
+    const lines = stored.filter((l) => !matches.has(l) && alike(l))
+    const known = synced.filter((k) => free.has(k) && alike(k))
+    if (lines.length !== known.length) continue
+    lines.forEach((l, i) => {
+      if (!l.lineId || !known[i].lineId) pair(l, known[i])
     })
   }
   return matches
 }
 
-/** The line on screen with what changed elsewhere; an edit made here wins. */
+/** The line on screen with what changed elsewhere; an edit made here wins.
+ * `before` is null for one that wasn't known to be stored. */
 function mergeLine(
   mine: CheckoutPerson,
-  before: CheckoutPerson,
+  before: CheckoutPerson | null,
   stored: CheckoutPerson,
   edited: ReadonlySet<Field> | undefined,
 ): CheckoutPerson {
@@ -106,7 +127,7 @@ function mergeLine(
     const now = valueOf(stored, field)
     if (
       edited?.has(field) ||
-      now === valueOf(before, field) ||
+      (before && now === valueOf(before, field)) ||
       now === valueOf(mine, field)
     ) {
       continue
@@ -114,7 +135,9 @@ function mergeLine(
     line = { ...line }
     for (const key of FIELDS[field]) Object.assign(line, { [key]: stored[key] })
   }
-  return line
+  return stored.lineId && stored.lineId !== lineIdOf(mine)
+    ? { ...line, lineId: stored.lineId }
+    : line
 }
 
 /**
@@ -129,22 +152,25 @@ export function mergeRoster(
   stored: readonly CheckoutPerson[],
   edits: RosterEdits,
 ): { persons: CheckoutPerson[]; synced: CheckoutPerson[] } {
-  const matches = matchLines(synced, stored)
+  const syncedIds = new Set(synced.map((p) => p.id))
+  const added = local.filter((p) => !syncedIds.has(p.id))
+  const matches = matchLines(stored, synced, added)
   const persons: CheckoutPerson[] = []
   const nowSynced = stored.map((line) => {
-    const before = matches.get(line)
-    if (!before) {
+    const known = matches.get(line)
+    if (!known) {
       persons.push(line)
       return line
     }
-    const { id } = before
+    const { id } = known
+    const before = syncedIds.has(id) ? known : null
     const mine = local.find((p) => p.id === id)
     if (mine) persons.push(mergeLine(mine, before, line, edits.get(id)))
-    return { ...line, id }
+    return { ...line, id, lineId: line.lineId ?? known.lineId }
   })
-  const syncedIds = new Set(synced.map((p) => p.id))
-  persons.push(...local.filter((p) => !syncedIds.has(p.id)))
-  return { persons, synced: nowSynced }
+  const arrived = new Set(matches.values())
+  persons.push(...added.filter((p) => !arrived.has(p)))
+  return { persons: uniquePersons(persons), synced: nowSynced }
 }
 
 /** The complete lines; a stored one that isn't at the moment stays as it is
@@ -198,6 +224,7 @@ interface Merged {
 
 export function useRosterSync(options: RosterSyncOptions) {
   const { persons, dispatch, stored } = options
+  const checkoutId = stored?.checkoutId
   const latest = useRef(options)
   latest.current = options
 
@@ -250,7 +277,7 @@ export function useRosterSync(options: RosterSyncOptions) {
           // common with the screen are the screen's, the others are added.
           const before =
             base?.persons ??
-            [...matchLines(local, fresh)].map(([line, mine]) => ({
+            [...matchLines(fresh, local, [])].map(([line, mine]) => ({
               ...line,
               id: mine.id,
             }))
@@ -284,7 +311,7 @@ export function useRosterSync(options: RosterSyncOptions) {
       const { persons: screen } = latest.current
       show(mergeRoster(screen, done.before, done.fresh, edits.current).persons)
       if (base) {
-        base.persons = done.roster
+        base.persons = done.roster.map((p) => ({ ...p, lineId: lineIdOf(p) }))
         base.since = done.since
       }
       for (const [id, fields] of taken) {
@@ -345,7 +372,15 @@ export function useRosterSync(options: RosterSyncOptions) {
     const now = synced.current
     if (now?.checkoutId !== stored.checkoutId) {
       synced.current = { ...stored, since: 0 }
-      edits.current.clear()
+      const { persons } = latest.current
+      if (stored.persons.some((s) => persons.some((p) => s.lineId === lineIdOf(p)))) {
+        // Just made from this very screen, which may have gone on since.
+        const merged = mergeRoster(persons, [], stored.persons, edits.current)
+        synced.current.persons = merged.synced
+        show(merged.persons)
+        return
+      }
+      if (stored.persons.length > 0) edits.current.clear()
       dirty.current = false
       show(stored.persons)
       return
@@ -356,7 +391,13 @@ export function useRosterSync(options: RosterSyncOptions) {
     // somebody else's when it is back.
     if (saving.current || stored.version < now.since) return
     now.since = stored.version
-    if (rosterSignature(now.persons) === rosterSignature(stored.persons)) return
+    const who = (list: CheckoutPerson[]) => list.map((p) => p.lineId ?? "").join()
+    if (
+      rosterSignature(now.persons) === rosterSignature(stored.persons) &&
+      who(now.persons) === who(stored.persons)
+    ) {
+      return
+    }
     const merged = mergeRoster(
       latest.current.persons,
       now.persons,
@@ -372,7 +413,8 @@ export function useRosterSync(options: RosterSyncOptions) {
     clearTimeout(timer.current)
     if (typing.current) timer.current = setTimeout(flush, TYPING_SAVE_DELAY_MS)
     else flush()
-  }, [persons, flush])
+    // A checkout that has just arrived may be waiting for an edit, too.
+  }, [persons, checkoutId, flush])
   useEffect(() => () => flush(), [flush])
   // What failed without a connection: once it is back.
   useEffect(() => {

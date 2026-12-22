@@ -2080,6 +2080,34 @@ describe("closeCheckoutAndGetPayment (Integration)", () => {
       expect(checkout.persons[2].userRef).to.not.exist;
     });
 
+    it("bills a person listed twice once, whatever line ids come along (#872)", async () => {
+      const uid = "identity-twice";
+      const db = getFirestore();
+      await seedUser(uid, "erwachsen");
+      const owner = { ...ADULT, userRef: db.collection("users").doc(uid) };
+      const stored = [{ ...owner, lineId: "l1" }, { ...owner, lineId: "l2" }];
+      await seedCheckout("co-twice", { ownerUid: uid, persons: stored });
+
+      const result = await call({
+        uid,
+        data: {
+          checkoutId: "co-twice",
+          usageType: "regular" as UsageType,
+          persons: [
+            { ...wire(owner), lineId: "l1" },
+            { ...wire(owner), name: ` ${owner.name} `, lineId: "l2" },
+          ],
+          summary: { totalPrice: 0, entryFees: 0, machineCost: 0, materialCost: 0, tip: 0 },
+        },
+      });
+
+      expect(result.amount).to.equal("15.00");
+      const { persons } = await getCheckout("co-twice");
+      expect(persons).to.have.length(1);
+      expect(persons[0].userRef?.id).to.equal(uid);
+      expect(persons[0]).to.not.have.property("lineId");
+    });
+
     it("never takes entryFeeWaivedToday from the client", async () => {
       const uid = "identity-waiver-spoof";
       await seedUser(uid, "erwachsen");
