@@ -379,6 +379,17 @@ test.describe("whatever happens, the page gets free for the next person", () => 
   })
 })
 
+test("while a badge is checked, only its field says so", async ({ page }) => {
+  await page.goto("/checkin?kiosk")
+  await expect(page.getByTestId("nfc-affordance")).toBeVisible()
+  // The phase is over too fast to look at it after a real tap.
+  const wall = greetingWall(page, "idle")
+  await expect(wall).toBeAttached()
+  await wall.evaluate((el) => el.setAttribute("data-phase", "loading"))
+  await expect(page.locator(".gst-loader").first()).toHaveCSS("opacity", "1")
+  await expect(page.locator(".gst-loader-next")).toHaveCSS("opacity", "0")
+})
+
 test("an unknown badge on the start screen: no wall, the field comes back", async ({
   page,
 }) => {

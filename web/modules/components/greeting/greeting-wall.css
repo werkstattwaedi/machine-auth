@@ -224,7 +224,7 @@ html:has(.gst-overlay:not([data-phase="idle"])) {
   opacity: 0;
   transition: opacity 0.2s;
 }
-.gst-overlay[data-phase="loading"] .gst-loader:not(.gst-loader-big) {
+.gst-overlay[data-phase="loading"] .gst-loader:not(.gst-loader-next) {
   opacity: 1;
   transition-delay: 0.12s;
 }
