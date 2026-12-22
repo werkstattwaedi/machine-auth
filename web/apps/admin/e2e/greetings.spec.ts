@@ -390,8 +390,13 @@ test.describe("Grüsse", () => {
     for (const path of ["", "/pictures", "/preview", "/settings"]) {
       await page.goto(`/greetings${path}`)
       const tab = page.getByRole("link", { name: "Einstellungen" })
-      await expect(tab).toBeVisible()
-      tops.push((await tab.boundingBox())!.y)
+      // The page is drawn anew once its data is there.
+      let box: Awaited<ReturnType<typeof tab.boundingBox>> = null
+      await expect(async () => {
+        box = await tab.boundingBox()
+        expect(box).not.toBeNull()
+      }).toPass()
+      tops.push(box!.y)
     }
     expect(new Set(tops).size, tops.join()).toBe(1)
   })
