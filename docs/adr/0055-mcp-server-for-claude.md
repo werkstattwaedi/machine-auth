@@ -110,9 +110,11 @@ read tool covers the questions scripts answer today:
   `person_7k2f…`").
 - Id handles can only be matched for equality. Sorting, ranges, text search and
   plain values are refused on hidden fields, because each could reveal them.
-- A session belongs to the account that started it. Its key is
-  deleted after 30 days; from then on nobody can decrypt the handles left in
-  a transcript.
+- A query session belongs to the account that started it and is separate from
+  the 30-day approval. Its key is deleted 7 days after the start, or as soon
+  as the person disconnects Claude; from then on nobody can decrypt the
+  handles left in a transcript. An older chat starts a new session and
+  repeats the query.
 - Results are limited in size, to protect the transcript and the Firestore
   read budget.
 - Derived values come from shared code. "Overdue" must mean the same here as
