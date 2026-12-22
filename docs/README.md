@@ -7,6 +7,7 @@ This directory contains structured documentation for the machine authentication 
 - **🚀 [Configuration Guide](config.md)** - Complete setup for new environments
 - **🔨 [Compilation Guide](compile.md)** - Building and running firmware
 - **🔒 [Data Protection](data-protection.md)** - DSG operating manual: register, DSAR/erasure procedures, retention trim
+- **📊 [Statistics](statistics.md)** - BigQuery `stats` dataset for analysts: access, what the columns mean, example queries; source of the data agent
 
 ## Directory Structure
 

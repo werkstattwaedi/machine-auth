@@ -42,7 +42,9 @@ Then per environment:
 7. **BigQuery schema** (`setup-bigquery.ts`). Every time, so a new stats
    column exists before the functions that emit it. Idempotent, needs
    Application Default Credentials; a failure stops the deploy with
-   nothing deployed.
+   nothing deployed. It also refreshes the column descriptions and the
+   data agent from [`docs/statistics.md`](../../docs/statistics.md) — a
+   failing agent sync only warns.
 8. ⏸ **One-off steps, `before-functions`.**
 9. **Functions** (`deploy-functions.ts`). Packs `@oww/shared` into a
    tarball (`prepare-functions-deploy.ts`, the `firebase.json` predeploy
@@ -123,6 +125,7 @@ component in the record. None of them stops for one-off steps yet.
 | `deploy-log.ts` | Pure log and `STATE.md` rendering behind `deploy-record.ts` |
 | `device-status-read.ts` | Read what the terminals, gateways and kiosks report running (ADC) |
 | `set-min-client-version.ts` | Set or clear the minimum web-app version (`config/clients.minVersion`, #845): older open apps reload, their calls are refused (ADC) |
-| `setup-bigquery.ts` | Create or extend the `stats` dataset, tables and views |
+| `setup-bigquery.ts` | Create or extend the `stats` dataset, tables and views; push their descriptions and the data agent |
+| `stats-agent.ts` | The BigQuery data agent *OWW Statistik*, built from `docs/statistics.md` and the stats schema |
 
 Tests sit next to their scripts and run with `npm run test:scripts`.
