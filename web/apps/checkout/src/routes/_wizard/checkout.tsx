@@ -222,7 +222,7 @@ function CheckoutDone({
       // the kiosk chrome's "Neuer Checkout".
       await ctx.startOver()
     } else {
-      navigate({ to: "/account/usage" })
+      navigate({ to: "/account/bills" })
     }
   }
 

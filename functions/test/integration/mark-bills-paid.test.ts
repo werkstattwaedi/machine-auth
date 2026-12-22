@@ -19,6 +19,7 @@ import {
   getFirestore,
 } from "../emulator-helper";
 import { adminMarkBillsPaidHandler } from "../../src/invoice/mark_bills_paid";
+import { adminRecordStatementImportHandler } from "../../src/invoice/record_statement_import";
 import type { BillEntity } from "../../src/invoice/types";
 
 async function seedBill(
@@ -108,5 +109,64 @@ describe("adminMarkBillsPaid (integration)", function () {
     // The already-paid bill keeps its original channel.
     const paidSnap = await getFirestore().doc("bills/paid1").get();
     expect((paidSnap.data() as BillEntity).paidVia).to.equal("raisenow");
+  });
+});
+
+describe("adminRecordStatementImport (integration)", function () {
+  this.timeout(20000);
+
+  before(async () => {
+    await setupEmulator();
+  });
+  beforeEach(async () => {
+    await clearFirestore();
+  });
+  after(async () => {
+    await teardownEmulator();
+  });
+
+  const stored = async () =>
+    (await getFirestore().doc("config/paymentImport").get()).get("reconciledUntil")?.toMillis();
+
+  it("requires the admin claim", async () => {
+    const request = {
+      data: { untilMs: Date.parse("2026-06-30T23:59:59Z") },
+      auth: { uid: "user1", token: {} },
+    } as unknown as CallableRequest<unknown>;
+    try {
+      await adminRecordStatementImportHandler(request);
+      expect.fail("should have thrown");
+    } catch (err) {
+      expect(String(err)).to.contain("Admin access required");
+    }
+    expect(await stored()).to.equal(undefined);
+  });
+
+  it("moves forward and never back", async () => {
+    const may = Date.parse("2026-05-31T23:59:59Z");
+    const june = Date.parse("2026-06-30T23:59:59Z");
+    await adminRecordStatementImportHandler(adminRequest({ untilMs: may }));
+    expect(await stored()).to.equal(may);
+    await adminRecordStatementImportHandler(adminRequest({ untilMs: june }));
+    const again = await adminRecordStatementImportHandler(adminRequest({ untilMs: may }));
+    expect(again.reconciledUntilMs).to.equal(june);
+    expect(await stored()).to.equal(june);
+  });
+
+  it("never claims payments that haven't happened yet", async () => {
+    const tomorrow = Date.now() + 24 * 60 * 60 * 1000;
+    const result = await adminRecordStatementImportHandler(adminRequest({ untilMs: tomorrow }));
+    expect(result.reconciledUntilMs).to.be.at.most(Date.now());
+  });
+
+  it("rejects a missing or nonsense date", async () => {
+    for (const untilMs of [undefined, null, NaN, 0, "2026-06-30"]) {
+      try {
+        await adminRecordStatementImportHandler(adminRequest({ untilMs }));
+        expect.fail("should have thrown");
+      } catch (err) {
+        expect(String(err)).to.contain("untilMs");
+      }
+    }
   });
 });

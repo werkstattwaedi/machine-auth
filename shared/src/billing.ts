@@ -39,6 +39,19 @@ export interface MarkBillsPaidResult {
   rejected: string[]
 }
 
+/**
+ * Wire contract of `adminRecordStatementImport` (billingCall): a bank
+ * statement was gone through, so payments up to `untilMs` are booked.
+ */
+export interface RecordStatementImportRequest {
+  untilMs: number
+}
+
+export interface RecordStatementImportResult {
+  /** Where the bills are reconciled up to now — an older statement never moves it back. */
+  reconciledUntilMs: number
+}
+
 // ── correctCheckouts (ADR-0042) ────────────────────────────────────────────
 //
 // Wire contract of the admin `correctCheckouts` callable: cancel closed

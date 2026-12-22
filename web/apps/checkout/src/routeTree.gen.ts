@@ -25,6 +25,7 @@ import { Route as WizardVisitRouteImport } from "./routes/_wizard/visit"
 import { Route as CheckoutCheckoutIdRouteImport } from "./routes/checkout.$checkoutId"
 import { Route as LoginVerifyRouteImport } from "./routes/login_.verify"
 import { Route as AuthenticatedAccountIndexRouteImport } from "./routes/_authenticated/account/index"
+import { Route as AuthenticatedAccountBillsRouteImport } from "./routes/_authenticated/account/bills"
 import { Route as AuthenticatedAccountMembershipRouteImport } from "./routes/_authenticated/account/membership"
 import { Route as AuthenticatedAccountProfileRouteImport } from "./routes/_authenticated/account/profile"
 import { Route as AuthenticatedAccountUsageRouteImport } from "./routes/_authenticated/account/usage"
@@ -115,6 +116,12 @@ const AuthenticatedAccountIndexRoute =
   AuthenticatedAccountIndexRouteImport.update({
     id: "/account/",
     path: "/account/",
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
+const AuthenticatedAccountBillsRoute =
+  AuthenticatedAccountBillsRouteImport.update({
+    id: "/account/bills",
+    path: "/account/bills",
     getParentRoute: () => AuthenticatedRoute,
   } as any)
 const AuthenticatedAccountMembershipRoute =
@@ -213,6 +220,7 @@ export interface FileRoutesByFullPath {
   "/visit": typeof WizardVisitRouteWithChildren
   "/checkout/$checkoutId": typeof CheckoutCheckoutIdRoute
   "/login/verify": typeof LoginVerifyRoute
+  "/account/bills": typeof AuthenticatedAccountBillsRoute
   "/account/membership": typeof AuthenticatedAccountMembershipRoute
   "/account/profile": typeof AuthenticatedAccountProfileRoute
   "/account/usage": typeof AuthenticatedAccountUsageRoute
@@ -241,6 +249,7 @@ export interface FileRoutesByTo {
   "/visit": typeof WizardVisitRouteWithChildren
   "/checkout/$checkoutId": typeof CheckoutCheckoutIdRoute
   "/login/verify": typeof LoginVerifyRoute
+  "/account/bills": typeof AuthenticatedAccountBillsRoute
   "/account/membership": typeof AuthenticatedAccountMembershipRoute
   "/account/profile": typeof AuthenticatedAccountProfileRoute
   "/account/usage": typeof AuthenticatedAccountUsageRoute
@@ -274,6 +283,7 @@ export interface FileRoutesById {
   "/_wizard/visit": typeof WizardVisitRouteWithChildren
   "/checkout/$checkoutId": typeof CheckoutCheckoutIdRoute
   "/login_/verify": typeof LoginVerifyRoute
+  "/_authenticated/account/bills": typeof AuthenticatedAccountBillsRoute
   "/_authenticated/account/membership": typeof AuthenticatedAccountMembershipRoute
   "/_authenticated/account/profile": typeof AuthenticatedAccountProfileRoute
   "/_authenticated/account/usage": typeof AuthenticatedAccountUsageRoute
@@ -304,6 +314,7 @@ export interface FileRouteTypes {
     | "/visit"
     | "/checkout/$checkoutId"
     | "/login/verify"
+    | "/account/bills"
     | "/account/membership"
     | "/account/profile"
     | "/account/usage"
@@ -332,6 +343,7 @@ export interface FileRouteTypes {
     | "/visit"
     | "/checkout/$checkoutId"
     | "/login/verify"
+    | "/account/bills"
     | "/account/membership"
     | "/account/profile"
     | "/account/usage"
@@ -364,6 +376,7 @@ export interface FileRouteTypes {
     | "/_wizard/visit"
     | "/checkout/$checkoutId"
     | "/login_/verify"
+    | "/_authenticated/account/bills"
     | "/_authenticated/account/membership"
     | "/_authenticated/account/profile"
     | "/_authenticated/account/usage"
@@ -509,6 +522,13 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof AuthenticatedAccountIndexRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    "/_authenticated/account/bills": {
+      id: "/_authenticated/account/bills"
+      path: "/account/bills"
+      fullPath: "/account/bills"
+      preLoaderRoute: typeof AuthenticatedAccountBillsRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     "/_authenticated/account/membership": {
       id: "/_authenticated/account/membership"
       path: "/account/membership"
@@ -611,6 +631,7 @@ declare module "@tanstack/react-router" {
 }
 
 interface AuthenticatedRouteChildren {
+  AuthenticatedAccountBillsRoute: typeof AuthenticatedAccountBillsRoute
   AuthenticatedAccountMembershipRoute: typeof AuthenticatedAccountMembershipRoute
   AuthenticatedAccountProfileRoute: typeof AuthenticatedAccountProfileRoute
   AuthenticatedAccountUsageRoute: typeof AuthenticatedAccountUsageRoute
@@ -622,6 +643,7 @@ interface AuthenticatedRouteChildren {
 }
 
 const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
+  AuthenticatedAccountBillsRoute: AuthenticatedAccountBillsRoute,
   AuthenticatedAccountMembershipRoute: AuthenticatedAccountMembershipRoute,
   AuthenticatedAccountProfileRoute: AuthenticatedAccountProfileRoute,
   AuthenticatedAccountUsageRoute: AuthenticatedAccountUsageRoute,

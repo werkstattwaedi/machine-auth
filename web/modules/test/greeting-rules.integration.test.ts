@@ -108,6 +108,15 @@ describe("kiosk greetings", () => {
     await assertSucceeds(getDocs(collection(db, "greeting_illustrations")))
   })
 
+  it("the statement date is readable, and written only through its callable", async () => {
+    await getAdminFirestore().doc("config/paymentImport").set({ reconciledUntil: new Date() })
+    await assertSucceeds(getDoc(doc(dbs().member, "config", "paymentImport")))
+    for (const db of [dbs().member, adminDb()]) {
+      await assertFails(setDoc(doc(db, "config", "paymentImport"), { reconciledUntil: null }))
+      await assertFails(deleteDoc(doc(db, "config", "paymentImport")))
+    }
+  })
+
   it("leaves the other config docs as they were", async () => {
     await assertSucceeds(getDoc(doc(dbs().anonymous, "config", "pricing")))
     await assertFails(setDoc(doc(dbs().member, "config", "pricing"), {}))

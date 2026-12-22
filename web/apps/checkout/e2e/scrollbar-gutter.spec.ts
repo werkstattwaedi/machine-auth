@@ -136,7 +136,7 @@ test.describe("Scrollbar gutter — authenticated app shell (issue #581)", () =>
     if (testInfo.project.name !== "chromium") return
 
     await signIn(page)
-    await page.goto("/account/usage")
+    await page.goto("/account/bills")
 
     // The authenticated shell owns the page scroll inside its own <main>, so
     // it tags the document with `data-app-shell`.

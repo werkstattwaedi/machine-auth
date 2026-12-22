@@ -51,11 +51,6 @@ export function parseCamt053(xml: string): ParsedStatement {
   if (doc.querySelector("parsererror")) {
     throw new Error("Datei ist kein gültiges camt.053-XML.")
   }
-  // Tag names are namespaced (urn:iso:std:iso:20022...); match on local
-  // name so any camt.053 flavor parses.
-  const byLocal = (root: Element | Document, name: string): Element[] =>
-    Array.from(root.getElementsByTagNameNS("*", name))
-
   const entries: StatementEntry[] = []
   for (const ntry of byLocal(doc, "Ntry")) {
     const cdtDbt = byLocal(ntry, "CdtDbtInd")[0]?.textContent?.trim()
@@ -96,15 +91,41 @@ export function parseCamt053(xml: string): ParsedStatement {
     }
   }
 
-  const toDt = byLocal(doc, "FrToDt")[0]
-  const toText = toDt ? byLocal(toDt, "ToDtTm")[0]?.textContent?.trim() : undefined
-  const toDateMs = toText ? Date.parse(toText) : NaN
 
   return {
     kind: "camt",
     entries,
-    toDateMs: Number.isFinite(toDateMs) ? toDateMs : null,
+    toDateMs: statementEndMs(doc),
   }
+}
+
+// Tag names are namespaced (urn:iso:std:iso:20022...); match on local name
+// so any camt.053 flavor parses.
+function byLocal(root: Element | Document, name: string): Element[] {
+  return Array.from(root.getElementsByTagNameNS("*", name))
+}
+
+/**
+ * Up to when the file covers every account in it. A file may hold several
+ * statements: consecutive days of one account reach to the last of them,
+ * but different accounts only to the one that ends first. Null when an
+ * account names no end.
+ */
+function statementEndMs(doc: Document): number | null {
+  const endByAccount = new Map<string, number>()
+  for (const stmt of byLocal(doc, "Stmt")) {
+    const acct = byLocal(stmt, "Acct")[0]
+    const account = acct ? (byLocal(acct, "Id")[0]?.textContent?.trim() ?? "") : ""
+    const period = byLocal(stmt, "FrToDt")[0]
+    const text = period ? byLocal(period, "ToDtTm")[0]?.textContent?.trim() : undefined
+    const end = text ? Date.parse(text) : NaN
+    endByAccount.set(
+      account,
+      Math.max(endByAccount.get(account) ?? -Infinity, Number.isFinite(end) ? end : -Infinity),
+    )
+  }
+  const earliest = Math.min(...endByAccount.values())
+  return Number.isFinite(earliest) ? earliest : null
 }
 
 /**

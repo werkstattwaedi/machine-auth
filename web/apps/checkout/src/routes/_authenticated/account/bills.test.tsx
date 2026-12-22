@@ -134,7 +134,7 @@ vi.mock("sonner", () => ({
 }))
 
 // Import the module after mocks — this triggers createFileRoute and captures the component
-await import("./usage")
+await import("./bills")
 
 // ── Test helpers ───────────────────────────────────────────────────────
 
@@ -147,33 +147,14 @@ function Wrapper({ children }: { children: ReactNode }) {
   return <FirebaseProvider value={services}>{children}</FirebaseProvider>
 }
 
-function renderUsagePage() {
+function renderBillsPage() {
   const Component = CapturedComponent!
   return render(<Component />, { wrapper: Wrapper })
 }
 
-// Radix Tooltip (used by the "Letzter Besuch" stat card) positions its
-// content with Floating UI, which needs a few browser APIs jsdom omits.
-// Stub the minimum so the tooltip can open under test.
-beforeEach(() => {
-  if (!("ResizeObserver" in globalThis)) {
-    ;(globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver =
-      class {
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-      }
-  }
-  if (!Element.prototype.hasPointerCapture) {
-    Element.prototype.hasPointerCapture = () => false
-    Element.prototype.setPointerCapture = () => {}
-    Element.prototype.releasePointerCapture = () => {}
-  }
-})
-
 // ── Tests ──────────────────────────────────────────────────────────────
 
-describe("Usage page", () => {
+describe("Bills page", () => {
   beforeEach(() => {
     fakeDb = new FakeFirestore()
     mockCallable.mockReset()
@@ -198,10 +179,10 @@ describe("Usage page", () => {
   })
 
   it("shows empty state when no bills exist", async () => {
-    renderUsagePage()
+    renderBillsPage()
 
     await waitFor(() => {
-      expect(screen.getByText("Nutzungsverlauf")).toBeInTheDocument()
+      expect(screen.getByRole("heading", { name: "Rechnungen" })).toBeInTheDocument()
     })
     expect(screen.getByText("Keine Rechnungen")).toBeInTheDocument()
   })
@@ -215,7 +196,7 @@ describe("Usage page", () => {
       isAdmin: false,
     }
 
-    renderUsagePage()
+    renderBillsPage()
 
     expect(screen.getByText("Konto nicht gefunden")).toBeInTheDocument()
   })
@@ -229,10 +210,10 @@ describe("Usage page", () => {
       isAdmin: false,
     }
 
-    renderUsagePage()
+    renderBillsPage()
 
     expect(screen.queryByText("Konto nicht gefunden")).not.toBeInTheDocument()
-    expect(screen.queryByText("Nutzungsverlauf")).not.toBeInTheDocument()
+    expect(screen.queryByRole("heading", { name: "Rechnungen" })).not.toBeInTheDocument()
   })
 
   it("renders bills with reference number and paid status", async () => {
@@ -248,7 +229,7 @@ describe("Usage page", () => {
       paidVia: "raisenow",
     })
 
-    renderUsagePage()
+    renderBillsPage()
 
     // Both the mobile <ul> and desktop <table> layouts render in the DOM
     // (CSS visibility-only); JSDOM doesn't apply media queries, so the
@@ -285,7 +266,7 @@ describe("Usage page", () => {
       paidVia: null,
     })
 
-    renderUsagePage()
+    renderBillsPage()
 
     await waitFor(() => {
       expect(screen.getAllByText("Storniert").length).toBeGreaterThan(0)
@@ -311,7 +292,7 @@ describe("Usage page", () => {
       paidVia: null,
     })
 
-    renderUsagePage()
+    renderBillsPage()
 
     await waitFor(() => {
       expect(screen.getAllByText("RE-000010").length).toBeGreaterThan(0)
@@ -338,7 +319,7 @@ describe("Usage page", () => {
       kind: "beleg",
     })
 
-    renderUsagePage()
+    renderBillsPage()
 
     await waitFor(() => {
       expect(screen.getAllByText("BL-000023").length).toBeGreaterThan(0)
@@ -360,161 +341,96 @@ describe("Usage page", () => {
     expect(offenCard.textContent).not.toMatch(/18/)
   })
 
-  it("renders closed checkouts under the Werkstatt-Besuche tab", async () => {
-    const user = userEvent.setup()
-    fakeDb.setDoc(fakeDb.doc("checkouts", "co1"), {
+  const seedVisit = (id: string, workshops: string[], over: object = {}) =>
+    fakeDb.setDoc(fakeDb.doc("checkouts", id), {
       userId: fakeDb.doc("users", "user1"),
       status: "closed",
-      created: new Date("2025-06-10T14:00:00"),
-      closedAt: new Date("2025-06-10T15:30:00"),
-      summary: { totalPrice: 45 },
-      billRef: null,
-      workshopsVisited: ["holz"],
+      created: new Date(),
+      closedAt: new Date(),
+      workshopsVisited: workshops,
+      ...over,
     })
-
-    renderUsagePage()
-
-    await waitFor(() => {
-      expect(screen.getByText("Nutzungsverlauf")).toBeInTheDocument()
+  const seedBill = (id: string, referenceNumber: number, amount: number, over: object = {}) =>
+    fakeDb.setDoc(fakeDb.doc("bills", id), {
+      userId: fakeDb.doc("users", "user1"),
+      checkouts: [],
+      referenceNumber,
+      amount,
+      currency: "CHF",
+      storagePath: null,
+      created: new Date(),
+      paidAt: null,
+      paidVia: null,
+      ...over,
     })
-    await user.click(
-      screen.getByRole("button", { name: /Werkstatt-Besuche/ }),
-    )
-    // Both the "Letzter Besuch" stat and the session row label the workshop —
-    // assert that at least one occurrence is present, plus the session amount.
-    expect(screen.getAllByText("Holz").length).toBeGreaterThan(0)
-    expect(screen.getByText(/CHF\s*45\.00/)).toBeInTheDocument()
-    expect(screen.getByText("1 h 30 min")).toBeInTheDocument()
+  const beleg = { document: "beleg", paymentMethod: "monthly" }
+
+  it("folds collected Belege under their Sammelrechnung and counts them once", async () => {
+    const user = userEvent.setup()
+    seedVisit("co1", ["holz", "metall"])
+    seedBill("sr", 1000, 50, { document: "sammelrechnung", paymentMethod: "rechnung" })
+    seedBill("bl1", 900, 50, {
+      ...beleg,
+      checkouts: [fakeDb.doc("checkouts", "co1")],
+      aggregatedIntoBillRef: fakeDb.doc("bills", "sr"),
+    })
+    renderBillsPage()
+
+    const toggle = await screen.findByRole("button", { name: /Sammelrechnung/ })
+    expect(screen.queryByText("BL-000090")).not.toBeInTheDocument()
+    await user.click(toggle)
+    expect(screen.getByText("BL-000090")).toBeInTheDocument()
+    expect(screen.getByText("Holz, Metall")).toBeInTheDocument()
+    // Neither tile adds the Beleg on top of the bill that charges it.
+    expect(screen.queryByText(/100\.00/)).not.toBeInTheDocument()
+  })
+
+  it("collects waiting Belege under the next Sammelrechnung, outside the open ones", async () => {
+    const user = userEvent.setup()
+    seedBill("bl1", 900, 25, beleg)
+    seedBill("bl2", 910, 31.5, beleg)
+    renderBillsPage()
+
+    const upcoming = await screen.findByTestId("upcoming-sammelrechnung")
+    expect(upcoming.textContent).toMatch(/56\.50/)
+    expect(upcoming).toHaveTextContent("BL-000090")
+    await user.click(screen.getByRole("button", { name: "Offen" }))
+    expect(screen.queryByTestId("upcoming-sammelrechnung")).not.toBeInTheDocument()
+  })
+
+  it("names a membership bill, bought or renewed", async () => {
+    mockAuthReturn = {
+      ...mockAuthReturn,
+      userDoc: { ...mockUserDoc, activeMembership: "m1" },
+    }
+    fakeDb.setDoc(fakeDb.doc("memberships", "m1"), {
+      paymentCheckouts: [fakeDb.doc("checkouts", "co-m")],
+    })
+    seedVisit("co-m", [])
+    seedBill("bought", 1000, 50, { checkouts: [fakeDb.doc("checkouts", "co-m")] })
+    seedBill("renewed", 1010, 50, { source: "membership-renewal" })
+    renderBillsPage()
+
+    await waitFor(() => expect(screen.getAllByText("Mitgliedschaft")).toHaveLength(2))
   })
 
   it("lists a visit paid at the terminal as awaiting confirmation (#812, ACC-6)", async () => {
-    const user = userEvent.setup()
-    fakeDb.setDoc(fakeDb.doc("checkouts", "co-await"), {
-      userId: fakeDb.doc("users", "user1"),
+    seedVisit("co-await", ["holz"], {
       status: "awaiting_payment",
-      created: new Date("2025-06-11T14:00:00"),
-      workshopsVisited: ["holz"],
-      terminalApproval: { attempt: 2, reportedAt: new Date("2025-06-11T14:45:00") },
+      closedAt: undefined,
+      terminalApproval: { attempt: 2, reportedAt: new Date() },
       terminalAttempts: {
         "1": { amount: 20, reference: "P-co-await-1" },
         "2": { amount: 32.5, reference: "P-co-await-2" },
       },
     })
+    renderBillsPage()
 
-    renderUsagePage()
-
-    await waitFor(() => {
-      expect(screen.getByText("Nutzungsverlauf")).toBeInTheDocument()
-    })
-    await user.click(
-      screen.getByRole("button", { name: /Werkstatt-Besuche/ }),
-    )
-    expect(screen.getByTestId("session-awaiting-payment")).toHaveTextContent(
+    expect(await screen.findByTestId("awaiting-payment")).toHaveTextContent(
       "Zahlung wird bestätigt",
     )
     // The approved attempt's amount, not an earlier one's.
     expect(screen.getByText(/CHF\s*32\.50/)).toBeInTheDocument()
-    expect(screen.getByText("45 min")).toBeInTheDocument()
-  })
-
-  it("leaves out a visit its person cancelled (ACC-12)", async () => {
-    const user = userEvent.setup()
-    const visit = {
-      userId: fakeDb.doc("users", "user1"),
-      created: new Date("2025-06-10T14:00:00"),
-      billRef: null,
-    }
-    fakeDb.setDoc(fakeDb.doc("checkouts", "co-closed"), {
-      ...visit,
-      status: "closed",
-      closedAt: new Date("2025-06-10T15:30:00"),
-      summary: { totalPrice: 45 },
-      workshopsVisited: ["holz"],
-    })
-    fakeDb.setDoc(fakeDb.doc("checkouts", "co-cancelled"), {
-      ...visit,
-      status: "cancelled",
-      cancelledAt: new Date("2025-06-10T14:05:00"),
-      workshopsVisited: ["metall"],
-    })
-
-    renderUsagePage()
-
-    await waitFor(() => {
-      expect(screen.getByText("Nutzungsverlauf")).toBeInTheDocument()
-    })
-    await user.click(screen.getByRole("button", { name: /Werkstatt-Besuche/ }))
-    expect(screen.getAllByText("Holz").length).toBeGreaterThan(0)
-    expect(screen.queryByText("Metall")).not.toBeInTheDocument()
-  })
-
-  it("shows all visited workshops as chips in the wide table row (no +N collapse)", async () => {
-    const user = userEvent.setup()
-    fakeDb.setDoc(fakeDb.doc("checkouts", "co-multi"), {
-      userId: fakeDb.doc("users", "user1"),
-      status: "closed",
-      created: new Date("2025-06-10T14:00:00"),
-      closedAt: new Date("2025-06-10T15:30:00"),
-      summary: { totalPrice: 45 },
-      billRef: null,
-      workshopsVisited: ["holz", "laser", "metall"],
-    })
-
-    renderUsagePage()
-
-    await waitFor(() => {
-      expect(screen.getByText("Nutzungsverlauf")).toBeInTheDocument()
-    })
-    await user.click(
-      screen.getByRole("button", { name: /Werkstatt-Besuche/ }),
-    )
-
-    // The table row uses the available horizontal space and shows every
-    // workshop name as its own chip — Laser and Metall must not be hidden
-    // behind a "+2" collapse (issue #395).
-    const sessionsTable = screen
-      .getByText("Werkstatt-Besuche", { selector: "h2" })
-      .closest("div.rounded-2xl") as HTMLElement
-    expect(sessionsTable).not.toBeNull()
-    const within = (text: string) =>
-      Array.from(sessionsTable.querySelectorAll("span")).filter(
-        (el) => el.textContent === text,
-      )
-    expect(within("Holz").length).toBeGreaterThan(0)
-    expect(within("Laser").length).toBeGreaterThan(0)
-    expect(within("Metall").length).toBeGreaterThan(0)
-    // No collapsed "+N" indicator inside the sessions table row.
-    expect(sessionsTable.textContent).not.toMatch(/\+\d/)
-  })
-
-  it("collapses the stat card to '+N' but reveals all workshops via tooltip", async () => {
-    const user = userEvent.setup()
-    fakeDb.setDoc(fakeDb.doc("checkouts", "co-multi2"), {
-      userId: fakeDb.doc("users", "user1"),
-      status: "closed",
-      created: new Date("2025-06-10T14:00:00"),
-      closedAt: new Date("2025-06-10T15:30:00"),
-      summary: { totalPrice: 45 },
-      billRef: null,
-      workshopsVisited: ["holz", "laser", "metall"],
-    })
-
-    renderUsagePage()
-
-    await waitFor(() => {
-      expect(screen.getByText("Nutzungsverlauf")).toBeInTheDocument()
-    })
-
-    // The narrow "Letzter Besuch" stat card keeps the compact "Holz +2" form.
-    const trigger = screen.getByText("Holz +2")
-    expect(trigger).toBeInTheDocument()
-
-    // Focusing the collapsed label opens the Radix tooltip (keyboard-
-    // accessible affordance) and reveals the full workshop list. The content
-    // is rendered into a portal; assert it appears anywhere in the document.
-    await user.hover(trigger)
-    const tip = await screen.findByRole("tooltip")
-    expect(tip).toHaveTextContent("Holz, Laser, Metall")
   })
 
   it("download button calls getInvoiceDownloadUrl and triggers anchor click", async () => {
@@ -543,7 +459,7 @@ describe("Usage page", () => {
       paidVia: null,
     })
 
-    renderUsagePage()
+    renderBillsPage()
 
     await waitFor(() => {
       expect(screen.getAllByText("RE-000005").length).toBeGreaterThan(0)
@@ -589,7 +505,7 @@ describe("Usage page", () => {
       paidVia: null,
     })
 
-    renderUsagePage()
+    renderBillsPage()
 
     await waitFor(() => {
       expect(screen.getAllByText("RE-000007").length).toBeGreaterThan(0)
@@ -611,7 +527,7 @@ describe("Usage page", () => {
     })
     errorPaths.set("bills", err)
 
-    renderUsagePage()
+    renderBillsPage()
 
     // The QueryError component renders the session ID and the alert role.
     await waitFor(() => {
@@ -638,7 +554,7 @@ describe("Usage page", () => {
       paidVia: null,
     })
 
-    renderUsagePage()
+    renderBillsPage()
 
     await waitFor(() => {
       expect(screen.getAllByText("RE-000099").length).toBeGreaterThan(0)
@@ -663,7 +579,7 @@ describe("Usage page", () => {
       paidVia: null,
     })
 
-    renderUsagePage()
+    renderBillsPage()
 
     await waitFor(() => {
       expect(screen.getAllByText("RE-000098").length).toBeGreaterThan(0)

@@ -258,3 +258,27 @@ const scorFor7 = (() => {
   }
   throw new Error("unreachable")
 })()
+
+describe("parseCamt053 with several statements", () => {
+  const stmt = (iban: string, to: string | null) =>
+    `<Stmt><Acct><Id><IBAN>${iban}</IBAN></Id></Acct>${
+      to ? `<FrToDt><ToDtTm>${to}</ToDtTm></FrToDt>` : ""
+    }</Stmt>`
+  const endOf = (...stmts: string[]) =>
+    parseCamt053(
+      `<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.08"><BkToCstmrStmt>${stmts.join("")}</BkToCstmrStmt></Document>`,
+    ).toDateMs
+
+  it("reaches to an account's last day, in any order", () => {
+    expect(endOf(stmt("A", "2026-06-02T23:59:59Z"), stmt("A", "2026-06-01T23:59:59Z"))).toBe(
+      Date.parse("2026-06-02T23:59:59Z"),
+    )
+  })
+
+  it("reaches only as far as the account that ends first", () => {
+    expect(endOf(stmt("A", "2026-06-30T23:59:59Z"), stmt("B", "2026-06-15T23:59:59Z"))).toBe(
+      Date.parse("2026-06-15T23:59:59Z"),
+    )
+    expect(endOf(stmt("A", "2026-06-30T23:59:59Z"), stmt("B", null))).toBeNull()
+  })
+})

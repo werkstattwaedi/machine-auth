@@ -163,8 +163,8 @@ test.describe("Authenticated checkout", () => {
         "/account/profile",
       )
       await expect(sheet.getByRole("button", { name: "Abmelden" })).toBeVisible()
-      await sheet.getByRole("link", { name: "Nutzungsverlauf" }).click()
-      await page.waitForURL("**/account/usage", { timeout: 10_000 })
+      await sheet.getByRole("link", { name: "Rechnungen" }).click()
+      await page.waitForURL("**/account/bills", { timeout: 10_000 })
       await expect(sheet).not.toBeVisible()
       return
     }
@@ -181,8 +181,8 @@ test.describe("Authenticated checkout", () => {
       "href",
       "/account/profile",
     )
-    const usageItem = page.getByRole("menuitem", { name: "Nutzungsverlauf" })
-    await expect(usageItem).toHaveAttribute("href", "/account/usage")
+    const usageItem = page.getByRole("menuitem", { name: "Rechnungen" })
+    await expect(usageItem).toHaveAttribute("href", "/account/bills")
     await expect(
       page.getByRole("menuitem", { name: "Mitgliedschaft" }),
     ).toHaveAttribute("href", "/account/membership")
@@ -196,8 +196,8 @@ test.describe("Authenticated checkout", () => {
     // Selecting the usage entry lands on the usage page.
     await trigger.click()
     await usageItem.click()
-    await page.waitForURL("**/account/usage", { timeout: 10_000 })
-    expect(new URL(page.url()).pathname).toBe("/account/usage")
+    await page.waitForURL("**/account/bills", { timeout: 10_000 })
+    expect(new URL(page.url()).pathname).toBe("/account/bills")
 
     // The member area carries the same menu (#729): the destinations plus
     // Abmelden, which signs out to the public check-in.

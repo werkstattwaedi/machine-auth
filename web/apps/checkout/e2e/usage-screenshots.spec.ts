@@ -26,30 +26,30 @@ async function signIn(page: Page) {
   })
 }
 
-test.describe("Usage page screenshots", () => {
-  test("invoices tab — paid + open with download icon visible", async ({
+test.describe("Bills page screenshots", () => {
+  test("Sammelrechnung with its Belege, open and paid bills", async ({
     page,
   }) => {
     await signIn(page)
     const uid = process.env.E2E_AUTH_USER_UID!
     await seedUsageBills(uid)
 
-    await page.goto("/account/usage")
+    await page.goto("/account/bills")
     await expect(
       page.getByRole("heading", { name: "Rechnungen" }),
     ).toBeVisible({ timeout: 10_000 })
 
-    // Wait for the page to settle. Text content lives in both the mobile
-    // <ul> and the desktop <table> (CSS-hidden, still in DOM), so we
-    // anchor on the role-based query — Playwright's accessibility tree
-    // filters out the hidden layout, leaving exactly 2 download buttons
-    // (one per seeded bill). This is the regression net for issue #215:
-    // before the fix the mobile-viewport download button was clipped
-    // behind the card's `overflow-hidden`.
-    await expect(
-      page.getByRole("button", { name: "PDF herunterladen" }),
-    ).toHaveCount(2)
+    // Regression net for issue #215: a clipped download button on the phone.
+    // Open, paid and the Sammelrechnung, plus the waiting Beleg.
+    const downloads = page.getByRole("button", { name: "PDF herunterladen" })
+    await expect(downloads).toHaveCount(4)
+    await page.getByTestId("bills").getByRole("button", { name: /Sammelrechnung/ }).click()
+    await expect(downloads).toHaveCount(6)
 
-    await expect(page).toHaveScreenshot("usage-invoices.png")
+    await expect(page).toHaveScreenshot("usage-invoices.png", {
+      fullPage: true,
+      // The year's total and the next run's date move with the clock.
+      mask: [page.getByText(/gesamt$/).locator(".."), page.getByText(/^1\. \p{L}+$/u)],
+    })
   })
 })

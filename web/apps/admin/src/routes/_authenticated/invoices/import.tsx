@@ -14,7 +14,7 @@ import { useCollection } from "@modules/lib/firestore"
 import { useDb, useFunctions } from "@modules/lib/firebase-context"
 import { billsCollection } from "@modules/lib/firestore-helpers"
 import { useAsyncMutation } from "@modules/hooks/use-async-mutation"
-import { bookBillsPaid, type MarkBillsPaidResult } from "@/lib/book-bills"
+import { bookStatement, type MarkBillsPaidResult } from "@/lib/book-bills"
 import { PageLoading } from "@modules/components/page-loading"
 import { PageHeader } from "@/components/admin/page-header"
 import { BulkBar } from "@/components/admin/bulk-bar"
@@ -116,30 +116,46 @@ function StatementImportPage() {
     }
   }
 
+  // Only a bank statement says up to when everything is booked. One without
+  // a match still does, so it can be completed too.
+  const statementEndMs = parsed?.kind === "camt" ? parsed.toDateMs : null
+  const canBook = !!result && (result.matched.length > 0 || statementEndMs != null)
+
   const handleBook = async () => {
-    if (!result || !parsed || result.matched.length === 0) return
+    if (!result || !parsed || !canBook) return
     // The upload's channel decides the booked payment method: bank
     // exports book as e-banking, RaiseNow (TWINT) exports as raisenow.
     const paidVia = parsed.kind === "raisenow" ? "raisenow" : "ebanking"
     let res: MarkBillsPaidResult
     try {
-      // bookBillsPaid chunks past the server's per-call cap — a statement
-      // covering a Sammelrechnung cycle can match 200+ invoices.
+      // Chunks past the server's per-call cap — a statement covering a
+      // Sammelrechnung cycle can match 200+ invoices.
       res = await book.mutate(() =>
-        bookBillsPaid(
+        bookStatement(
           functions,
           result.matched.map((m) => ({
             billId: m.bill.id,
             paidVia,
             paidAtMs: m.entry.bookingDateMs ?? undefined,
           })),
+          statementEndMs,
         ),
       )
     } catch {
       return
     }
+    if (res.rejected.length > 0) {
+      // Changed since the page matched them (cancelled, say): leave the live
+      // match on screen, which shows where each payment stands now.
+      toast.warning(
+        `${res.paid} Zahlungen gebucht, ${res.rejected.length} nicht möglich. Bitte prüfen.`,
+      )
+      return
+    }
     setBookedResult(result)
-    toast.success(`${res.paid} Zahlungen gebucht.`)
+    toast.success(
+      result.matched.length > 0 ? `${res.paid} Zahlungen gebucht.` : "Abgleich abgeschlossen.",
+    )
   }
 
   if (loading) return <PageLoading />
@@ -221,7 +237,7 @@ function StatementImportPage() {
             ]}
           />
 
-          {result.matched.length > 0 && !booked && (
+          {canBook && !booked && (
             <BulkBar
               label={`${result.matched.length} zugeordnet · ${formatCHF(bookableAmount)}`}
             >
@@ -231,7 +247,7 @@ function StatementImportPage() {
                 ) : (
                   <CheckCheck className="mr-2 h-4 w-4" />
                 )}
-                Zahlungen buchen
+                {result.matched.length > 0 ? "Zahlungen buchen" : "Abgleich abschliessen"}
               </Button>
             </BulkBar>
           )}

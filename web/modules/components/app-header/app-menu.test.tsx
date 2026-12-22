@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { act, cleanup, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { type ReactNode } from "react"
-import { BookOpen, History, LogIn, RotateCcw, User } from "lucide-react"
+import { BookOpen, LogIn, ReceiptText, RotateCcw, User } from "lucide-react"
 
 vi.mock("@tanstack/react-router", () => ({
   Link: ({
@@ -61,10 +61,10 @@ function installMarker() {
 const identity = { name: "Mike Schneider", email: "mike@example.com", userId: "u1" }
 const menuItems = [
   { to: "/account/profile", label: "Profil", icon: User },
-  { to: "/account/usage", label: "Nutzungsverlauf", icon: History },
+  { to: "/account/bills", label: "Rechnungen", icon: ReceiptText },
 ]
 const navItems = [
-  { to: "/account/usage", label: "Nutzungsverlauf", icon: History },
+  { to: "/account/bills", label: "Rechnungen", icon: ReceiptText },
   { to: "/account/profile", label: "Profil", icon: User },
 ]
 
@@ -89,7 +89,7 @@ describe("AppMenu — desktop dropdown", () => {
     expect(menu).toHaveTextContent("mike@example.com")
     expect(screen.getAllByRole("menuitem").map((el) => el.textContent)).toEqual([
       "Profil",
-      "Nutzungsverlauf",
+      "Rechnungen",
       "Problem melden",
       "Abmelden",
     ])
@@ -126,7 +126,7 @@ describe("AppMenu — help entries", () => {
     await screen.findByRole("menu")
     expect(screen.getAllByRole("menuitem").map((el) => el.textContent)).toEqual([
       "Profil",
-      "Nutzungsverlauf",
+      "Rechnungen",
       "Anleitung",
       "Problem melden",
     ])
@@ -181,7 +181,7 @@ describe("AppMenu — mobile sheet", () => {
     )
     expect(rows).toEqual([
       "Neuer Besuch starten",
-      "Nutzungsverlauf",
+      "Rechnungen",
       "Profil",
       "Problem melden",
       "Abmelden",

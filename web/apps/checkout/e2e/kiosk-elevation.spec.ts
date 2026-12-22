@@ -65,7 +65,7 @@ test.beforeEach(async () => {
  */
 async function openAccountMenuItem(
   page: import("@playwright/test").Page,
-  name: "Profil" | "Nutzungsverlauf" | "Mitgliedschaft",
+  name: "Profil" | "Rechnungen" | "Mitgliedschaft",
 ) {
   await (await openHeaderMenuEntry(page, name)).click()
 }
@@ -183,7 +183,7 @@ test.describe("Kiosk step-up elevation", () => {
     const menu = page.getByRole("menu")
     await expect(menu).toContainText("ba•••@te•••.com")
     await expect(menu).not.toContainText(BADGE2_EMAIL)
-    await menu.getByRole("menuitem", { name: "Nutzungsverlauf", exact: true }).click()
+    await menu.getByRole("menuitem", { name: "Rechnungen", exact: true }).click()
 
     await expect(page.getByTestId("kiosk-elevation-dialog")).toBeVisible()
     await page.getByTestId("kiosk-elevation-email").click()
@@ -191,7 +191,7 @@ test.describe("Kiosk step-up elevation", () => {
     expect(entry, "debugCode should be present in emulator").toBeTruthy()
     await page.getByTestId("checkin-code-input").fill(entry!.code)
     await page.getByTestId("checkin-code-submit").click()
-    await expect(page).toHaveURL(/\/account\/usage/, { timeout: 10_000 })
+    await expect(page).toHaveURL(/\/account\/bills/, { timeout: 10_000 })
 
     // Back to the check-in client-side (keeps the elevated session).
     await page.evaluate(() => {
@@ -219,7 +219,7 @@ test.describe("Kiosk step-up elevation", () => {
     await linkPhone(NFC_USER_ID_2, BADGE2_PHONE)
     try {
       await tapBadge2(page)
-      await openAccountMenuItem(page, "Nutzungsverlauf")
+      await openAccountMenuItem(page, "Rechnungen")
 
       await expect(page.getByTestId("kiosk-elevation-dialog")).toBeVisible()
       await expect(page.getByTestId("kiosk-elevation-sms")).toContainText(
@@ -233,7 +233,7 @@ test.describe("Kiosk step-up elevation", () => {
       await page.getByTestId("checkin-code-input").fill(code!)
       await page.getByTestId("checkin-code-submit").click()
 
-      await expect(page).toHaveURL(/\/account\/usage/, { timeout: 10_000 })
+      await expect(page).toHaveURL(/\/account\/bills/, { timeout: 10_000 })
     } finally {
       // Leave the shared seed as the other specs expect it.
       await linkPhone(NFC_USER_ID_2, null).catch(() => {})
@@ -253,9 +253,9 @@ test.describe("Kiosk step-up elevation", () => {
       timeout: 10_000,
     })
 
-    await openAccountMenuItem(page, "Nutzungsverlauf")
+    await openAccountMenuItem(page, "Rechnungen")
     await expect(page.getByTestId("kiosk-elevation-dialog")).not.toBeVisible()
-    await expect(page).toHaveURL(/\/account\/usage/, { timeout: 10_000 })
+    await expect(page).toHaveURL(/\/account\/bills/, { timeout: 10_000 })
 
     // Back to the checkout (client-side, as the sidebar link does) keeps the
     // kiosk session: no mount-time sign-out for a `tag:` principal.
@@ -275,7 +275,7 @@ test.describe("Kiosk step-up elevation", () => {
     // Client-side navigation: a full page load would drop the in-memory
     // kiosk session altogether (that path lands on /login, not here).
     await page.evaluate(() => {
-      window.history.pushState({}, "", "/account/usage")
+      window.history.pushState({}, "", "/account/bills")
       window.dispatchEvent(new PopStateEvent("popstate"))
     })
     await expect(page).toHaveURL(/\/checkin\?kiosk/, { timeout: 10_000 })

@@ -8,6 +8,8 @@ import {
   type MarkBillPaidInput,
   type MarkBillsPaidRequest,
   type MarkBillsPaidResult,
+  type RecordStatementImportRequest,
+  type RecordStatementImportResult,
 } from "@oww/shared"
 
 export type { MarkBillPaidInput, MarkBillsPaidResult }
@@ -37,4 +39,26 @@ export async function bookBillsPaid(
     total.rejected.push(...res.data.rejected)
   }
   return total
+}
+
+/**
+ * Book what a statement paid, then remember that payments up to
+ * `statementEndMs` are booked (null: the upload doesn't say). Not when the
+ * server rejected a bill: its payment is in the statement but not booked,
+ * and the date must never claim otherwise. Safe to repeat.
+ */
+export async function bookStatement(
+  functions: Functions,
+  bills: MarkBillPaidInput[],
+  statementEndMs: number | null,
+): Promise<MarkBillsPaidResult> {
+  const result = await bookBillsPaid(functions, bills)
+  if (statementEndMs != null && result.rejected.length === 0) {
+    await rpcCallable<RecordStatementImportRequest, RecordStatementImportResult>(
+      functions,
+      "billingCall",
+      "adminRecordStatementImport",
+    )({ untilMs: statementEndMs })
+  }
+  return result
 }
