@@ -192,7 +192,7 @@ function StepResourcesKiosk({ email }: { email: string }) {
           Alles bereit!
         </h2>
         <p className="m-0 text-[13px] text-muted-foreground">
-          Du kannst jetzt hier einchecken — dein Besuch startet gleich.
+          Du kannst jetzt hier deinen Besuch starten.
         </p>
       </div>
 

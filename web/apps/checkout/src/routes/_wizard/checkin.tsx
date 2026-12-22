@@ -1,99 +1,92 @@
 // Copyright Offene Werkstatt Wädenswil
 // SPDX-License-Identifier: MIT
 
+import { useEffect, useRef, useState } from "react"
 import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react"
-import { createFileRoute, useNavigate, useSearch } from "@tanstack/react-router"
+  createFileRoute,
+  useLocation,
+  useNavigate,
+  useSearch,
+} from "@tanstack/react-router"
 import { QrCode } from "lucide-react"
 import { toast } from "sonner"
-import {
-  getKioskTokenUser,
-  subscribeKioskSession,
-} from "@modules/lib/token-auth"
-import { useBridge } from "@modules/lib/use-bridge"
+import { isWallUp } from "@modules/components/greeting/greeting-wall"
 import { StepCheckin } from "@/components/checkout/step-checkin"
 import { useWizardContext } from "@/components/checkout/wizard-context"
-import { registerCheckinScreen } from "@/components/checkout/kiosk-session-guard"
+import { useKioskGreeting } from "@/components/checkout/kiosk-greeting-context"
+import {
+  CANCELLED_MESSAGE,
+  STARTED_TOAST_ID,
+  startedMessage,
+  triedMessage,
+} from "@/components/checkout/start-screen-messages"
+import { useStartVisit } from "@/components/checkout/use-start-visit"
 import {
   CancelVisitDialog,
   type VisitToCancel,
 } from "@/components/checkout/cancel-visit-dialog"
+import { cancelBlockedReason } from "@/components/checkout/cancel-visit"
 import { isStartedVisit } from "@/components/checkout/visit-state"
-import { ACTIVITY_EVENTS } from "@/components/checkout/kiosk-idle-dialog"
+import "@/components/checkout/checkout-history-state"
 
 export const Route = createFileRoute("/_wizard/checkin")({
   component: CheckinRoute,
 })
 
-/** Kiosk badge tap: "Besuch starten" fills and fires after this long. */
-const AUTO_START_MS = 5_000
-/** How long the start screen confirms a visit just started or cancelled. */
+/** How long the start screen says what became of the last visit. */
 const START_SCREEN_TOAST_MS = 6_000
-/**
- * How long a second badge's tap waits for the pending visit's write. A write
- * that never settles (Firestore unreachable) must not swallow the tap: the
- * kiosk would stay stuck until the idle reset.
- */
-export const START_HANDOFF_TIMEOUT_MS = 8_000
-const START_STALLED_MESSAGE =
-  "Der Besuch konnte nicht gestartet werden – keine Verbindung zum Server."
-
-class StartStalledError extends Error {}
-
-function startedToastMessage(firstName: string): string {
-  return `Besuch von ${firstName} gestartet. Viel Spass in der Werkstatt!`
-}
-
-/**
- * One-shot countdown decision (issue #732). "undecided" until everything it
- * depends on has loaded; then "running" or "off" for the rest of this screen.
- * A touch, a dialog or the start itself turns "running" into "off".
- */
-type CountdownState = "undecided" | "running" | "off"
 
 function CheckinRoute() {
   const navigate = useNavigate()
   const ctx = useWizardContext()
-  const bridge = useBridge()
   const search = useSearch({ from: "/_wizard" })
   const rescan = search.rescan === "1"
 
-  // ── Start-screen confirmation ─────────────────────────────────────────
-  // The reset after "Besuch starten" wipes storage, so the visitor's first
-  // name rides through the reload as `?started=`. Show it once, then strip
-  // it so a later reload doesn't repeat it.
-  const started = search.started
-  useEffect(() => {
-    if (!started) return
-    toast.success(startedToastMessage(started), {
-      // A fixed id dedupes StrictMode's double effect run.
-      id: "kiosk-visit-started",
-      duration: START_SCREEN_TOAST_MS,
-    })
-    const rest = { ...search }
-    delete rest.started
-    navigate({ to: "/checkin", search: rest, replace: true })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [started])
+  const showErrors = useLocation({
+    select: (l) => l.state.rosterIncomplete === true,
+  })
 
-  // Same way for a cancelled visit (KIO-40).
-  const cancelled = search.cancelled !== undefined
+  const { phase, startScreen, badgeField, personCard } = useKioskGreeting()
+
+  const latestPicc = useRef(ctx.picc)
   useEffect(() => {
-    if (!cancelled) return
-    toast.success("Besuch storniert, es entstehen keine Kosten. Bis bald!", {
-      id: "kiosk-visit-cancelled",
+    latestPicc.current = ctx.picc
+  })
+
+  // ── What the start screen says after a reset ──────────────────────────
+  // The reset wipes storage, so it rides through the reload in the address.
+  // Said once, then stripped, so that a later reload doesn't repeat it. A
+  // second badge's greeting says it itself (KioskGreeting): wait for that.
+  const settled = phase === "idle" || phase === "card"
+  const { started, cancelled, tried } = search
+  useEffect(() => {
+    if (!settled) return
+    const message = started
+      ? startedMessage(started)
+      : cancelled !== undefined
+        ? CANCELLED_MESSAGE
+        : tried
+          ? triedMessage(tried)
+          : null
+    if (message === null) return
+    toast.success(message, {
+      // A fixed id dedupes StrictMode's double effect run.
+      id: started ? STARTED_TOAST_ID : "kiosk-farewell",
       duration: START_SCREEN_TOAST_MS,
     })
-    const rest = { ...search }
-    delete rest.cancelled
-    navigate({ to: "/checkin", search: rest, replace: true })
+    // From the address as it is by then: the next tap may already be in it.
+    void navigate({
+      to: ".",
+      search: (now) => ({
+        ...now,
+        started: undefined,
+        cancelled: undefined,
+        tried: undefined,
+      }),
+      replace: true,
+    })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cancelled])
+  }, [settled, started, cancelled, tried])
 
   // ── Cancelling the running visit (CHK-57) ─────────────────────────────
   const [cancelTarget, setCancelTarget] = useState<VisitToCancel | null>(null)
@@ -111,80 +104,16 @@ function CheckinRoute() {
     setCancelOpen(true)
   }
 
-  // ── Auto-start countdown (kiosk badge tap only) ───────────────────────
-  // Not for a code sign-in (no badge), not in a browser (no bridge), not
-  // with an open checkout (that visit is already running)
-  // and not while the welcome onboarding has to run first.
-  const candidate = bridge.available && ctx.kiosk && ctx.identifiedByBadge
-  // Profile completeness from the session payload: a badge tap alone may
-  // not read the users doc (#854).
-  const kioskTokenUser = useSyncExternalStore(
-    subscribeKioskSession,
-    getKioskTokenUser,
-  )
-  // A session minted before the payload carried the flag counts as "no
-  // countdown" (like the onboarding skipping it) rather than undecided.
-  const profileComplete = candidate && kioskTokenUser
-    ? kioskTokenUser.profileComplete === true
-    : null
-  const [countdown, setCountdown] = useState<CountdownState>("undecided")
-  if (
-    countdown === "undecided" &&
-    candidate &&
-    !ctx.openCheckoutLoading &&
-    !ctx.tagAuthLoading &&
-    profileComplete !== null
-  ) {
-    setCountdown(!ctx.openCheckout && profileComplete ? "running" : "off")
-  }
-
-  // A touch while the decision is still loading counts too: the person is
-  // already busy with the screen, so the countdown must not start later.
-  const deciding = countdown === "undecided" && candidate
-  useEffect(() => {
-    if (!deciding) return
-    const touched = () => setCountdown("off")
-    for (const evt of ACTIVITY_EVENTS) {
-      window.addEventListener(evt, touched, { capture: true, passive: true })
-    }
-    return () => {
-      for (const evt of ACTIVITY_EVENTS) {
-        window.removeEventListener(evt, touched, { capture: true })
-      }
-    }
-  }, [deciding])
-
-  const firstName =
-    ctx.identifiedFirstName ??
-    (ctx.persons.find((p) => p.userId === ctx.identifiedUserRef?.id)
-      ?.firstName.trim() ||
-      null)
-
-  // One start per screen: the countdown, a click and a second badge's tap
-  // (BridgeNfcRouter → startPendingVisit) all share the same write.
-  const startRef = useRef<Promise<void> | null>(null)
-  // Set once BridgeNfcRouter took over the reset (switch to the next badge).
-  const handedOffRef = useRef(false)
-  // A start whose write outlived START_HANDOFF_TIMEOUT_MS. It may still land,
-  // but later taps must not join it again — they ask instead.
-  const stalledRef = useRef<Promise<void> | null>(null)
-  const persistVisit = useCallback((): Promise<void> => {
-    if (!startRef.current) {
-      // Ticked companions are saved first, so the persisted lines carry
-      // their saved person (#605) — the countdown, a click and a second
-      // badge's tap all end up here. Over a purchase-only checkout the
-      // persons' types make it a visit (KIO-18).
-      const p = ctx
-        .saveCompanions()
-        .then((persons) => ctx.persistPersons({ persons }))
-      startRef.current = p
-      p.catch(() => {
-        // persistPersons already toasted (ADR-0025); allow a retry.
-        if (startRef.current === p) startRef.current = null
-      })
-    }
-    return startRef.current
-  }, [ctx])
+  const visitStarted = isStartedVisit(ctx.openCheckout)
+  const { start, firstName } = useStartVisit({
+    active: !isWallUp(phase),
+    unstarted:
+      settled &&
+      ctx.kiosk &&
+      !ctx.isAnonymous &&
+      !ctx.openCheckoutLoading &&
+      !visitStarted,
+  })
 
   // Kiosk primary action: check in (create the checkout) WITHOUT navigating
   // to /visit — the visitor is done at the terminal — then free the kiosk.
@@ -198,92 +127,10 @@ function CheckinRoute() {
   const onStartVisit =
     ctx.kiosk && !ctx.isAnonymous
       ? async () => {
-          setCountdown("off")
-          try {
-            await persistVisit()
-          } catch {
-            // Already toasted; stay on /checkin (no timer) for a retry.
-            return
-          }
-          if (handedOffRef.current) return
+          if ((await start()) !== "started") return
           await ctx.startOver({ startedHint: firstName })
         }
       : undefined
-
-  // Publish the screen state for BridgeNfcRouter's tap-time decision. Read
-  // through a ref so the registered getter is always current.
-  const visitStarted = isStartedVisit(ctx.openCheckout)
-  // Identified, no started visit, no countdown (touched, or a code sign-in).
-  // A badge tap still deciding about its countdown counts as untouched.
-  const onCheckinScreen =
-    ctx.kiosk &&
-    !ctx.isAnonymous &&
-    !ctx.openCheckoutLoading &&
-    !visitStarted &&
-    (countdown === "off" || !candidate)
-  const screenRef = useRef({
-    countdownRunning: false,
-    onCheckinScreen: false,
-    holderFirstName: null as string | null,
-  })
-  const startPendingRef = useRef<() => Promise<string | null>>(async () => null)
-  useEffect(() => {
-    screenRef.current = {
-      countdownRunning: countdown === "running",
-      onCheckinScreen,
-      holderFirstName: firstName,
-    }
-    startPendingRef.current = async () => {
-      handedOffRef.current = true
-      setCountdown("off")
-      const start = persistVisit()
-      let timer: ReturnType<typeof setTimeout> | undefined
-      try {
-        await Promise.race([
-          start,
-          new Promise<never>((_, reject) => {
-            timer = setTimeout(
-              () => reject(new StartStalledError()),
-              START_HANDOFF_TIMEOUT_MS,
-            )
-          }),
-        ])
-      } catch (err) {
-        // Not handed off after all: should the write still land, the
-        // countdown/click path resets the kiosk as usual.
-        handedOffRef.current = false
-        if (err instanceof StartStalledError) {
-          stalledRef.current = start
-          toast.error(START_STALLED_MESSAGE)
-        }
-        throw err
-      } finally {
-        clearTimeout(timer)
-      }
-      return firstName
-    }
-  })
-  useEffect(
-    () =>
-      registerCheckinScreen({
-        getState: () => {
-          const { countdownRunning, onCheckinScreen, holderFirstName } =
-            screenRef.current
-          // A start in flight still counts as pending: the tap then joins
-          // that write instead of asking — unless it already stalled.
-          const autoStartPending =
-            countdownRunning ||
-            (startRef.current !== null && startRef.current !== stalledRef.current)
-          return {
-            autoStartPending,
-            onCheckinScreen: onCheckinScreen && !autoStartPending,
-            holderFirstName,
-          }
-        },
-        startPendingVisit: () => startPendingRef.current(),
-      }),
-    [],
-  )
 
   return (
     <>
@@ -298,7 +145,12 @@ function CheckinRoute() {
       )}
       <StepCheckin
         persons={ctx.persons}
-        personsDispatch={ctx.personsDispatch}
+        personsDispatch={ctx.editPersons}
+        onPersonDone={
+          visitStarted && !ctx.isAnonymous
+            ? () => void ctx.saveCompanions()
+            : undefined
+        }
         isAnonymous={ctx.isAnonymous}
         kiosk={ctx.kiosk}
         isAccountLoggedIn={ctx.isAccountLoggedIn}
@@ -316,13 +168,19 @@ function CheckinRoute() {
         // "Besuch starten" to "Material erfassen". A purchase-only
         // checkout keeps "Besuch starten".
         visitStarted={visitStarted}
-        visitLoading={ctx.openCheckoutLoading}
+        visitLoading={ctx.openCheckoutLoading || ctx.cancelling}
         visitOpen={!!ctx.openCheckout}
         recorded={ctx.itemsLoading ? null : ctx.items.length > 0}
+        cancelBlockedReason={cancelBlockedReason(ctx.items, {
+          membershipId: ctx.membershipCatalogId,
+          badgeId: ctx.badgeCatalogId,
+        })}
         // A guest has "Von vorne beginnen" instead.
         onCancelVisit={ctx.isAnonymous ? undefined : openCancelDialog}
-        autoStartMs={countdown === "running" ? AUTO_START_MS : undefined}
-        onCountdownCancel={() => setCountdown("off")}
+        startScreen={startScreen}
+        showErrors={showErrors}
+        badgeFieldRef={badgeField}
+        personCardRef={personCard}
         // Kiosk: badge-tap progress/errors render inside the NFC affordance
         // box on this page (TagAuthOverlay stays home for browser tag taps).
         tagAuthLoading={ctx.tagAuthLoading}
@@ -330,7 +188,11 @@ function CheckinRoute() {
         picc={ctx.picc}
         onAdvance={async (to = "/visit") => {
           // Issue #151: eager anonymous sign-in so /visit can write items.
-          if (ctx.isAnonymous) await ctx.signInAnonymouslyIfNeeded()
+          if (ctx.isAnonymous) {
+            await ctx.signInAnonymouslyIfNeeded()
+            // A badge tapped meanwhile: the page is that person's.
+            if (latestPicc.current !== ctx.picc) return
+          }
           // Issue #605: keep ticked companions first so the persisted lines
           // link to them; never blocks the advance.
           const persons = await ctx.saveCompanions()
@@ -354,6 +216,7 @@ function CheckinRoute() {
         open={cancelOpen}
         visit={cancelTarget}
         onClose={() => setCancelOpen(false)}
+        onBusyChange={ctx.setCancelling}
       />
     </>
   )

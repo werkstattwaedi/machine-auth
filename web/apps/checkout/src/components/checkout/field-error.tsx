@@ -47,7 +47,7 @@ export function ErrorBadge({
     <span
       id={id}
       role="alert"
-      className="mt-1 block w-full rounded-sm bg-[#cc2a24] px-2 py-0.5 text-xs text-white"
+      className="mt-1 block w-full scroll-my-24 rounded-sm bg-[#cc2a24] px-2 py-0.5 text-xs text-white"
     >
       {children ?? message}
     </span>

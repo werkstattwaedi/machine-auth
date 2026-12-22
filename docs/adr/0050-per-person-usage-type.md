@@ -78,11 +78,25 @@ checkout reads "Nur Materialbezug" rather than "Begleitung".
 "Für nächstes Mal speichern" on a typed-in companion. The companion's name and
 user type — not the usage type — are saved on continuing, in
 `users/{uid}/savedPersons/{id}`, never twice with the same name and type.
+A namesake of a saved person who is on the visit already is not saved or linked;
+they stay a line of their own.
 "Person hinzufügen" then offers them as a menu, each with a way to remove it.
 Saved persons belong to the account, whatever its membership, and are deleted
 with it. A checkout line added from one carries its `savedPersonId` as a plain
 link. An admin correction carries it over to the replacement, but only ids the
 original checkout carried.
+
+**A line has its own id while the visit is open** (#872). Several devices may
+show the same open visit and change its persons; without an id they could only
+guess who is who by name or position, which doubled or mixed up people. The
+checkout app gives a line a random `lineId` when it is made and stores it with
+the line. The same line is: the same `lineId`, else the same account, else the
+same saved person — each of those is on a visit once. A line without an id
+(from the server or an older app) is told by its whole content, only if that is
+unambiguous, and gets its id with the next save. Two typed people of one name
+have two ids and stay two; a line removed on one device is gone, even if
+another was editing it. The close doesn't keep the id, and drops a line that
+repeats an account together with its name instead of billing it as a guest.
 
 **Same-day usage-fee waiver by person, on the opening day** (replaces the
 #268 rule). A person pays no usage fee an earlier visit of the account already

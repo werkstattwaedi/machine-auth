@@ -12,6 +12,16 @@
 // hard reload. In a browser tab there's no bridge, so `signOut` + reload is the
 // in-process reset.
 
+import { untilServerReachable } from "@modules/lib/server-reachable"
+import {
+  announceReset,
+  isBadgeTakingOver,
+  pageIsReplaced,
+  tapsChecked,
+  wipeStep,
+} from "./page-replacement"
+import { leaveStill, readyForStill } from "./page-still"
+import { saveEditsBeforeWipe } from "./kiosk-session-guard"
 import { flushTerminalReport } from "./pending-terminal-report"
 
 export interface StartOverDeps {
@@ -29,39 +39,56 @@ export interface StartOverDeps {
   startedHint?: string | null
   /** The visit was just cancelled (KIO-40): the start screen says so. */
   cancelledHint?: boolean
+  /** First name of someone who left the greeting without a visit (KIO-37). */
+  triedHint?: string | null
+  /** The person chose to throw the visit's edits away: don't store them. */
+  discard?: boolean
 }
+
+/** What the start screen says after a reset. */
+export type StartOverHints = Pick<
+  StartOverDeps,
+  "startedHint" | "cancelledHint" | "triedHint" | "discard"
+>
 
 /** The fresh /checkin target of a reset, with the start screen's hints. */
 export function startOverTarget(
   kiosk: boolean,
-  startedHint?: string | null,
-  cancelledHint?: boolean,
+  { startedHint, cancelledHint, triedHint }: StartOverHints = {},
 ): string {
   const parts: string[] = []
   if (kiosk) parts.push("kiosk")
   if (startedHint) parts.push(`started=${encodeURIComponent(startedHint)}`)
   if (cancelledHint) parts.push("cancelled")
+  if (triedHint) parts.push(`tried=${encodeURIComponent(triedHint)}`)
   return parts.length ? `/checkin?${parts.join("&")}` : "/checkin"
 }
 
 export async function runStartOver(deps: StartOverDeps): Promise<void> {
+  // The next person's badge already wipes this session, for their page.
+  if (isBadgeTakingOver()) return
+  const { startedHint, cancelledHint, triedHint } = deps
+  const target = startOverTarget(deps.kiosk, deps)
+  announceReset({ startedHint, cancelledHint, triedHint }, target)
   // A Wallee terminal approval report still in flight must reach the server
   // as this session before it is wiped (#812).
   await flushTerminalReport()
-  try {
-    await deps.signOut()
-  } catch (err) {
-    // signOut is a local op and rarely rejects; if it does, fall through to
-    // the wipe + reload rather than swallowing the rejection on a closed
-    // dialog (the reload re-runs the wizard bootstrap).
-    console.error("startOver: signOut failed", err)
+  // A cancelled visit takes no edits any more, a discarded one needs none.
+  if (!cancelledHint && !deps.discard) await saveEditsBeforeWipe()
+  await wipeStep("signOut", deps.signOut)
+  if (deps.bridgeAvailable) {
+    await wipeStep("bridge.resetSession", deps.resetSession)
   }
   if (deps.bridgeAvailable) {
-    try {
-      await deps.resetSession()
-    } catch (err) {
-      console.error("startOver: bridge.resetSession failed", err)
-    }
+    await untilServerReachable({
+      stillWanted: () => !isBadgeTakingOver(),
+      handsOver: true,
+    })
   }
-  deps.reload(startOverTarget(deps.kiosk, deps.startedHint, deps.cancelledHint))
+  await readyForStill()
+  await tapsChecked()
+  if (isBadgeTakingOver()) return
+  leaveStill()
+  pageIsReplaced()
+  deps.reload(target)
 }

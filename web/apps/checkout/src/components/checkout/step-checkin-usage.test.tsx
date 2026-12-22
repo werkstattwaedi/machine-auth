@@ -79,12 +79,14 @@ function Harness({
   anonymous = false,
   savedPersons = [],
   waivedIds = [],
+  onAdvance,
 }: {
   initial: CheckoutPerson[]
   anonymous?: boolean
   savedPersons?: SavedPersonEntry[]
   /** Persons the same-day waiver preview marks as already billed today. */
   waivedIds?: string[]
+  onAdvance?: () => Promise<void>
 }) {
   const [persons, dispatch] = useReducer(personsReducer, initial)
   return (
@@ -101,6 +103,7 @@ function Harness({
         waivedIds.includes(p.id) ? { ...p, entryFeeWaivedToday: true } : p,
       )}
       savedPersons={savedPersons}
+      onAdvance={onAdvance}
       onDeleteSavedPerson={vi.fn().mockResolvedValue(undefined)}
     />
   )
@@ -129,6 +132,21 @@ describe("StepCheckin — per-person Nutzungsart (#605)", () => {
   it("can't add persons while the owner is on Interne Nutzung (CHK-52)", () => {
     render(<Harness initial={[self("intern")]} />)
     expect(screen.getByRole("button", { name: /Person hinzufügen/ })).toBeDisabled()
+  })
+
+  it("doesn't go on with somebody beside an owner who checks in alone", async () => {
+    // Two devices bring this about: one picks the type, the other adds a person.
+    const onAdvance = vi.fn(async () => {})
+    render(<Harness initial={[self("intern"), guest]} onAdvance={onAdvance} />)
+    expect(screen.getByRole("alert")).toBeInTheDocument()
+    const user = userEvent.setup()
+    const next = screen.getByRole("button", { name: /Weiter/ })
+    await act(() => user.click(next))
+    expect(onAdvance).not.toHaveBeenCalled()
+    await chooseUsage(screen.getAllByTestId("usage-type-trigger")[0], "regular")
+    expect(screen.queryByRole("alert")).toBeNull()
+    await act(() => user.click(next))
+    expect(onAdvance).toHaveBeenCalled()
   })
 
   it("lets a volunteer bring visitors (CHK-51)", () => {

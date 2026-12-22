@@ -9,7 +9,8 @@
  *
  * Internally delegates to `useAsyncMutation` (ADR-0025) for the unified
  * toast + telemetry + retry contract. The public surface (`set`, `add`,
- * `update`, `remove`, `mutate`, plus `loading` / `error`) is unchanged.
+ * `update`, `transact`, `remove`, `mutate`, plus `loading` / `error`) is
+ * unchanged.
  */
 
 import { useCallback } from "react"
@@ -18,6 +19,7 @@ import {
   updateDoc,
   deleteDoc,
   addDoc,
+  runTransaction,
   serverTimestamp,
   type CollectionReference,
   type DocumentData,
@@ -32,6 +34,8 @@ import { useAsyncMutation, type MutationError } from "./use-async-mutation"
 interface MutationOptions {
   successMessage?: string
   errorMessage?: string
+  /** The error to tell instead, with an `oww/` code to have its message shown. */
+  mapError?: (err: unknown) => unknown
 }
 
 /** Best-effort `path` extractor for typed Firestore refs — used as the
@@ -66,10 +70,12 @@ export function useFirestoreMutation() {
     ): Promise<R> => {
       const path = pathOf(ref)
       const result = await inner.mutate(async () => {
-        const value = await fn()
+        const value = await fn().catch((err: unknown) => {
+          throw options?.mapError ? options.mapError(err) : err
+        })
         if (options?.successMessage) toast.success(options.successMessage)
         return value as unknown
-      }, path)
+      }, path, options?.errorMessage)
       return result as R
     },
     [inner],
@@ -125,6 +131,30 @@ export function useFirestoreMutation() {
     [runForRef, withAuditFields],
   )
 
+  /**
+   * An update that depends on what is stored right now: `change` gets the
+   * document (null = there is none) and returns the fields to write, or null
+   * to leave it alone; throwing refuses. It may run more than once. Unlike
+   * `update` it fails without a connection instead of being queued.
+   */
+  const transact = useCallback(
+    <T extends DocumentData>(
+      ref: DocumentReference<T>,
+      change: (stored: T | null) => PartialWithFieldValue<T> | null,
+      options?: MutationOptions,
+    ) =>
+      runForRef(
+        ref,
+        () =>
+          runTransaction(ref.firestore, async (tx) => {
+            const data = change((await tx.get(ref)).data() ?? null)
+            if (data) tx.update(ref, withAuditFields(data as DocumentData))
+          }),
+        options,
+      ),
+    [runForRef, withAuditFields],
+  )
+
   const remove = useCallback(
     (ref: DocumentReference, options?: MutationOptions) =>
       runForRef(ref, () => deleteDoc(ref), options),
@@ -141,6 +171,7 @@ export function useFirestoreMutation() {
     set,
     add,
     update,
+    transact,
     remove,
     mutate,
   }

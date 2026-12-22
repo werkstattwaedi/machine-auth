@@ -2,7 +2,12 @@
 // SPDX-License-Identifier: MIT
 
 import { test, expect } from "@playwright/test"
-import { clearCollections, getAdminFirestore, waitForLoginCode } from "./helpers"
+import {
+  clearCollections,
+  expectToastOffFooter,
+  getAdminFirestore,
+  waitForLoginCode,
+} from "./helpers"
 
 const SIGNUP_EMAIL = "new-signup@werkstattwaedi.ch"
 const CHECKOUT_SIGNUP_EMAIL = "checkout-signup@werkstattwaedi.ch"
@@ -114,6 +119,8 @@ test.describe("Self-registration (combined sign-in/sign-up)", () => {
     await expect(page.getByTestId("identity-strip")).toContainText(
       "Checkout Tester",
     )
+    // "Konto erstellt"
+    await expectToastOffFooter(page)
 
     // A brand-new account is complete (terms accepted in the dialog) — the
     // imported-member "Willkommen" onboarding must not open. It did on a

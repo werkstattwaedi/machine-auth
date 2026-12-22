@@ -12,7 +12,10 @@ import {
 } from "firebase/auth"
 import { useFunctions, useFirebaseAuth } from "./firebase-context"
 import { resolveBridgeBearer } from "./use-bridge"
+import { untilServerReachable } from "./server-reachable"
+import { settlesWithin } from "./settles-within"
 import { rpcCallable } from "./rpc"
+import type { KioskGreeting } from "@oww/shared"
 
 export interface TokenUser {
   /**
@@ -20,6 +23,11 @@ export interface TokenUser {
    * established without a badge (email-code sign-in — ADR-0022).
    */
   tokenId: string | null
+  /**
+   * The `picc` of the tap that opened this session: a later tap may fail
+   * while the session lives on, and must not pass for having opened it.
+   */
+  tap?: string
   userId: string
   firstName?: string
   lastName?: string
@@ -50,6 +58,12 @@ export interface TokenUser {
    * doc (#854), so the kiosk takes this from the session payload.
    */
   profileComplete?: boolean
+  /**
+   * What the greeting screen shows (#872). Only a badge tap that found no
+   * open visit has one; the kiosk's own look at the open visit still decides
+   * whether the screen appears (KIO-34).
+   */
+  greeting?: KioskGreeting | null
 }
 
 /**
@@ -67,6 +81,8 @@ interface UseTokenAuthResult {
   /** True while verifying the tag and signing in */
   loading: boolean
   error: string | null
+  /** The tap in the address has been used up: it can't be verified again. */
+  tapUsed: boolean
   /** True when the current Firebase Auth session is a kiosk actsAs session */
   isTagAuth: boolean
   /** Set when the tapped badge is genuine but not registered to anyone. */
@@ -89,6 +105,7 @@ type VerifyTagResponse =
       usageGroups?: string[]
       elevatedUntil?: number | null
       profileComplete?: boolean
+      greeting?: KioskGreeting | null
     }
   | {
       registered: false
@@ -126,6 +143,62 @@ export function subscribeKioskSession(listener: () => void): () => void {
   return () => kioskSessionListeners.delete(listener)
 }
 
+const codeOf = (err: unknown) =>
+  String((err as { code?: unknown } | null)?.code ?? "")
+
+/** The server saw this tap and won't have it: used before, or not genuine. */
+function isRefusedTap(err: unknown): boolean {
+  return codeOf(err) === "functions/invalid-argument"
+}
+
+const NO_CONNECTION = new Set([
+  "functions/internal",
+  "functions/unavailable",
+  "functions/deadline-exceeded",
+  "auth/network-request-failed",
+])
+
+/** What the person can do about a tap that failed. The server's own words are
+ * English and for the console. */
+export function tapErrorMessage(err: unknown): string {
+  if (NO_CONNECTION.has(codeOf(err))) {
+    return "Keine Verbindung zum Server. Halte deinen Badge gleich nochmals an den Leser."
+  }
+  if (isRefusedTap(err)) return "Halte deinen Badge nochmals an den Leser."
+  return "Halte deinen Badge nochmals an den Leser. Klappt es wieder nicht, hilft dir das Team vor Ort."
+}
+
+/**
+ * The kiosk's sign-ins (badge, code, guest), one after the other (never
+ * rejects). Firebase makes whichever finishes last the current user: a slow
+ * one overtaken by the next person's would leave that person on screen and
+ * the first one signed in.
+ */
+let signIns: Promise<void> = Promise.resolve()
+
+/** How long the next sign-in waits for one that hangs. It must not overtake
+ * it, so after that it gives up — a badge tap with a fresh page. */
+export const SIGN_IN_WAIT_MS = 4_000
+
+/** Signs in once the sign-ins before are done; not at all, but throwing, if
+ * they hang. */
+export async function signInInTurn(signIn: () => Promise<void>): Promise<void> {
+  const previous = signIns
+  let begun = false
+  let withdrawn = false
+  const turn = previous.then(async () => {
+    if (withdrawn) return
+    begun = true
+    await signIn()
+  })
+  signIns = turn.catch(() => {})
+  if (!(await settlesWithin(previous, SIGN_IN_WAIT_MS)) && !begun) {
+    withdrawn = true
+    throw new Error("Eine frühere Anmeldung hängt noch. Bitte nochmals versuchen.")
+  }
+  await turn
+}
+
 /**
  * Sign into Firebase with a kiosk custom token (synthetic uid + `actsAs`
  * claim) and publish the session to every useTokenAuth consumer.
@@ -134,15 +207,29 @@ export function subscribeKioskSession(listener: () => void): () => void {
  * restarts. inMemoryPersistence applies to subsequent sign-ins on this Auth
  * instance; combined with the Electron partition wipe, a closed kiosk
  * window equals a closed session.
+ *
+ * `isCurrent` turning false (a newer tap) drops the session, also when that
+ * happens while Firebase is signing in.
  */
 export async function establishKioskSession(
   auth: Auth,
   customToken: string,
-  tokenUser: TokenUser
+  tokenUser: TokenUser,
+  isCurrent: () => boolean = () => true
 ): Promise<void> {
-  await setPersistence(auth, inMemoryPersistence)
-  await signInWithCustomToken(auth, customToken)
-  publishKioskSession(tokenUser)
+  await signInInTurn(async () => {
+    if (!isCurrent()) return
+    await setPersistence(auth, inMemoryPersistence)
+    if (!isCurrent()) return
+    await signInWithCustomToken(auth, customToken)
+    if (!isCurrent()) {
+      // Nobody may stay signed in unseen, nor another person be shown.
+      publishKioskSession(null)
+      await firebaseSignOut(auth)
+      return
+    }
+    publishKioskSession(tokenUser)
+  })
 }
 
 /**
@@ -159,6 +246,7 @@ export function useTokenAuth(
   const tokenUser = useSyncExternalStore(subscribeKioskSession, getKioskTokenUser)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [usedTap, setUsedTap] = useState<string | null>(null)
   const [unregisteredBadge, setUnregisteredBadge] =
     useState<UnregisteredBadge | null>(null)
 
@@ -188,9 +276,21 @@ export function useTokenAuth(
     setError(null)
 
     let cancelled = false
+    let reloading = false
 
     ;(async () => {
       try {
+        // Before the check, which uses the tap up: should an earlier sign-in
+        // hang, a fresh page can still make this very tap, without it.
+        if (!(await settlesWithin(signIns, SIGN_IN_WAIT_MS))) {
+          if (cancelled) return
+          reloading = true
+          await untilServerReachable({ stillWanted: () => !cancelled })
+          if (cancelled) return
+          window.location.reload()
+          return
+        }
+        if (cancelled) return
         const cacheKey = `${picc}|${cmac}`
         let pending = inflightVerifyByKey.get(cacheKey)
         if (!pending) {
@@ -215,14 +315,17 @@ export function useTokenAuth(
           // Drop the cache entry once settled so a fresh tap (after tagSignOut)
           // can re-issue. Failures also clear so a retry with the same picc
           // re-attempts the verify rather than being stuck on the prior error.
-          pending.finally(() => {
+          const forget = () => {
             if (inflightVerifyByKey.get(cacheKey) === pending) {
               inflightVerifyByKey.delete(cacheKey)
             }
-          })
+          }
+          // Not `finally`: its promise would reject too, with nobody listening.
+          pending.then(forget, forget)
         }
         const data = await pending
         if (cancelled) return
+        setUsedTap(picc)
 
         // An authentic pre-personalized badge with no owner: no session to
         // establish — surface it so the wizard can offer the self-service
@@ -238,8 +341,9 @@ export function useTokenAuth(
         // Sign into Firebase Auth so Firestore rules allow reads/writes.
         // The custom token uses a synthetic UID with `actsAs` claim — see
         // functions/src/checkout/verify_tag.ts.
-        await establishKioskSession(auth, data.customToken, {
+        const tokenUser: TokenUser = {
           tokenId: data.tokenId,
+          tap: picc,
           userId: data.userId,
           firstName: data.firstName,
           lastName: data.lastName,
@@ -249,13 +353,21 @@ export function useTokenAuth(
           usageGroups: data.usageGroups,
           elevatedUntil: data.elevatedUntil ?? null,
           profileComplete: data.profileComplete,
-        })
+          greeting: data.greeting ?? null,
+        }
+        await establishKioskSession(
+          auth,
+          data.customToken,
+          tokenUser,
+          () => !cancelled
+        )
       } catch (err) {
         if (cancelled) return
-        const msg = err instanceof Error ? err.message : "Tag-Verifizierung fehlgeschlagen"
-        setError(msg)
+        console.error("badge tap failed:", err)
+        if (isRefusedTap(err)) setUsedTap(picc)
+        setError(tapErrorMessage(err))
       } finally {
-        if (!cancelled) setLoading(false)
+        if (!cancelled && !reloading) setLoading(false)
       }
     })()
 
@@ -268,6 +380,7 @@ export function useTokenAuth(
     tokenUser,
     loading,
     error,
+    tapUsed: !!picc && usedTap === picc,
     isTagAuth: tokenUser !== null,
     unregisteredBadge,
     tagSignOut,

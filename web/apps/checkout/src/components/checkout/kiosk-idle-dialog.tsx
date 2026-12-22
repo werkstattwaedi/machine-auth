@@ -20,6 +20,7 @@ import {
   AlertDialogTitle,
 } from "@modules/components/ui/alert-dialog"
 import { Clock } from "lucide-react"
+import { UNSAVED_NOTE } from "./kiosk-session-guard"
 import { AutoActionButton } from "./auto-action-button"
 
 export const IDLE_POPUP_AUTO_CLOSE_SECONDS = 30
@@ -29,6 +30,12 @@ export const ACTIVITY_EVENTS: (keyof WindowEventMap)[] = [
   "keydown",
   "scroll",
 ]
+
+/** Somebody held a badge to the reader, the session's holder or the next
+ * person: the kiosk isn't idle. Its own event, as it stops no countdown. */
+const BADGE_TAP_EVENT = "oww:badge-tap"
+export const reportBadgeTap = () =>
+  window.dispatchEvent(new Event(BADGE_TAP_EVENT))
 
 export function useIdleDialog(
   shouldWatch: boolean,
@@ -57,10 +64,14 @@ export function useIdleDialog(
     const handler = () => {
       if (!openRef.current) armIdle()
     }
+    // As if they had answered the dialog; closed, it arms the timer again.
+    const badgeTap = () => (openRef.current ? setOpen(false) : armIdle())
     for (const evt of ACTIVITY_EVENTS) {
       window.addEventListener(evt, handler, { passive: true })
     }
+    window.addEventListener(BADGE_TAP_EVENT, badgeTap)
     return () => {
+      window.removeEventListener(BADGE_TAP_EVENT, badgeTap)
       for (const evt of ACTIVITY_EVENTS) {
         window.removeEventListener(evt, handler)
       }
@@ -88,10 +99,16 @@ export function useIdleDialog(
 
 export function KioskIdleDialog({
   open,
+  nothingStarted = false,
+  unsaved = false,
   onContinue,
   onReset,
 }: {
   open: boolean
+  /** Over the greeting: there is no visit to go on with. */
+  nothingStarted?: boolean
+  /** The reset loses something on the screen. */
+  unsaved?: boolean
   onContinue: () => void
   onReset: () => void
 }) {
@@ -107,18 +124,23 @@ export function KioskIdleDialog({
             Bist du noch da?
           </AlertDialogTitle>
           <AlertDialogDescription>
-            Es war eine Weile ruhig. Möchtest du deinen Besuch fortsetzen?
+            {nothingStarted
+              ? "Es wurde noch kein Besuch gestartet."
+              : "Es war eine Weile ruhig. Möchtest du deinen Besuch fortsetzen?"}
+            {unsaved && ` ${UNSAVED_NOTE}`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogAction variant="outline" onClick={onContinue}>
-            Besuch fortsetzen
+            {nothingStarted ? "Ja, weiter" : "Besuch fortsetzen"}
           </AlertDialogAction>
           <AutoActionButton
             durationMs={IDLE_POPUP_AUTO_CLOSE_SECONDS * 1000}
             onAction={onReset}
+            // Not the greeting's own button, which starts a visit.
+            muted={nothingStarted}
           >
-            Neuen Besuch starten
+            {nothingStarted ? "Abmelden" : "Neuen Besuch starten"}
           </AutoActionButton>
         </AlertDialogFooter>
       </AlertDialogContent>

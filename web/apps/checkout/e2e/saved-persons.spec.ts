@@ -11,16 +11,16 @@
  */
 
 import { test, expect, type Page } from "@playwright/test"
-import { FieldValue } from "firebase-admin/firestore"
 import {
   clearCheckoutsDeep,
   clearCollections,
   clearSavedPersons,
-  getAdminFirestore,
   getCheckoutDocs,
   getSavedPersons,
+  greetingWall,
   installFakeKioskBridge,
   KIOSK_DESKTOP_ONLY,
+  resetBadge,
   seedSavedPerson,
   waitForLoginCode,
 } from "./helpers"
@@ -144,12 +144,7 @@ test.describe("Saved persons — kiosk badge (#605)", () => {
   test.beforeEach(async () => {
     await clearCollections("checkouts")
     await clearSavedPersons(NFC_USER_ID)
-    // The seeded picc encodes counter=0; reset the replay defense so each
-    // project's run can tap again.
-    await getAdminFirestore()
-      .collection("tokens")
-      .doc(NFC_TAG_UID)
-      .update({ lastSdmCounter: FieldValue.delete() })
+    await resetBadge(NFC_TAG_UID)
   })
 
   test.afterEach(async () => {
@@ -164,18 +159,10 @@ test.describe("Saved persons — kiosk badge (#605)", () => {
     ) as { picc: string; cmac: string }
     await installFakeKioskBridge(page)
     await page.goto(`/checkin?kiosk=&picc=${picc}&cmac=${cmac}`)
-    await expect(page.getByTestId("checkin-start-visit")).toHaveAttribute(
-      "data-countdown",
-      "running",
-      { timeout: 15_000 },
-    )
-
-    // Adding a person is a touch: the countdown stops.
+    await greetingWall(page)
+      .getByRole("button", { name: "Zu meinem Besuch" })
+      .click({ timeout: 15_000 })
     await page.getByRole("button", { name: /Person hinzufügen/ }).click()
-    await expect(page.getByTestId("checkin-start-visit")).not.toHaveAttribute(
-      "data-countdown",
-      "running",
-    )
     await typeCompanion(page, "Lea", "Tester")
     await page.getByTestId("checkin-start-visit").click()
 

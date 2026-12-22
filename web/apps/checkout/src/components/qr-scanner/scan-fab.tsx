@@ -3,8 +3,12 @@
 
 import { useState } from "react"
 import { ScanLine } from "lucide-react"
+import { toastsAbove } from "@modules/lib/toast-clearance"
 import { QrScannerSheet } from "./qr-scanner-sheet"
 import { useCanScanQr } from "./use-can-scan-qr"
+
+/** Its `bottom-24`. */
+const toastsAboveFab = toastsAbove(96)
 
 /**
  * Floating action button that opens the in-app QR scanner. Sits anchored
@@ -20,6 +24,7 @@ export function ScanFab() {
   return (
     <>
       <button
+        ref={toastsAboveFab}
         type="button"
         aria-label="QR-Code scannen"
         onClick={() => setOpen(true)}

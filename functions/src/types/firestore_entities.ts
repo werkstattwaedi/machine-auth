@@ -58,6 +58,10 @@ export interface UserEntity {
   // Freiwilligengruppe / Interne Nutzung usage types it may claim. Written
   // only by syncUsageGroups; absent = neither.
   usageGroups?: UsageGroup[];
+  // Id of the last membership the kiosk greeting celebrated (#872, KIO-38).
+  // Written only by verifyTagCheckout; a renewal keeps the id, so it isn't
+  // celebrated again.
+  celebratedMembershipId?: string;
 }
 
 export interface TokenEntity {
@@ -69,6 +73,10 @@ export interface TokenEntity {
   // verifyTagCheckout to defend against URL replay. Absent on tokens that
   // predate the replay-defense rollout (treated as 0).
   lastSdmCounter?: number;
+  // When this badge first reached the kiosk's greeting screen (#872, KIO-37).
+  // Written only by verifyTagCheckout, with the counter. Absent = the next
+  // greeting is the badge's first.
+  firstGreetedAt?: Timestamp;
 }
 
 export interface PermissionEntity {
@@ -263,6 +271,11 @@ export interface CheckoutPersonEntity {
     zip: string;
     city: string;
   };
+  // Which line this is, on every device sharing the open checkout (#872):
+  // random, written by the checkout app. Missing on lines from the server or
+  // an older app; not kept at close, and never relied on here.
+  lineId?: string;
+
   // Only ever set on the checkout owner's own line (ADR-0048); older
   // checkouts may link a login-less family member (ADR-0029).
   userRef?: DocumentReference | null;
@@ -331,6 +344,10 @@ export interface CheckoutEntity {
   // with the checkouts they created. Null only for system / admin-SDK
   // writes. Issue #318.
   firebaseUid?: string | null;
+
+  // Set when nobody was in the workshop: the automatic renewal invoice
+  // (since #872; older ones lack it, see isRenewalInvoice). Function-only.
+  source?: "membership-renewal";
 
   // Set when a bill is created for this checkout
   billRef?: DocumentReference | null;

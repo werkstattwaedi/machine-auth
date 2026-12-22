@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client"
 import { RouterProvider, createRouter } from "@tanstack/react-router"
 import { withEnvLabel } from "@oww/shared"
 import { routeTree } from "./routeTree.gen"
+import { parseSearch } from "./lib/search-params"
 import "@modules/index.css"
 
 // VITE_ENV_LABEL (operations config web.envLabel) marks non-production
@@ -14,7 +15,7 @@ import "@modules/index.css"
 // never leaks the literal placeholder into the title.
 document.title = withEnvLabel(import.meta.env.VITE_ENV_LABEL, document.title)
 
-const router = createRouter({ routeTree })
+const router = createRouter({ routeTree, parseSearch })
 
 declare module "@tanstack/react-router" {
   interface Register {

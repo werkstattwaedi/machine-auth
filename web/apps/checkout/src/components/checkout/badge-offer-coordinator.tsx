@@ -62,6 +62,12 @@ export function BadgeOfferCoordinator() {
     }
   }, [unregisteredBadge, isAnonymous, offer])
 
+  // Signed in with their own badge: the notice has done its job, and must not
+  // stand over the greeting.
+  useEffect(() => {
+    if (!isAnonymous) setSignInFirstOpen(false)
+  }, [isAnonymous])
+
   // Resume a parked offer once the visitor identifies (kiosk sign-in is
   // SPA-internal, so the store survives; sessionStorage covers reloads
   // within the volatile partition).

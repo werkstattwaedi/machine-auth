@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT
 
 import { useEffect, useRef, useState } from "react"
-import { ACTIVITY_EVENTS } from "./kiosk-idle-dialog"
 
 /**
  * Screenshot hook: with `window.__OWW_FREEZE_AUTO_START__ = true` (set by a
@@ -17,65 +16,69 @@ function isFrozen(): boolean {
   )
 }
 
+/** How full the button is while held still for a screenshot. */
+export const FROZEN_PERCENT = 40
+
 const DIALOG_SELECTOR = '[role="dialog"], [role="alertdialog"]'
 
+/** Not scroll: on the greeting screen that is never the person's doing. */
+export const STOPPING_EVENTS = ["pointerdown", "keydown"] as const
+
 export interface AutoStartCountdown {
-  /** True while the countdown runs (not yet fired, cancelled or touched). */
+  /** True while the countdown runs (not yet fired or stopped). */
   running: boolean
-  /** Fill width in percent the button should transition to. */
-  fillPercent: number
-  /** Transition duration for the fill, in ms (0 = no transition). */
-  fillDurationMs: number
+  /** True once the countdown has pressed the button itself. */
+  fired: boolean
+  /** True while a screenshot run holds the countdown still. */
+  frozen: boolean
 }
 
 /**
- * Kiosk "Besuch starten" countdown (issue #732): runs `durationMs` from mount
- * and then calls `onFire`, unless the person touches the screen first —
- * pointerdown, keydown or scroll anywhere (the idle watcher's activity
- * events), or a dialog opening over the page (badge purchase, switch
- * confirmation). Either ends it for good and calls `onCancel`; the button
- * then stays a plain primary.
+ * Countdown of the greeting screen's start button (KIO-36): calls `onFire`
+ * after `delayMs + seconds`, unless a click, a key press or a dialog opening
+ * anywhere stops it first (KIO-11), or `halted` turns true. Then it is over
+ * for good and `onCancel` is called.
  *
- * `durationMs` undefined = no countdown. Turning it undefined while running
- * stops the timer silently (the caller already knows why).
- *
- * The fill uses the same single CSS width transition as AutoActionButton:
- * JS only schedules the one completion timeout.
+ * `delayMs` is the time the screen takes to arrive; a click during it already
+ * stops the countdown. `seconds` null = none.
  */
 export function useAutoStartCountdown({
-  durationMs,
+  seconds,
+  delayMs = 0,
+  halted = false,
   onFire,
   onCancel,
 }: {
-  durationMs: number | undefined
+  seconds: number | null
+  delayMs?: number
+  halted?: boolean
   onFire: () => void
   onCancel?: () => void
 }): AutoStartCountdown {
   const [ended, setEnded] = useState(false)
-  const [armed, setArmed] = useState(false)
+  const [fired, setFired] = useState(false)
   const onFireRef = useRef(onFire)
   const onCancelRef = useRef(onCancel)
   useEffect(() => {
     onFireRef.current = onFire
     onCancelRef.current = onCancel
   })
-  const frozen = isFrozen()
-  const active = durationMs !== undefined && !ended
 
   useEffect(() => {
-    if (durationMs === undefined || ended) return
+    if (seconds === null || ended) return
     let done = false
     const finish = (fire: boolean) => {
       if (done) return
       done = true
       setEnded(true)
+      setFired(fire)
       if (fire) onFireRef.current()
       else onCancelRef.current?.()
     }
 
     // A dialog already up (or opening later) means the person is busy with
     // something else — never start a visit underneath it.
-    if (document.querySelector(DIALOG_SELECTOR)) {
+    if (halted || document.querySelector(DIALOG_SELECTOR)) {
       finish(false)
       return
     }
@@ -85,36 +88,22 @@ export function useAutoStartCountdown({
     observer.observe(document.body, { childList: true, subtree: true })
 
     const touched = () => finish(false)
-    for (const evt of ACTIVITY_EVENTS) {
-      // Capture: scroll inside an inner container doesn't bubble.
+    for (const evt of STOPPING_EVENTS) {
       window.addEventListener(evt, touched, { capture: true, passive: true })
     }
-
-    // Double rAF: the 0% state must paint before the target flips to 100%,
-    // or the transition is skipped (see AutoActionButton).
-    let raf2 = 0
-    const raf1 = requestAnimationFrame(() => {
-      raf2 = requestAnimationFrame(() => setArmed(true))
-    })
-    const timer = isFrozen() ? null : setTimeout(() => finish(true), durationMs)
+    const timer = isFrozen()
+      ? undefined
+      : setTimeout(() => finish(true), delayMs + seconds * 1000)
 
     return () => {
       done = true
       observer.disconnect()
-      for (const evt of ACTIVITY_EVENTS) {
+      for (const evt of STOPPING_EVENTS) {
         window.removeEventListener(evt, touched, { capture: true })
       }
-      cancelAnimationFrame(raf1)
-      cancelAnimationFrame(raf2)
-      if (timer) clearTimeout(timer)
+      clearTimeout(timer)
     }
-  }, [durationMs, ended])
+  }, [seconds, delayMs, halted, ended])
 
-  if (!active) return { running: false, fillPercent: 0, fillDurationMs: 0 }
-  if (frozen) return { running: true, fillPercent: 40, fillDurationMs: 0 }
-  return {
-    running: true,
-    fillPercent: armed ? 100 : 0,
-    fillDurationMs: durationMs,
-  }
+  return { running: seconds !== null && !ended, fired, frozen: isFrozen() }
 }

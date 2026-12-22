@@ -66,15 +66,7 @@ export function TagAuthOverlay() {
             <div className="text-lg font-bold">
               Badge konnte nicht gelesen werden
             </div>
-            <p className="text-sm text-muted-foreground">
-              Bitte lege den Badge nochmals auf. Falls das Problem bestehen
-              bleibt, melde dich beim Werkstatt-Team.
-            </p>
-            {/* Raw error for staff debugging — server messages may be
-                technical/English, hence the generic headline above. */}
-            <p className="break-words text-xs text-muted-foreground/70">
-              {tagAuthError}
-            </p>
+            <p className="text-sm text-muted-foreground">{tagAuthError}</p>
             <Button onClick={() => setDismissedPicc(picc ?? null)}>
               Schliessen
             </Button>

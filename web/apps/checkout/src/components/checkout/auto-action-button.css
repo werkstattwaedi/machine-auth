@@ -1,0 +1,16 @@
+/* Copyright Offene Werkstatt Wädenswil
+   SPDX-License-Identifier: MIT */
+
+/* The interruptible countdown's fill (#872). An animation rather than a
+   transition, because it can be paused where it is; scaleX rather than width,
+   because the greeting's picture is moving at the same time. */
+.auto-action-fill {
+  transform-origin: left;
+  animation: auto-action-fill linear both;
+}
+
+@keyframes auto-action-fill {
+  from {
+    transform: scaleX(0);
+  }
+}

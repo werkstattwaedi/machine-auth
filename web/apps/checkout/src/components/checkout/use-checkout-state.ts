@@ -13,7 +13,11 @@ import { type UsageType, type UserType } from "@modules/lib/pricing"
  * the open Firestore checkout).
  */
 export interface CheckoutPerson {
+  /** The line on this screen; it stays when the line turns out to be stored
+   * under another `lineId`, or what is being typed in would be replaced. */
   id: string
+  /** The line's own id on the checkout (`lineIdOf`), when it is stored there. */
+  lineId?: string
   firstName: string
   lastName: string
   email: string
@@ -51,6 +55,8 @@ export type PersonsAction =
   | { type: "REMOVE_PERSON"; id: string }
   | { type: "UPDATE_PERSON"; id: string; updates: Partial<CheckoutPerson> }
   | { type: "REPLACE_PERSONS"; persons: CheckoutPerson[] }
+  /** Their visit is over: on the next one they are new lines. */
+  | { type: "RENEW_LINE_IDS" }
   | { type: "RESET" }
 
 function createEmptyPerson(): CheckoutPerson {
@@ -80,7 +86,7 @@ function personFromSaved(saved: SavedPersonEntry): CheckoutPerson {
   }
 }
 
-const initialPersons: CheckoutPerson[] = [createEmptyPerson()]
+const initialPersons = (): CheckoutPerson[] => [createEmptyPerson()]
 
 function personsReducer(
   state: CheckoutPerson[],
@@ -105,8 +111,11 @@ function personsReducer(
     case "REPLACE_PERSONS":
       return action.persons
 
+    case "RENEW_LINE_IDS":
+      return state.map((p) => ({ ...p, lineId: crypto.randomUUID() }))
+
     case "RESET":
-      return [createEmptyPerson()]
+      return initialPersons()
 
     default:
       return state
@@ -114,7 +123,7 @@ function personsReducer(
 }
 
 export function usePersonsState() {
-  const [persons, dispatch] = useReducer(personsReducer, initialPersons)
+  const [persons, dispatch] = useReducer(personsReducer, null, initialPersons)
   return { persons, dispatch }
 }
 

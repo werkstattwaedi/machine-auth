@@ -106,6 +106,8 @@ export interface UserDoc extends AuditFields {
   billingAddress?: BillingAddressDoc | null
   /** edoobox admin id: a course leader (#842); written only by setEdooboxLeader. */
   edooboxLeaderId?: string
+  /** Last membership the kiosk greeting celebrated (#872); function-written. */
+  celebratedMembershipId?: string
 }
 
 // ── users/{uid}/savedPersons ─────────────────────────────────────────────
@@ -211,6 +213,8 @@ export interface TokenDoc extends AuditFields {
   deactivated?: Timestamp | null
   label?: string
   lastSdmCounter?: number
+  /** When the badge first reached the kiosk's greeting screen (#872); function-written. */
+  firstGreetedAt?: Timestamp
 }
 
 // ── usage_machine ────────────────────────────────────────────────────────
@@ -300,6 +304,12 @@ export interface PriceListDoc extends AuditFields {
 // ── checkouts ────────────────────────────────────────────────────────────
 
 export interface CheckoutPersonDoc {
+  /**
+   * Which line this is, on every device (#872): written by the checkout app
+   * while the checkout is open. Not on lines the server or an older app
+   * wrote, nor on closed checkouts.
+   */
+  lineId?: string
   name: string
   email: string
   userType: "erwachsen" | "kind" | "firma"

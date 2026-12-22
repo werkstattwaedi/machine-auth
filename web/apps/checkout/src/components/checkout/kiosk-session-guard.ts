@@ -13,6 +13,8 @@
 // the answer at the instant a tag event arrives. The wizard registers a
 // getter (reading from a ref) so the answer is always current.
 
+import { settlesWithin } from "@modules/lib/settles-within"
+
 /**
  * Tap-time snapshot of the kiosk session.
  *
@@ -56,27 +58,32 @@ export interface KioskSessionState {
    * while the money still moves.
    */
   paymentInProgress: boolean
+  /** The running visit's screen holds something not stored yet: a person's
+   * line not filled in, or a write still on its way. */
+  unsaved?: boolean
   /**
-   * Issue #732: the /checkin "Besuch starten" countdown is running (or its
-   * start is in flight). A badge tap then starts this visit first
-   * (`startPendingVisit`) and switches without asking.
+   * The greeting's "Besuch starten" is filling, or a start is in flight. A
+   * badge tap then starts this visit first (`startPendingVisit`) and
+   * switches without asking (KIO-6).
    */
   autoStartPending: boolean
   /**
-   * Issue #732: an identified visitor is on /checkin without a started
-   * visit and without a running countdown (they touched the screen, or
-   * signed in with a code). A badge tap must ask before switching even when
-   * nothing is `preservable` — the visitor may believe their visit started.
+   * An identified visitor is on the greeting or on /checkin without a
+   * started visit and without a running countdown. A badge tap must ask
+   * before switching even when nothing is `preservable` — the visitor may
+   * believe their visit started.
    */
   onCheckinScreen: boolean
+  /** The greeting's wall is up. */
+  onGreeting: boolean
   /** First name of the identified visitor, for the switch copy. */
   holderFirstName: string | null
 }
 
-/** The part of the session snapshot the /checkin screen contributes. */
+/** The part of the session snapshot that the greeting or /checkin adds. */
 export type CheckinScreenState = Pick<
   KioskSessionState,
-  "autoStartPending" | "onCheckinScreen" | "holderFirstName"
+  "autoStartPending" | "onCheckinScreen" | "onGreeting" | "holderFirstName"
 >
 
 type WizardSessionState = Omit<KioskSessionState, keyof CheckinScreenState>
@@ -93,6 +100,7 @@ const NO_SESSION: WizardSessionState = {
 const NO_CHECKIN_SCREEN: CheckinScreenState = {
   autoStartPending: false,
   onCheckinScreen: false,
+  onGreeting: false,
   holderFirstName: null,
 }
 
@@ -111,9 +119,43 @@ interface CheckinScreenRegistration {
 
 let activeCheckinScreen: CheckinScreenRegistration | null = null
 
+/** What the dialogs before a wipe say when something can't be kept. */
+export const UNSAVED_NOTE =
+  "Die letzten Angaben auf diesem Bildschirm sind noch nicht gespeichert und gehen verloren."
+
+/** How long a wipe waits for the running visit's last edits. */
+export const EDITS_SAVE_TIMEOUT_MS = 3_000
+
+let activeSave: (() => Promise<boolean>) | null = null
+
+/** Register the wizard's save of the running visit's edits; it tells whether
+ * all of them are stored. Returns an unregister function. */
+export function registerEditsSave(save: () => Promise<boolean>): () => void {
+  activeSave = save
+  return () => {
+    if (activeSave === save) activeSave = null
+  }
+}
+
 /**
- * Register the /checkin route's screen state (countdown, unstarted visit).
- * Returns an unregister function for the route's unmount cleanup.
+ * Before the session is wiped: store what is complete. False when something
+ * remains that the wipe loses, also when the server doesn't answer in time.
+ */
+export async function saveEditsBeforeWipe(): Promise<boolean> {
+  if (!activeSave || !getKioskSessionState().unsaved) return true
+  let saved = false
+  await settlesWithin(
+    activeSave().then((all) => {
+      saved = all
+    }),
+    EDITS_SAVE_TIMEOUT_MS,
+  )
+  return saved
+}
+
+/**
+ * Register the state of the screen in front, greeting or /checkin (see
+ * useStartVisit). Returns an unregister function for its cleanup.
  */
 export function registerCheckinScreen(
   registration: CheckinScreenRegistration,

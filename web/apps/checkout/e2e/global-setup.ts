@@ -12,7 +12,7 @@ import { writeFileSync } from "fs"
 import path from "path"
 import { fileURLToPath } from "url"
 import { getAdminFirestore, E2E_PORTS } from "./helpers"
-import { FieldValue, type Firestore } from "firebase-admin/firestore"
+import { FieldValue, Timestamp, type Firestore } from "firebase-admin/firestore"
 import { getAuth } from "firebase-admin/auth"
 import { generateValidPICCAndCMAC } from "./sdm-test-helper"
 import type { CatalogItemDoc } from "@modules/lib/firestore-entities"
@@ -395,6 +395,8 @@ export default async function globalSetup() {
     // and never offered the Sammelrechnung payment tab (issue #414). The
     // membership doc itself is seeded by checkout-nfc-tag.spec.ts (#745).
     activeMembership: db.doc("memberships/e2e-nfc-membership"),
+    // Already celebrated (KIO-38), or the first tap of a run would differ.
+    celebratedMembershipId: "e2e-nfc-membership",
     permissions: legacyGrants(db, ["laser"]),
     userType: "erwachsen",
     billingAddress: {
@@ -411,6 +413,8 @@ export default async function globalSetup() {
     userId: db.doc(`users/${NFC_USER_ID}`),
     label: "E2E Test Tag",
     deactivated: null,
+    // An ordinary badge; without it every tap is its first one (KIO-37).
+    firstGreetedAt: Timestamp.fromMillis(Date.now() - 24 * 3600 * 1000),
     registered: FieldValue.serverTimestamp(),
   })
 
@@ -436,6 +440,7 @@ export default async function globalSetup() {
     userId: db.doc(`users/${NFC_USER_ID_2}`),
     label: "E2E Test Tag 2",
     deactivated: null,
+    firstGreetedAt: Timestamp.fromMillis(Date.now() - 24 * 3600 * 1000),
     registered: FieldValue.serverTimestamp(),
   })
 

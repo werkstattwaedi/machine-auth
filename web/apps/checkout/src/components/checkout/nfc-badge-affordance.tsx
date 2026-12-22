@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { useState } from "react"
+import type { Ref } from "react"
 import { AlertTriangle, Loader2 } from "lucide-react"
 import { Button } from "@modules/components/ui/button"
 import "./nfc-badge-affordance.css"
@@ -43,6 +44,8 @@ export interface NfcBadgeAffordanceProps {
   error: string | null
   /** Tap nonce the error dismissal is keyed on (wizard `picc`). */
   picc?: string
+  /** The box itself: the greeting's wall grows out of it (#872). */
+  ref?: Ref<HTMLDivElement>
 }
 
 type AffordanceMode = "hero" | "compact" | "verifying" | "error"
@@ -59,6 +62,7 @@ export function NfcBadgeAffordance({
   verifying,
   error,
   picc,
+  ref,
 }: NfcBadgeAffordanceProps) {
   const [dismissedPicc, setDismissedPicc] = useState<string | null>(null)
 
@@ -73,6 +77,7 @@ export function NfcBadgeAffordance({
 
   return (
     <div
+      ref={ref}
       data-testid="nfc-affordance"
       data-mode={mode}
       // role="status" already implies polite announcements; only the
@@ -162,15 +167,7 @@ function ErrorLayer({
       <AlertTriangle className="h-7 w-7 shrink-0 text-[#cc2a24]" aria-hidden />
       <div className="min-w-0 flex-1">
         <div className="font-bold">Badge konnte nicht gelesen werden</div>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Bitte lege den Badge nochmals auf. Falls das Problem bestehen
-          bleibt, melde dich beim Werkstatt-Team.
-        </p>
-        {/* Raw error for staff debugging — server messages may be
-            technical/English, hence the generic headline above. */}
-        <p className="mt-1 break-words text-xs text-muted-foreground/70">
-          {error}
-        </p>
+        <p className="mt-1 text-sm text-muted-foreground">{error}</p>
       </div>
       <Button variant="outline" size="sm" onClick={onDismiss}>
         Schliessen

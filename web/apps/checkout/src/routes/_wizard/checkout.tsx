@@ -12,6 +12,7 @@ import {
   enabledPaymentMethods,
   type PaymentMethod,
 } from "@oww/shared"
+import { PageLoading } from "@modules/components/page-loading"
 import { useBridge } from "@modules/lib/use-bridge"
 import { StepCheckout } from "@/components/checkout/step-checkout"
 import { useWizardContext } from "@/components/checkout/wizard-context"
@@ -54,7 +55,30 @@ function CheckoutRoute() {
   if (ctx.paymentData && ctx.paymentChoice) {
     return <CheckoutDone paymentData={ctx.paymentData} choice={ctx.paymentChoice} />
   }
+  // Without it there is nothing to price, and nothing that could be paid.
+  if (!ctx.openCheckout && (ctx.openCheckoutLoading || ctx.pendingCheckout)) {
+    return <PageLoading />
+  }
+  // Reached with the browser's Back while somebody is only half filled in:
+  // left out they would think they are paid for, and priced they'd be billed.
+  if (ctx.rosterIncomplete && !ctx.submitting && !ctx.terminal) {
+    return <BackToBesuch kiosk={ctx.kiosk} />
+  }
   return <CheckoutOpen />
+}
+
+function BackToBesuch({ kiosk }: { kiosk: boolean }) {
+  const navigate = useNavigate()
+  useEffect(() => {
+    void navigate({
+      to: "/checkin",
+      search: kiosk ? { kiosk: "" } : {},
+      state: { rosterIncomplete: true },
+      replace: true,
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  return <PageLoading />
 }
 
 function CheckoutOpen() {

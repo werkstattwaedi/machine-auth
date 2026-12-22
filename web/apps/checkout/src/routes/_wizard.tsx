@@ -1,7 +1,13 @@
 // Copyright Offene Werkstatt Wädenswil
 // SPDX-License-Identifier: MIT
 
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
+import {
+  useCallback,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react"
 import {
   reachableSteps,
   showNoCheckoutGate,
@@ -24,6 +30,8 @@ import { signOut } from "firebase/auth"
 import { useAuth, isProfileComplete } from "@modules/lib/auth"
 import { useFirebaseAuth } from "@modules/lib/firebase-context"
 import { usePricingConfig } from "@modules/lib/workshop-config"
+import { WALL_RIDER_CLASS } from "@modules/components/greeting/greeting-wall"
+import { cn } from "@modules/lib/utils"
 import { PageLoading } from "@modules/components/page-loading"
 import { EmptyState } from "@modules/components/empty-state"
 import { AlertTriangle, Loader2 } from "lucide-react"
@@ -33,6 +41,9 @@ import { StaleCheckoutBanner } from "@/components/checkout/stale-checkout-banner
 import { LegacyRedirectBanner } from "@/components/checkout/legacy-redirect-banner"
 import { StartOverConfirm } from "@/components/checkout/start-over-confirm"
 import { useStartOverMenuEntry } from "@/components/checkout/start-over-menu-entry"
+import { KioskGreeting } from "@/components/checkout/kiosk-greeting"
+import { takeStillDown } from "@/components/checkout/page-still"
+import { useKioskGreeting } from "@/components/checkout/kiosk-greeting-context"
 import { KioskInactivityWatcher } from "@/components/checkout/kiosk-inactivity-watcher"
 import { NoCheckoutGate } from "@/components/checkout/no-checkout-gate"
 import {
@@ -43,6 +54,7 @@ import { WelcomeOnboarding } from "@/components/account/welcome-onboarding"
 import { KioskWelcomeOnboarding } from "@/components/account/kiosk-welcome-onboarding"
 import { TagAuthOverlay } from "@/components/checkout/tag-auth-overlay"
 import { TagVisitRedirect } from "@/components/checkout/tag-visit-redirect"
+import { EditsSaveGuard } from "@/components/checkout/edits-save-guard"
 import { BadgeOfferCoordinator } from "@/components/checkout/badge-offer-coordinator"
 import { AccountMenu } from "@/components/account/account-menu"
 import { AppHeader } from "@modules/components/app-header/app-header"
@@ -59,6 +71,8 @@ const wizardSearchSchema = z.object({
   /** First name of the visitor whose kiosk visit was just started — the
    * start screen confirms it with a toast (issue #732). */
   started: z.optional(z.string()),
+  /** First name of someone who left the greeting without a visit (KIO-37). */
+  tried: z.optional(z.string()),
   /** Present when a kiosk visit was just cancelled — the start screen
    * confirms that too (KIO-40). */
   cancelled: z.optional(z.string()),
@@ -96,6 +110,12 @@ function WizardLayout() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // The page before this one left a still of itself: from here on there is
+  // something to see below it.
+  useEffect(() => {
+    if (!loadingConfig) void takeStillDown()
+  }, [loadingConfig])
 
   // Imported/incomplete members get the "Willkommen" onboarding as a blocking
   // overlay on top of the live checkout (not a redirect away). Tag-auth
@@ -135,7 +155,9 @@ function WizardLayout() {
     )
   }
 
-  if (loadingConfig) return <PageLoading />
+  if (loadingConfig) {
+    return <PageLoading />
+  }
 
   if (configError || !pricingConfig) {
     return (
@@ -168,6 +190,17 @@ function WizardLayout() {
       ? kioskEmail && shownEmail(kioskEmail)
       : user?.email ?? userDoc?.email ?? null
 
+  const accountMenu = headerName ? (
+    <AccountMenu
+      name={headerName}
+      email={headerEmail}
+      userId={headerUserId}
+      // The header identity then routes through the step-up dialog before
+      // opening the member area (ADR-0041).
+      kioskSession={sessionKind === "tag"}
+    />
+  ) : null
+
   return (
     <WizardProvider
       picc={picc}
@@ -176,13 +209,11 @@ function WizardLayout() {
       pricingConfig={pricingConfig}
     >
       <StepNavProvider>
-        <WizardChrome
-          headerName={headerName}
-          headerEmail={headerEmail}
-          userId={headerUserId}
-          kioskSession={sessionKind === "tag"}
-        />
+        <KioskGreeting menu={accountMenu}>
+          <WizardChrome accountMenu={accountMenu} />
+        </KioskGreeting>
       </StepNavProvider>
+      <EditsSaveGuard />
       <KioskInactivityWatcher />
       <TagAuthOverlay />
       <TagVisitRedirect />
@@ -209,17 +240,10 @@ function WizardLayout() {
  * for that case: there's no step to be "on" yet.
  */
 function WizardChrome({
-  headerName,
-  headerEmail,
-  userId,
-  kioskSession,
+  accountMenu,
 }: {
-  headerName: string | null
-  headerEmail: string | null
-  userId?: string
-  /** True for a kiosk `actsAs` session: the header identity routes through
-   *  the step-up dialog before opening the member area (ADR-0041). */
-  kioskSession?: boolean
+  /** The signed-in person's menu; null for a guest. */
+  accountMenu: ReactNode
 }) {
   const { pathname } = useLocation()
   const navigate = useNavigate({ from: Route.fullPath })
@@ -237,6 +261,7 @@ function WizardChrome({
     kiosk,
   } = useWizardContext()
   const { canContinue, goForward } = useStepNav()
+  const { phase: greetingPhase, startScreen } = useKioskGreeting()
   // A finished checkout's confirmation must not greet the next visit: a
   // signed-in person leaves it via "Fertig" without a reset, so forget it
   // as soon as the wizard is anywhere but /checkout.
@@ -298,13 +323,8 @@ function WizardChrome({
       <AppHeader
         width="centered"
         menu={
-          headerName ? (
-            <AccountMenu
-              name={headerName}
-              email={headerEmail}
-              userId={userId}
-              kioskSession={kioskSession}
-            />
+          accountMenu && !startScreen ? (
+            accountMenu
           ) : (
             // Anonymous: "Anleitung", "Problem melden", plus "Von vorne
             // beginnen" while a visit is open (not under the kiosk bridge —
@@ -325,29 +345,36 @@ function WizardChrome({
         // is meaningful when there's no checkout to act on.
         <NoCheckoutGate />
       ) : (
-        <div className="w-full max-w-[1000px] px-4 sm:px-6 py-6 flex-1 flex flex-col">
-          <LegacyRedirectBanner
-            from={from}
-            // Drop only `from`: the tag tap and kiosk flag stay in the URL.
-            onDismiss={() =>
-              void navigate({
-                search: (prev) => ({ ...prev, from: undefined }),
-                replace: true,
-              })
-            }
-          />
-          <h1 className="text-[26px] sm:text-[37px] font-extrabold tracking-[-0.01em] mb-6">
-            Self-Checkout
-          </h1>
-          {currentStep != null && (
-            <CheckoutProgress
-              currentStep={currentStep}
-              reachable={reachable}
-              onSelect={(step) => void selectStep(step)}
-            />
+        <div
+          className={cn(
+            "flex w-full flex-1 flex-col items-center",
+            greetingPhase === "visit" && WALL_RIDER_CLASS,
           )}
-          <StaleCheckoutBanner />
-          <Outlet />
+        >
+          <div className="w-full max-w-[1000px] px-4 sm:px-6 py-6 flex-1 flex flex-col">
+            <LegacyRedirectBanner
+              from={from}
+              // Drop only `from`: the tag tap and kiosk flag stay in the URL.
+              onDismiss={() =>
+                void navigate({
+                  search: (prev) => ({ ...prev, from: undefined }),
+                  replace: true,
+                })
+              }
+            />
+            <h1 className="text-[26px] sm:text-[37px] font-bold tracking-[-0.01em] mb-6">
+              Self-Checkout
+            </h1>
+            {currentStep != null && (
+              <CheckoutProgress
+                currentStep={currentStep}
+                reachable={reachable}
+                onSelect={(step) => void selectStep(step)}
+              />
+            )}
+            <StaleCheckoutBanner />
+            <Outlet />
+          </div>
         </div>
       )}
     </div>

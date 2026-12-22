@@ -46,7 +46,7 @@ export const RETENTION_YEARS = 3;
 export const SUBJECT_DATA_MAP: SubjectDataEntry[] = [
   {
     collection: "users",
-    piiFields: ["firstName", "lastName", "email", "billingAddress"],
+    piiFields: ["firstName", "lastName", "email", "billingAddress", "celebratedMembershipId"],
     legalBasis: "Contract (membership / workshop usage)",
     retention: "Until erasure request",
     erasure: "special",
@@ -92,7 +92,7 @@ export const SUBJECT_DATA_MAP: SubjectDataEntry[] = [
   },
   {
     collection: "tokens",
-    piiFields: ["doc id = NFC tag UID", "userId", "label"],
+    piiFields: ["doc id = NFC tag UID", "userId", "label", "firstGreetedAt"],
     legalBasis: "Contract (badge access)",
     retention: "Until erasure request",
     erasure: "special",
@@ -115,6 +115,9 @@ export const SUBJECT_DATA_MAP: SubjectDataEntry[] = [
       "userRef or email — family roster picks, walk-ins): matching entry " +
       "redacted in place; checkout, items, and other persons retained. " +
       "items.tokenId (tag UID) nulled where it references a deleted token. " +
+      "The kiosk greeting counts a person's days in the workshop from these " +
+      "docs (#872), so the trim lowers the day number, and after three years " +
+      "away a person counts as new. " +
       "A visit its person cancelled (#872) never closed: no bill, no " +
       "statistics row, trimmed by created.",
   },
