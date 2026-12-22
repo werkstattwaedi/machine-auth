@@ -50,8 +50,8 @@ export interface GreetingPick {
 }
 
 export const GREETING_SITUATION_LABELS: Record<GreetingSituation, string> = {
-  firstBadge: "Erstes Badge, noch nie in der Werkstatt",
-  newBadge: "Neues Badge",
+  firstBadge: "Erster Badge, noch nie in der Werkstatt",
+  newBadge: "Neuer Badge",
   membership: "Mitgliedschaft neu aktiv",
 }
 

@@ -53,10 +53,10 @@ const THRESHOLDS: Record<
   keyof GreetingSettings["weather"],
   { label: string; min: number; max: number }
 > = {
-  rainMm: { label: "Regen", min: 0.1, max: 50 },
-  snowMaxC: { label: "Schnee", min: -20, max: 10 },
-  heatC: { label: "Hitze", min: 15, max: 45 },
-  frostC: { label: "Frost", min: -40, max: 5 },
+  rainMm: { label: "Regen ab", min: 0.1, max: 50 },
+  snowMaxC: { label: "Schnee bis", min: -20, max: 10 },
+  heatC: { label: "Hitze ab", min: 15, max: 45 },
+  frostC: { label: "Frost bis", min: -40, max: 5 },
 }
 
 /** Characters as a person counts them, not UTF-16 units. */

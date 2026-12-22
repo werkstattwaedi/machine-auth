@@ -45,7 +45,7 @@ const PROJECTS: Record<string, string> = {
 /** Rule id → name in the admin's list. The ids are document ids: never rename one. */
 const RULE_NAMES: Record<string, string> = {
   membership: "Mitgliedschaft",
-  "new-badge": "Neues Badge",
+  "new-badge": "Neuer Badge",
   "milestone-5": "5. Besuch",
   "milestone-10": "10. und 25. Besuch",
   "milestone-50": "50. und 75. Besuch",
@@ -162,7 +162,7 @@ function toRules(catalog: Catalog): Map<string, GreetingRule> {
     [
       "first-badge",
       {
-        name: "Erstes Badge",
+        name: "Erster Badge",
         when: { situation: "firstBadge" },
         rank: 1,
         layout: "steps",
