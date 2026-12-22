@@ -25,8 +25,13 @@
       // What the page before this one left on the screen (page-still.ts): up
       // until the page itself is drawn. The browser waits with the first paint
       // for fonts asked for in the head.
-      const kept = sessionStorage.getItem("page-still")
-      sessionStorage.removeItem("page-still")
+      let kept = null
+      try {
+        kept = sessionStorage.getItem("page-still")
+        sessionStorage.removeItem("page-still")
+      } catch {
+        // No storage, no still.
+      }
       if (kept) {
         for (const weight of [400, 500, 600, 700, 800]) {
           document.fonts.load(`${weight} 16px "Roboto Slab"`)

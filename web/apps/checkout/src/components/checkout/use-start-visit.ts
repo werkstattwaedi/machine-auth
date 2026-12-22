@@ -167,5 +167,8 @@ export function useStartVisit(screen: StartVisitScreen) {
     })
   }, [active])
 
-  return { start, busy, firstName }
+  /** Pressed, handed off or stalled: the visit may exist. */
+  const mayHaveStarted = () => writeRef.current !== null
+
+  return { start, busy, firstName, mayHaveStarted }
 }

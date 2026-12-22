@@ -30,9 +30,7 @@ import { signOut } from "firebase/auth"
 import { useAuth, isProfileComplete } from "@modules/lib/auth"
 import { useFirebaseAuth } from "@modules/lib/firebase-context"
 import { usePricingConfig } from "@modules/lib/workshop-config"
-import {
-  WALL_RIDER_CLASS,
-} from "@modules/components/greeting/greeting-wall"
+import { WALL_RIDER_CLASS } from "@modules/components/greeting/greeting-wall"
 import { cn } from "@modules/lib/utils"
 import { PageLoading } from "@modules/components/page-loading"
 import { EmptyState } from "@modules/components/empty-state"

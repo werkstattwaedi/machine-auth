@@ -924,6 +924,30 @@ describe("a tap whose lookup is answered later than something else happens", () 
       expect(replace).not.toHaveBeenCalled()
     })
 
+    it("one still being looked up when the page is about to go is waited for", async () => {
+      mockSessionState.mockReturnValue({ ...PRISTINE, identified: true })
+      const lookup = deferred()
+      const wipe = deferred()
+      mockResetSession.mockReturnValueOnce(wipe.promise)
+      mockProbeTag.mockImplementation(({ picc }: { picc: string }) =>
+        picc === "P2" ? lookup.promise : Promise.resolve(known("t1")),
+      )
+      render(<BridgeNfcRouter />)
+      tap("https://id.example.ch/?picc=P1&cmac=C")
+      await vi.waitFor(() => expect(mockResetSession).toHaveBeenCalled())
+      tap("https://id.example.ch/?picc=P2&cmac=C")
+      wipe.resolve(undefined)
+      await settle()
+      await settle()
+      expect(replace).not.toHaveBeenCalled()
+      lookup.resolve(known("t2"))
+      await vi.waitFor(() =>
+        expect(replace).toHaveBeenCalledExactlyOnceWith(
+          "/checkin?kiosk=&picc=P2&cmac=C",
+        ),
+      )
+    })
+
     it("a later tap that can't be read leaves the first one to it", async () => {
       mockSessionState.mockReturnValue({ ...PRISTINE, identified: true })
       const { P1, P2 } = twoTaps()

@@ -24,7 +24,7 @@ const FONTS_TIMEOUT_MS = 1_000
 /** The wall in, or on its way into, the badge field. */
 const wallInField = () =>
   document.querySelector(
-    '.gst-overlay:is([data-phase="leaving"], [data-phase="switching"])',
+    '#root .gst-overlay:is([data-phase="leaving"], [data-phase="switching"])',
   )
 
 /** Until the wall lies in the field and the next page can load quickly. */
@@ -36,10 +36,20 @@ export async function readyForStill(): Promise<void> {
 
 /** Right before the page is replaced, after the wipe. */
 export function leaveStill(): void {
-  const root = document.getElementById("root")
-  if (!root || !wallInField()) return
+  if (!wallInField()) return
+  try {
+    sessionStorage.setItem(STILL_KEY, stillOf(document.getElementById("root")!))
+  } catch (err) {
+    // Without it the page only blinks.
+    console.error("Page still: not kept", err)
+  }
+}
+
+function stillOf(root: HTMLElement): string {
   const copy = root.cloneNode(true) as HTMLElement
-  copy.querySelectorAll(".gst-content, .gst-header").forEach((el) => el.remove())
+  copy
+    .querySelectorAll(".gst-content, .gst-header, [data-sonner-toaster]")
+    .forEach((el) => el.remove())
   copy.querySelectorAll("input").forEach((el) => el.removeAttribute("value"))
   const logo = root.querySelector<HTMLImageElement>("header img")
   copy.querySelectorAll("img").forEach((img) => inline(img, logo))
@@ -48,12 +58,7 @@ export function leaveStill(): void {
   const styles = [...document.querySelectorAll("head style")]
     .map((el) => `<style>${el.textContent}</style>`)
     .join("")
-  try {
-    sessionStorage.setItem(STILL_KEY, styles + copy.innerHTML)
-  } catch (err) {
-    // Without it the page only blinks.
-    console.error("Page still: not kept", err)
-  }
+  return styles + copy.innerHTML
 }
 
 /** Loaded pictures come a moment after the first paint, written out ones with
@@ -83,8 +88,12 @@ export async function takeStillDown(): Promise<void> {
   )
   const root = document.getElementById("root")
   for (const animation of animationsIn(root)) {
-    // What fades in on a new page is on the still already.
-    if (!isLoop(animation)) animation.finish()
+    // What fades in on a new page is on the still already. A greeting that is
+    // up by now goes on.
+    const target = (animation.effect as KeyframeEffect | null)?.target
+    if (!isLoop(animation) && !target?.closest(".gst-overlay")) {
+      animation.finish()
+    }
   }
   alignLoops(root)
   still.remove()
