@@ -41,13 +41,18 @@ export interface BillTotals {
   paidThisMonthAmount: number
 }
 
+/** Start of the calendar month `nowMs` falls in, local time. */
+export function monthStartMs(nowMs: number): number {
+  const now = new Date(nowMs)
+  return new Date(now.getFullYear(), now.getMonth(), 1).getTime()
+}
+
 export function billTotals(
   bills: Pick<BillDoc, "paidAt" | "created" | "kind" | "paymentMethod" | "amount" | "cancelledAt">[],
 
   nowMs: number,
 ): BillTotals {
-  const now = new Date(nowMs)
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime()
+  const monthStart = monthStartMs(nowMs)
   const totals: BillTotals = {
     openAmount: 0,
     overdueAmount: 0,
