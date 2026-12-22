@@ -15,7 +15,7 @@ Status: **draft for discussion**, 2026-12-22. UI mockup: `wallee-online/prototyp
 |---|---|
 | TWINT or card | Chosen on Wallee's page. "Online bezahlen" on step 3 goes straight there. |
 | RaiseNow | Remove everything, including the admin import. No other installation needs it. |
-| Which open bills can be paid online | Only bills the last payment import has covered. This includes old, still open RaiseNow bills. |
+| Which open bills can be paid online | Only bills the last payment import has covered. Old, still open RaiseNow bills follow once the last RaiseNow import is booked and their method is migrated. |
 | Membership page | Shows no bills. |
 | Mail when an open bill is paid online | None. |
 | Testing | A separate Wallee test space. |
@@ -94,12 +94,13 @@ Stored data still says `raisenow`, and bill code looks the method up in the meth
 
 1. Go live with `wallee_web`; nobody can start a RaiseNow payment any more.
 2. **Last RaiseNow import**, after the last payments have arrived. Without it, bills already paid by TWINT look open and would be offered for payment again.
-3. Migrate stored values (dry run first, then a check that none are left):
+3. Run `scripts/backfill-bill-document.ts` where it hasn't been: bills that store no method stay unpayable online until then.
+4. Migrate stored values (dry run first, then a check that none are left):
    - `paymentMethod: raisenow` → `rechnung` on bills and checkouts. The document and number stay as printed.
    - `paidVia: raisenow` → `twint`, a neutral label for how the money came. BigQuery already uses this word for older rows; its history isn't rewritten.
-4. Remove the code: paylink builder and config, kiosk overlay handling for `raisenow.io`, TWINT button, method and default lists, admin import and booking option.
+5. Remove the code: paylink builder and config, kiosk overlay handling for `raisenow.io`, TWINT button, method and default lists, admin import and booking option.
 
-The privacy and stats tests carry `raisenow` fixtures and change with step 4. A kiosk without a working terminal then offers only the invoice.
+The privacy and stats tests carry `raisenow` fixtures and change with step 5. A kiosk without a working terminal then offers only the invoice.
 
 ## Spike results (test space, 2026-12-22, desktop browser, simulated payments)
 

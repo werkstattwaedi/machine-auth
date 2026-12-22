@@ -34,6 +34,7 @@ import type {
   ItemType,
   PaymentMethod,
   UsageType,
+  WebAttemptEntity,
 } from "../types/firestore_entities";
 import {
   PAYMENT_METHOD_INFO,
@@ -1134,13 +1135,22 @@ export async function priceOpenCheckout(
   return { summary, itemDocs: itemsSnap.docs, billingAddressToSave };
 }
 
+/** Covers Wallee's 30 minutes to pay and the way back. */
+export const JUST_PAID_WINDOW_MS = 60 * 60 * 1000;
+
+function mayJustBePaid({ transactionId, openedAt, createdAt }: WebAttemptEntity): boolean {
+  if (transactionId === null) return false;
+  return Date.now() - (openedAt ?? createdAt).toMillis() < JUST_PAID_WINDOW_MS;
+}
+
 /**
  * Before a visit is closed with another method or paid at the terminal, books
  * an online payment Wallee already has (ADR-0055): the person may come back
  * to our page, or to the kiosk, without the return address. The caller then
- * finds the visit closed. An unfinished payment stops nothing, and neither
- * does Wallee being unreachable: if its money arrives later, that is alerted
- * as a double charge.
+ * finds the visit closed. An unfinished payment stops nothing: if its money
+ * arrives later, that is alerted as a double charge. While Wallee can't be
+ * asked, only a payment page opened lately stops the close: its person may
+ * just have paid.
  */
 export async function settleOnlinePaymentsBeforeClose(
   attempts: CheckoutEntity["webAttempts"],
@@ -1156,6 +1166,12 @@ export async function settleOnlinePaymentsBeforeClose(
       checkoutId,
       error: err instanceof Error ? err.message : String(err),
     });
+    if (Object.values(attempts).some(mayJustBePaid)) {
+      throw new HttpsError(
+        "failed-precondition",
+        "Deine Online-Zahlung kann gerade nicht geprüft werden. Bitte versuche es etwas später nochmals.",
+      );
+    }
     return;
   }
   // Approved, booked within seconds: closing now would charge twice.

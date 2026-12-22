@@ -44,7 +44,7 @@ const REFUSALS: Record<string, string> = {
   "payment-pending":
     "Nicht möglich: Für diesen Besuch läuft noch eine Zahlung. Versuche es in ein paar Minuten nochmals.",
   "online-payment-pending":
-    "Nicht möglich: Für diesen Besuch läuft noch eine Online-Zahlung. Öffne sie im Check Out mit «Online bezahlen» und schliesse sie ab oder brich sie dort ab.",
+    "Nicht möglich: Für diesen Besuch läuft noch eine Online-Zahlung. Schliesse sie auf der Zahlungsseite ab oder versuche es später nochmals.",
 }
 
 /**

@@ -158,7 +158,7 @@ describe("matchStatement", () => {
       { id: "m1", referenceNumber: 1000420, amount: 84, paid: false },
     ]
     const { entries } = parseCamt053(CAMT)
-    const result = matchStatement(entries, migrated, "camt")
+    const result = matchStatement(entries, migrated)
     expect(result.matched).toHaveLength(1)
     expect(result.matched[0].bill.id).toBe("m1")
   })
@@ -169,7 +169,7 @@ describe("matchStatement", () => {
       { id: "legacy", referenceNumber: 1000420, amount: 84, paid: false },
     ]
     const { entries } = parseCamt053(CAMT)
-    expect(matchStatement(entries, both, "camt").matched[0].bill.id).toBe("exact")
+    expect(matchStatement(entries, both).matched[0].bill.id).toBe("exact")
   })
 
   it("routes a payment on a cancelled bill to cancelledBill, never booked", () => {
@@ -184,7 +184,7 @@ describe("matchStatement", () => {
       },
     ]
     const { entries } = parseCamt053(CAMT)
-    const result = matchStatement(entries, cancelled, "camt")
+    const result = matchStatement(entries, cancelled)
     expect(result.matched).toHaveLength(0)
     expect(result.cancelledBill).toHaveLength(1)
     expect(result.cancelledBill[0].bill.supersededByReference).toBe("RE-010004-1")
@@ -193,7 +193,7 @@ describe("matchStatement", () => {
 
   it("splits matched / already-paid / unmatched", () => {
     const { entries } = parseCamt053(CAMT)
-    const result = matchStatement(entries, bills, "camt")
+    const result = matchStatement(entries, bills)
     expect(result.matched).toHaveLength(1)
     expect(result.matched[0].bill.id).toBe("b1")
     expect(result.matched[0].amountMismatch).toBe(false)
@@ -218,7 +218,7 @@ describe("matchStatement", () => {
         debtorName: "Mike (Doppelzahlung)",
       },
     ]
-    const result = matchStatement(twice, bills, "camt")
+    const result = matchStatement(twice, bills)
     expect(result.matched).toHaveLength(1)
     expect(result.unmatched).toHaveLength(1)
     expect(result.unmatched[0].debtorName).toContain("Doppelzahlung")
@@ -243,29 +243,27 @@ describe("matchStatement", () => {
         },
       ],
       bills,
-      "camt",
     )
     expect(result.matched[0].amountMismatch).toBe(true)
     expect(result.alreadyPaid).toHaveLength(1)
     expect(result.alreadyPaid[0].bill.id).toBe("b2")
   })
 
-  it("tells a payment repeated in the statement from one that came another way too", () => {
+  it("calls a bill paid twice only when Wallee confirmed the other payment", () => {
     const { entries } = parseCamt053(CAMT)
-    const match = (paidVia: MatchableBill["paidVia"], kind: "camt" | "raisenow") => {
+    const match = (paidVia: MatchableBill["paidVia"]) => {
       const bill = { id: "b1", referenceNumber: 100042, amount: 84, paid: true, paidVia }
-      const { alreadyPaid, paidTwice, matched } = matchStatement(entries, [bill], kind)
+      const { alreadyPaid, paidTwice, matched } = matchStatement(entries, [bill])
       expect(matched).toHaveLength(0)
       return [alreadyPaid.length, paidTwice.length]
     }
-    expect(match("ebanking", "camt")).toEqual([1, 0])
-    expect(match("raisenow", "raisenow")).toEqual([1, 0])
-    // From before the channel was stored: nothing to compare.
-    expect(match(null, "camt")).toEqual([1, 0])
-    expect(match("wallee_web", "camt")).toEqual([0, 1])
-    expect(match("wallee_terminal", "camt")).toEqual([0, 1])
-    expect(match("wallee_web", "raisenow")).toEqual([0, 1])
-    expect(match("raisenow", "camt")).toEqual([0, 1])
+    expect(match("wallee_web")).toEqual([0, 1])
+    expect(match("wallee_terminal")).toEqual([0, 1])
+    // Admins pick these by hand, so a difference may be a wrong pick.
+    expect(match("ebanking")).toEqual([1, 0])
+    expect(match("raisenow")).toEqual([1, 0])
+    // From before the channel was stored.
+    expect(match(null)).toEqual([1, 0])
   })
 })
 

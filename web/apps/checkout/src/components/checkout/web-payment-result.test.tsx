@@ -15,6 +15,7 @@ vi.mock("@modules/lib/firestore", () => ({ useDocument: () => ({ data: checkout 
 const ctx = {
   isAccountLoggedIn: true,
   webPaymentReady: true,
+  openCheckout: { id: "co1" } as object | null,
   startWebPayment: vi.fn(async () => {}),
   recheckWebPayment: vi.fn(),
   clearWebPayment: vi.fn(),
@@ -38,6 +39,7 @@ afterEach(() => {
   checkout = null
   ctx.webPaymentReady = true
   ctx.isAccountLoggedIn = true
+  ctx.openCheckout = { id: "co1" }
 })
 
 describe("WebPaymentResult", () => {
@@ -92,6 +94,13 @@ describe("WebPaymentResult", () => {
     fireEvent.click(back)
     expect(ctx.clearWebPayment).toHaveBeenCalledOnce()
     expect(navigate).not.toHaveBeenCalled()
+  })
+
+  it("unreachable without an open visit has nothing to go back to", () => {
+    ctx.openCheckout = null
+    show("unreachable")
+    fireEvent.click(buttons()[1])
+    expect(ctx.clearWebPayment).not.toHaveBeenCalled()
   })
 
   it("elsewhere shows nothing of the payment", () => {

@@ -57,10 +57,10 @@ const REFUSAL_MESSAGES: Record<CancelRefusal, string> = {
   "payment-pending":
     "Für diesen Besuch läuft noch eine Zahlung am Terminal. Bitte versuche " +
     "es in ein paar Minuten nochmals.",
-  // Lasts for hours, unlike the terminal's; only the person can end it.
+  // Lasts until Wallee ends it, which can take hours, unlike the terminal's.
   "online-payment-pending":
     "Für diesen Besuch läuft noch eine Online-Zahlung. Schliesse sie auf der " +
-    "Zahlungsseite ab oder brich sie dort ab.",
+    "Zahlungsseite ab oder versuche es später nochmals.",
 };
 
 function refuse(reason: CancelRefusal): never {

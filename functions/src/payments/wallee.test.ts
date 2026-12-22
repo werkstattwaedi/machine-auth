@@ -10,6 +10,7 @@ import {
   paidTransactionsQuery,
   parseWebhookPayload,
   toWalleeTransaction,
+  walleeApi,
   walleeConfig,
   webTransactionCreate,
 } from "./wallee";
@@ -49,6 +50,18 @@ describe("judgeSignatureError", () => {
     );
     expect(err).to.be.instanceOf(Error);
     expect(judgeSignatureError(err)).to.equal(false);
+    // And as the webhook calls it.
+    const env = { WALLEE_SPACE_ID: "1", WALLEE_USER_ID: "1", WALLEE_REFERENCE_PREFIX: "S", WALLEE_AUTH_KEY: "a2V5" };
+    const saved = Object.keys(env).map((k) => [k, process.env[k]] as const);
+    Object.assign(process.env, env);
+    try {
+      expect(await (await walleeApi()).isSignatureValid("foo", "{}")).to.equal(false);
+    } finally {
+      for (const [k, v] of saved) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
     for (const code of ["invalid_content_signature", "signature_verification_failure"]) {
       expect(judgeSignatureError(Object.assign(new Error("x"), { code }))).to.equal(false);
     }

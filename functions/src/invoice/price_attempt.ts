@@ -49,6 +49,7 @@ export function assertCheckoutOpen(checkout: CheckoutEntity): void {
   throw new HttpsError("failed-precondition", "Dieser Besuch ist bereits abgeschlossen.", {
     reason: CHECKOUT_CLOSED_REASON,
     paidAtTerminal,
+    ...(checkout.paymentMethod === "wallee_web" ? { paidOnline: true } : {}),
     // For the paid screen, which may not have priced an attempt yet.
     ...(paidAtTerminal
       ? {

@@ -270,7 +270,11 @@ async function createSdkApi(config: WalleeConfig, authKey: string): Promise<Wall
   };
 }
 
-/** The key a webhook's signature names can't be fetched: made up, or Wallee is down. */
+/**
+ * The key a webhook's signature names can't be fetched: made up, Wallee is
+ * down, or it refuses our own auth key. The SDK doesn't tell these apart, so
+ * it is no alert; a bad auth key fails the nightly reconcile, which is.
+ */
 export class WalleeKeyUnavailableError extends Error {}
 
 /** `SdkExceptionErrorCodes` that say the signature itself is no good. */

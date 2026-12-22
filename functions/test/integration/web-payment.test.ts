@@ -50,7 +50,10 @@ import {
 } from "../../src/invoice/web_payment";
 import { prepareTerminalPaymentHandler } from "../../src/invoice/terminal_payment";
 import { cancelVisitHandler } from "../../src/checkout/cancel_visit";
-import { closeCheckoutAndGetPaymentHandler } from "../../src/invoice/close_checkout_and_get_payment";
+import {
+  JUST_PAID_WINDOW_MS,
+  closeCheckoutAndGetPaymentHandler,
+} from "../../src/invoice/close_checkout_and_get_payment";
 import { adminMarkBillsPaidHandler } from "../../src/invoice/mark_bills_paid";
 import { handleBillUpdated, isCommittedAtClose } from "../../src/invoice/bill_triggers";
 import { findBlockers } from "../../src/privacy/blockers";
@@ -187,6 +190,14 @@ const deliver = async (entityId: number) =>
       ),
     })
   ).body;
+
+/** The person left the payment page longer ago than they could have paid. */
+const openedLongAgo = () =>
+  getFirestore()
+    .doc("checkouts/co1")
+    .update({
+      "webAttempts.1.createdAt": Timestamp.fromMillis(Date.now() - JUST_PAID_WINDOW_MS - 1000),
+    });
 
 const itemsCol = (id: string) =>
   getFirestore().collection("checkouts").doc(id).collection("items");
@@ -815,10 +826,13 @@ describe("Wallee online payment (Integration)", () => {
       expect(all[0].paidVia).to.equal("wallee_web");
     });
 
-    it("closes with the invoice while Wallee is unreachable", async () => {
+    it("while Wallee is unreachable, takes the invoice only for a page opened long ago", async () => {
       await seedVisit();
       await prepare();
       wallee.transactions.clear();
+      await expectRejects(close("rechnung"), "failed-precondition");
+      expect((await checkout()).status).to.equal("open");
+      await openedLongAgo();
       expect((await close("rechnung")).paymentMethod).to.equal("rechnung");
     });
 
@@ -874,8 +888,10 @@ describe("Wallee online payment (Integration)", () => {
       await seedVisit();
       await prepare();
       expect((await tap()).reference).to.equal("P-co1-1");
-      // Nor does Wallee being unreachable keep anyone from paying.
+      // Nor does Wallee being unreachable, unless they may just have paid.
       wallee.transactions.clear();
+      await expectRejects(tap(), "failed-precondition");
+      await openedLongAgo();
       expect((await tap()).reference).to.equal("P-co1-2");
     });
   });

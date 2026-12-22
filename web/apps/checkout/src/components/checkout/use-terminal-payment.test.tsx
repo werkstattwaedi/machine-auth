@@ -383,4 +383,22 @@ describe("useTerminalPayment", () => {
     })
     expect(hook.result.current.terminal?.phase).toBe("error")
   })
+
+  it("says so when the visit turns out to be paid online", async () => {
+    const errorFor = async (paidOnline: boolean) => {
+      mockPrepare.mockRejectedValue(
+        Object.assign(new Error("closed"), {
+          code: "functions/failed-precondition",
+          details: { reason: "checkout-closed", paidAtTerminal: false, paidOnline },
+        }),
+      )
+      const { hook } = setup()
+      await act(async () => {
+        await hook.result.current.start()
+      })
+      expect(hook.result.current.terminal?.phase).toBe("error")
+      return hook.result.current.terminal?.errorText
+    }
+    expect(await errorFor(true)).not.toBe(await errorFor(false))
+  })
 })

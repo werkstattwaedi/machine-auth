@@ -46,10 +46,10 @@ export function WebPaymentResult({ payment }: { payment: WebPaymentState }) {
     case "pending":
     case "unreachable":
       return (
-        // Unreachable, the visit may still be unpaid: nobody is told they are
-        // done. Going back is safe, the server asks Wallee before anything
-        // is charged or closed.
-        <Page footer={payment.phase === "pending" ? <Finish /> : <BackToVisit />}>
+        // Unreachable, an open visit may still be unpaid: nobody is told they
+        // are done. Going back is safe: until Wallee can be asked, the server
+        // neither charges nor closes a visit whose page was open lately.
+        <Page footer={payment.phase === "unreachable" && ctx.openCheckout ? <BackToVisit /> : <Finish />}>
           <Frame payment={payment}>
             <Undecided payment={payment} onRecheck={ctx.recheckWebPayment} />
           </Frame>

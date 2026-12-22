@@ -119,6 +119,7 @@ type PrepareOutcome =
 
 interface ClosedDetails {
   paidAtTerminal: boolean
+  paidOnline: boolean
   /** What it was paid with and where the Quittung goes, when paid at the terminal. */
   amount: number | null
   payerEmail: string | null
@@ -126,11 +127,12 @@ interface ClosedDetails {
 
 function checkoutClosedDetails(err: unknown): ClosedDetails | null {
   const details = (err as { details?: unknown } | null)?.details as
-    | { reason?: unknown; paidAtTerminal?: unknown; amount?: unknown; payerEmail?: unknown }
+    | { reason?: unknown; paidAtTerminal?: unknown; paidOnline?: unknown; amount?: unknown; payerEmail?: unknown }
     | undefined
   if (details?.reason !== CHECKOUT_CLOSED_REASON) return null
   return {
     paidAtTerminal: details.paidAtTerminal === true,
+    paidOnline: details.paidOnline === true,
     amount: typeof details.amount === "number" ? details.amount : null,
     payerEmail: typeof details.payerEmail === "string" ? details.payerEmail : null,
   }
@@ -300,7 +302,12 @@ export function useTerminalPayment(args: {
             ...(outcome.amount !== null ? { amount: outcome.amount } : {}),
             ...(outcome.payerEmail ? { payerEmail: outcome.payerEmail } : {}),
           }
-          : { phase: "error", errorText: "Dieser Besuch ist nicht mehr offen." },
+          : {
+            phase: "error",
+            errorText: outcome.paidOnline
+              ? "Dieser Besuch ist bereits online bezahlt."
+              : "Dieser Besuch ist nicht mehr offen.",
+          },
       )
       return
     }
