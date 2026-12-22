@@ -37,6 +37,7 @@ afterEach(() => {
   vi.clearAllMocks()
   checkout = null
   ctx.webPaymentReady = true
+  ctx.isAccountLoggedIn = true
 })
 
 describe("WebPaymentResult", () => {
@@ -82,6 +83,15 @@ describe("WebPaymentResult", () => {
     expect(ctx.recheckWebPayment).toHaveBeenCalledOnce()
     expect(ctx.startWebPayment).not.toHaveBeenCalled()
     expect(screen.queryByTestId("payment-confirmation")).toBeNull()
+  })
+
+  it("unreachable leads back to the visit, and doesn't say goodbye", () => {
+    ctx.isAccountLoggedIn = false
+    show("unreachable")
+    const [, back] = buttons()
+    fireEvent.click(back)
+    expect(ctx.clearWebPayment).toHaveBeenCalledOnce()
+    expect(navigate).not.toHaveBeenCalled()
   })
 
   it("elsewhere shows nothing of the payment", () => {

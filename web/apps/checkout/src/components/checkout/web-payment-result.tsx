@@ -46,7 +46,10 @@ export function WebPaymentResult({ payment }: { payment: WebPaymentState }) {
     case "pending":
     case "unreachable":
       return (
-        <Page footer={<Finish />}>
+        // Unreachable, the visit may still be unpaid: nobody is told they are
+        // done. Going back is safe, the server asks Wallee before anything
+        // is charged or closed.
+        <Page footer={payment.phase === "pending" ? <Finish /> : <BackToVisit />}>
           <Frame payment={payment}>
             <Undecided payment={payment} onRecheck={ctx.recheckWebPayment} />
           </Frame>
@@ -56,24 +59,7 @@ export function WebPaymentResult({ payment }: { payment: WebPaymentState }) {
     case "starting": {
       const starting = payment.phase === "starting"
       return (
-        <Page
-          footer={
-            <div className="sticky bottom-0 -mx-4 sm:-mx-6 px-4 sm:px-6 py-3 bg-background border-t border-border flex">
-              <button
-                type="button"
-                onClick={ctx.clearWebPayment}
-                disabled={starting}
-                className={cn(
-                  FOOTER_BUTTON,
-                  "gap-2 px-4 text-sm font-bold text-cog-teal border border-cog-teal bg-white hover:bg-cog-teal-light transition-colors disabled:opacity-50",
-                )}
-              >
-                <ArrowLeft className="h-4 w-4" aria-hidden />
-                Zurück
-              </button>
-            </div>
-          }
-        >
+        <Page footer={<BackToVisit disabled={starting} />}>
           <Frame payment={payment}>
             <div className="flex flex-col gap-4">
               <Status testId="web-payment-failed" icon={<Cross />}>
@@ -177,6 +163,26 @@ function Frame({
     <PaymentFrame amount={payment.amount} free={false}>
       {children}
     </PaymentFrame>
+  )
+}
+
+function BackToVisit({ disabled = false }: { disabled?: boolean }) {
+  const ctx = useWizardContext()
+  return (
+    <div className="sticky bottom-0 -mx-4 sm:-mx-6 px-4 sm:px-6 py-3 bg-background border-t border-border flex">
+      <button
+        type="button"
+        onClick={ctx.clearWebPayment}
+        disabled={disabled}
+        className={cn(
+          FOOTER_BUTTON,
+          "gap-2 px-4 text-sm font-bold text-cog-teal border border-cog-teal bg-white hover:bg-cog-teal-light transition-colors disabled:opacity-50",
+        )}
+      >
+        <ArrowLeft className="h-4 w-4" aria-hidden />
+        Zurück
+      </button>
+    </div>
   )
 }
 

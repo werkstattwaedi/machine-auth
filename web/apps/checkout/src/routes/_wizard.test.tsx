@@ -159,16 +159,20 @@ describe("online payment (ADR-0055)", () => {
     expect(screen.getByTestId("gate")).toBeTruthy()
   })
 
-  it("only a failed one leads back to the visit", async () => {
+  it("only a failed or unanswered one leads back to the visit", async () => {
     for (const phase of ["checking", "pending", "paid"]) {
       renderWith({ phase }, { id: "c1" })
       expect(step("Material").disabled).toBe(true)
       cleanup()
     }
-    const { ctx } = renderWith({ phase: "failed" }, { id: "c1" })
-    await act(async () => fireEvent.click(step("Material")))
-    expect(ctx.clearWebPayment).toHaveBeenCalled()
-    expect(mockNavigate).toHaveBeenCalledWith({ to: "/visit", search: {} })
+    for (const phase of ["failed", "unreachable"]) {
+      mockNavigate.mockClear()
+      const { ctx } = renderWith({ phase }, { id: "c1" })
+      await act(async () => fireEvent.click(step("Material")))
+      expect(ctx.clearWebPayment).toHaveBeenCalled()
+      expect(mockNavigate).toHaveBeenCalledWith({ to: "/visit", search: {} })
+      cleanup()
+    }
   })
 
   it("is forgotten on leaving Check Out, not on arriving there", () => {

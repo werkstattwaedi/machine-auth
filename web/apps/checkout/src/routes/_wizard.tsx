@@ -314,8 +314,11 @@ function WizardChrome({
       webPayment?.phase === "elsewhere",
     busy:
       submitting ||
-      // Until it is decided, a step back could end in paying twice.
-      (!!webPayment && webPayment.phase !== "failed") ||
+      // Until it is decided, a step back could end in paying twice. When
+      // nobody answers, the server asks Wallee again before it charges.
+      (!!webPayment &&
+        webPayment.phase !== "failed" &&
+        webPayment.phase !== "unreachable") ||
       terminal?.phase === "processing" ||
       terminal?.phase === "checking",
   })
