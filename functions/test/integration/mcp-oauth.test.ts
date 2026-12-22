@@ -465,7 +465,7 @@ describe("MCP OAuth (integration)", function () {
       process.env.RESEND_TEMPLATE_ENV = "test";
       globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
         const url = input instanceof Request ? input.url : String(input);
-        if (!url.startsWith("https://api.resend.com")) return realFetch(input, init);
+        if (new URL(url).origin !== "https://api.resend.com") return realFetch(input, init);
         sent.push(JSON.parse(String(init?.body)));
         const body =
           resendStatus === 200 ? { id: "m1" } : { name: "internal_server_error", message: "x" };
