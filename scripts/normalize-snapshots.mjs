@@ -21,6 +21,7 @@
  * Default roots (when invoked without args):
  *   - web/apps/checkout/e2e/      Playwright (checkout app)
  *   - web/apps/admin/e2e/         Playwright (admin app)
+ *   - web/apps/mcp/e2e/           Playwright (MCP app)
  *   - functions/test/unit/        Mocha visual tests (PDF rendering)
  *
  * Usage:
@@ -41,6 +42,7 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const DEFAULT_ROOTS = [
   join(REPO_ROOT, "web/apps/checkout/e2e"),
   join(REPO_ROOT, "web/apps/admin/e2e"),
+  join(REPO_ROOT, "web/apps/mcp/e2e"),
   join(REPO_ROOT, "functions/test/unit"),
 ]
 

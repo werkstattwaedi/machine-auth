@@ -3,7 +3,7 @@
 
 /**
  * Regression for issue #296: `scripts/generate-env.ts --emit-test-files`
- * must produce the three checked-in `.env.test` fixtures that CI uses to
+ * must produce the checked-in `.env.test` fixtures that CI uses to
  * boot the emulator suite + Playwright, and they must never contain a
  * production secret. The mode must also be idempotent (re-emitting
  * doesn't change committed bytes) and side-effect-free with respect to
@@ -25,6 +25,7 @@ const FIXTURE_PATHS = [
   "functions/.env.test",
   "web/apps/checkout/.env.test",
   "web/apps/admin/.env.test",
+  "web/apps/mcp/.env.test",
 ];
 
 /**
@@ -62,6 +63,11 @@ const REQUIRED_LITERALS: Record<string, string[]> = {
     "VITE_FIREBASE_API_KEY=fake-api-key",
     "VITE_ENV_LABEL=[ci]",
   ],
+  "web/apps/mcp/.env.test": [
+    "VITE_FIREBASE_PROJECT_ID=oww-maco",
+    "VITE_FIREBASE_API_KEY=fake-api-key",
+    "VITE_ADMIN_DOMAIN=localhost:5189",
+  ],
 };
 
 function runEmit(): { stdout: string; stderr: string; status: number | null } {
@@ -73,7 +79,7 @@ function runEmit(): { stdout: string; stderr: string; status: number | null } {
 }
 
 describe("generate-env --emit-test-files (issue #296)", () => {
-  it("emits the three .env.test fixtures and exits cleanly", function () {
+  it("emits the .env.test fixtures and exits cleanly", function () {
     this.timeout(20_000); // tsx cold-start + write
     const r = runEmit();
     expect(r.status, `stdout:\n${r.stdout}\nstderr:\n${r.stderr}`).to.equal(0);
@@ -118,6 +124,7 @@ describe("generate-env --emit-test-files (issue #296)", () => {
       "functions/.env.local",
       "web/apps/checkout/.env.development",
       "web/apps/admin/.env.development",
+      "web/apps/mcp/.env.development",
     ].map((p) => resolve(REPO_ROOT, p));
     const before = new Map<string, string | null>();
     for (const p of devPaths) {

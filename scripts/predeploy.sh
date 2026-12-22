@@ -4,7 +4,7 @@
 #
 # Prepare every deployable artifact for production deploy:
 #   - functions/     install + TypeScript build
-#   - web/           install + Vite build (checkout + admin)
+#   - web/           install + Vite build (checkout + admin + mcp)
 #   - gateway        Bazel proto build, payload tarball, .env from gcloud secrets
 #   - checkout-kiosk install + electron-rebuild (native NFC bindings)
 #
@@ -68,7 +68,7 @@ npm run build:shared
 step "Functions: build"
 (cd functions && npm run build)
 
-step "Web: build (checkout + admin)"
+step "Web: build (checkout + admin + mcp)"
 (cd web && npm run build)
 
 step "Gateway: build payload + generate .env from gcloud secrets"

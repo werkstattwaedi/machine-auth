@@ -24,21 +24,6 @@
       ]
     }
   ],
-  "hosting": {
-    "public": "hosting/mcp",
-    "ignore": [
-      "**/.*"
-    ],
-    "rewrites": [
-      {
-        "regex": ".*",
-        "function": {
-          "functionId": "mcp",
-          "region": "europe-west6"
-        }
-      }
-    ]
-  },
   "emulators": {
     "auth": {
       "port": 9199

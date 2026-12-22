@@ -6,7 +6,7 @@
  * environment-overlay mode used to stand up staging. It must
  *   1. deep-merge `config.<name>.jsonc` over the base `config.jsonc`,
  *   2. emit the env-suffixed deploy files (functions/.env.<projectId>,
- *      web checkout+admin .env.<name>, maco_gateway/.env.<name>), and
+ *      web checkout+admin+mcp .env.<name>, maco_gateway/.env.<name>), and
  *   3. leave the prod `.env.production` / `.firebaserc` untouched.
  *
  * A throwaway env name + temp OPERATIONS_CONFIG_DIR keep the test
@@ -41,6 +41,7 @@ const GENERATED = [
   `functions/.env.${PROJECT_ID}`,
   `web/apps/checkout/.env.${ENV_NAME}`,
   `web/apps/admin/.env.${ENV_NAME}`,
+  `web/apps/mcp/.env.${ENV_NAME}`,
   `maco_gateway/.env.${ENV_NAME}`,
 ];
 
@@ -152,7 +153,7 @@ describe("generate-env --env <name> overlay (ADR-0034)", () => {
     if (opsDir) rmSync(opsDir, { recursive: true, force: true });
   });
 
-  it("emits the four env-suffixed files and exits cleanly", function () {
+  it("emits the env-suffixed files and exits cleanly", function () {
     this.timeout(20_000);
     const r = run();
     expect(r.status, `stdout:\n${r.stdout}\nstderr:\n${r.stderr}`).to.equal(0);
@@ -186,7 +187,7 @@ describe("generate-env --env <name> overlay (ADR-0034)", () => {
       existsSync(resolve(REPO_ROOT, `maco_gateway/.env.${ENV_NAME}`))
     ).to.equal(false);
     expect(`${r.stdout}${r.stderr}`).to.include("Skipped");
-    // The other three files still emit.
+    // The other files still emit.
     expect(existsSync(resolve(REPO_ROOT, `functions/.env.${PROJECT_ID}`))).to.equal(
       true
     );

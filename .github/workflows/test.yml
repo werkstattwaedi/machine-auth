@@ -66,14 +66,16 @@ jobs:
           changed=$(git status --porcelain -- \
               functions/.env.test \
               web/apps/checkout/.env.test \
-              web/apps/admin/.env.test)
+              web/apps/admin/.env.test \
+              web/apps/mcp/.env.test)
           if [ -n "$changed" ]; then
             echo "::error::.env.test fixtures are stale. Run 'npx tsx scripts/generate-env.ts --emit-test-files' and commit:" >&2
             echo "$changed" >&2
             git diff --no-color -- \
                 functions/.env.test \
                 web/apps/checkout/.env.test \
-                web/apps/admin/.env.test >&2 || true
+                web/apps/admin/.env.test \
+                web/apps/mcp/.env.test >&2 || true
             exit 1
           fi
 
@@ -84,7 +86,7 @@ jobs:
   # touch shared surfaces and select everything anyway, so this is not the main
   # speedup (that's the sharding below) — it buys the two cheap cases: a
   # docs/firmware/gateway/kiosk-only PR runs no e2e at all, and a
-  # checkout-only PR skips admin's leg.
+  # checkout-only PR skips the other apps' legs.
   #
   # Selection applies to `pull_request` only. `push: main` (and manual
   # dispatch) always runs the full matrix, so `main` is verified end to end
@@ -121,13 +123,14 @@ jobs:
           # The full matrix. Checkout is ~18 min at `workers: 1`, so it fans
           # out 4 ways; admin is 26 tests / ~2 min and one leg is plenty for
           # now. When admin grows, add legs here — the config already reads
-          # PLAYWRIGHT_SHARD, and the selector already knows the `admin` app.
+          # PLAYWRIGHT_SHARD, and the selector already knows the apps.
           all='[
             {"app":"checkout","shard":"1/4"},
             {"app":"checkout","shard":"2/4"},
             {"app":"checkout","shard":"3/4"},
             {"app":"checkout","shard":"4/4"},
-            {"app":"admin","shard":"1/1"}
+            {"app":"admin","shard":"1/1"},
+            {"app":"mcp","shard":"1/1"}
           ]'
           all=$(jq -c . <<<"$all")
 
@@ -177,8 +180,8 @@ jobs:
   #     runner with its own emulator and its own `globalSetup`, which
   #     clears-then-seeds idempotently — there is no cross-shard state.
   #
-  # Admin gets its own leg rather than sharing checkout's emulator: both
-  # apps hardcode PROJECT_ID "oww-maco" and admin's setup clears Firestore
+  # Admin and mcp get their own legs rather than sharing checkout's emulator:
+  # all hardcode PROJECT_ID "oww-maco" and their setups clear Firestore
   # *and* Auth, so they can't safely interleave. A separate runner is free.
   e2e-shard:
     name: e2e (${{ matrix.app }} ${{ matrix.shard }})
