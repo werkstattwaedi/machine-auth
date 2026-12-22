@@ -107,7 +107,7 @@ describe("AccountMenu", () => {
     const items = screen.getAllByRole("menuitem").map((el) => el.textContent)
     expect(items).toEqual([
       "Profil",
-      "Nutzungsverlauf",
+      "Rechnungen",
       "Mitgliedschaft",
       "Anleitung",
       "Abmelden",
@@ -122,8 +122,8 @@ describe("AccountMenu", () => {
       "/account/profile",
     )
     expect(
-      screen.getByRole("menuitem", { name: "Nutzungsverlauf" }),
-    ).toHaveAttribute("href", "/account/usage")
+      screen.getByRole("menuitem", { name: "Rechnungen" }),
+    ).toHaveAttribute("href", "/account/bills")
     expect(
       screen.getByRole("menuitem", { name: "Mitgliedschaft" }),
     ).toHaveAttribute("href", "/account/membership")
@@ -170,7 +170,7 @@ describe("AccountMenu", () => {
     const items = screen.getAllByRole("menuitem").map((el) => el.textContent)
     expect(items).toEqual([
       "Profil",
-      "Nutzungsverlauf",
+      "Rechnungen",
       "Mitgliedschaft",
       "Anleitung",
       "Problem melden",
@@ -212,7 +212,7 @@ describe("AccountMenu", () => {
       (el) => el.textContent,
     )
     expect(rows).toEqual([
-      "Nutzungsverlauf",
+      "Rechnungen",
       "Mitgliedschaft",
       "Profil",
       "Anleitung",

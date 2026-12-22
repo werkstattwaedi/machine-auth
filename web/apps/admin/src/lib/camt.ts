@@ -1,6 +1,8 @@
 // Copyright Offene Werkstatt Wädenswil
 // SPDX-License-Identifier: MIT
 
+import type { StatementPeriod } from "@oww/shared"
+
 /**
  * Client-side statement parsing + matching for the Rechnungen statement
  * import. Two upload formats resolve to the same shape:
@@ -35,6 +37,8 @@ export interface ParsedStatement {
   entries: StatementEntry[]
   /** Statement period end ("abgeglichen bis"), when present. */
   toDateMs: number | null
+  /** What a bank file covers; empty for a TWINT export, or if it doesn't say. */
+  periods: StatementPeriod[]
 }
 
 /**
@@ -51,11 +55,6 @@ export function parseCamt053(xml: string): ParsedStatement {
   if (doc.querySelector("parsererror")) {
     throw new Error("Datei ist kein gültiges camt.053-XML.")
   }
-  // Tag names are namespaced (urn:iso:std:iso:20022...); match on local
-  // name so any camt.053 flavor parses.
-  const byLocal = (root: Element | Document, name: string): Element[] =>
-    Array.from(root.getElementsByTagNameNS("*", name))
-
   const entries: StatementEntry[] = []
   for (const ntry of byLocal(doc, "Ntry")) {
     const cdtDbt = byLocal(ntry, "CdtDbtInd")[0]?.textContent?.trim()
@@ -96,15 +95,45 @@ export function parseCamt053(xml: string): ParsedStatement {
     }
   }
 
-  const toDt = byLocal(doc, "FrToDt")[0]
-  const toText = toDt ? byLocal(toDt, "ToDtTm")[0]?.textContent?.trim() : undefined
-  const toDateMs = toText ? Date.parse(toText) : NaN
 
+  const periods = statementPeriods(doc)
   return {
     kind: "camt",
     entries,
-    toDateMs: Number.isFinite(toDateMs) ? toDateMs : null,
+    periods,
+    toDateMs: periods.length > 0 ? Math.max(...periods.map((p) => p.untilMs)) : null,
   }
+}
+
+// Tag names are namespaced (urn:iso:std:iso:20022...); match on local name
+// so any camt.053 flavor parses.
+function byLocal(root: Element | Document, name: string): Element[] {
+  return Array.from(root.getElementsByTagNameNS("*", name))
+}
+
+/**
+ * What each statement in the file covers. One that doesn't say is left out.
+ * A statement drawn before its period ended can't hold that day's later
+ * payments, so it counts to the end of the day before.
+ */
+function statementPeriods(doc: Document): StatementPeriod[] {
+  const time = (root: Element | undefined, name: string): number => {
+    const text = root && byLocal(root, name)[0]?.textContent?.trim()
+    return text ? Date.parse(text) : NaN
+  }
+  const fileCreated = time(byLocal(doc, "GrpHdr")[0], "CreDtTm")
+  return byLocal(doc, "Stmt").flatMap((stmt) => {
+    const period = byLocal(stmt, "FrToDt")[0]
+    const fromMs = time(period, "FrDtTm")
+    let untilMs = time(period, "ToDtTm")
+    const ownCreated = time(stmt, "CreDtTm")
+    const created = Number.isNaN(ownCreated) ? fileCreated : ownCreated
+    if (created < untilMs) untilMs = new Date(created).setHours(0, 0, 0, 0) - 1
+    if (!(fromMs <= untilMs)) return []
+    const account = byLocal(stmt, "Acct")[0]
+    const iban = account && byLocal(account, "IBAN")[0]?.textContent?.replace(/\s/g, "")
+    return [{ iban: iban || null, fromMs, untilMs }]
+  })
 }
 
 /**
@@ -161,7 +190,7 @@ export function parseRaiseNowCsv(csv: string): ParsedStatement {
       debtorName,
     })
   }
-  return { kind: "raisenow", entries, toDateMs: latestMs }
+  return { kind: "raisenow", entries, toDateMs: latestMs, periods: [] }
 }
 
 /** RaiseNow "Erstellt" format: `07/05/2026 10:14:26 PM` (MM/DD/YYYY, 12h). */

@@ -11,8 +11,13 @@ import { createFileRoute } from "@tanstack/react-router"
 import { useMemo, useState } from "react"
 import { useFunctions } from "@modules/lib/firebase-context"
 import { useAsyncMutation } from "@modules/hooks/use-async-mutation"
+import {
+  bookBillsPaid,
+  recordStatementImport,
+  type MarkBillsPaidResult,
+} from "@/lib/book-bills"
+import type { RecordStatementImportResult } from "@oww/shared"
 import { useBills } from "@/lib/use-bills"
-import { bookBillsPaid, type MarkBillsPaidResult } from "@/lib/book-bills"
 import { PageLoading } from "@modules/components/page-loading"
 import { QueryError } from "@modules/components/query-error"
 import { PageHeader } from "@/components/admin/page-header"
@@ -71,6 +76,10 @@ function StatementImportPage() {
     context: "admin.statementImportBook",
     errorMessage: "Zahlungen konnten nicht gebucht werden",
   })
+  const record = useAsyncMutation<RecordStatementImportResult>({
+    context: "admin.statementImportRecord",
+    errorMessage: "Der Abgleich konnte nicht abgeschlossen werden. Bitte nochmals versuchen.",
+  })
 
   const liveResult: MatchResult | null = useMemo(() => {
     if (!parsed) return null
@@ -109,30 +118,63 @@ function StatementImportPage() {
     }
   }
 
+  // A bank statement without a match still tells that nothing else was paid,
+  // so it can be completed too.
+  const periods = parsed?.periods ?? []
+  const canBook = !!result && (result.matched.length > 0 || periods.length > 0)
+
   const handleBook = async () => {
-    if (!result || !parsed || result.matched.length === 0) return
+    if (!result || !parsed || !canBook) return
     // The upload's channel decides the booked payment method: bank
     // exports book as e-banking, RaiseNow (TWINT) exports as raisenow.
     const paidVia = parsed.kind === "raisenow" ? "raisenow" : "ebanking"
-    let res: MarkBillsPaidResult
     try {
-      // bookBillsPaid chunks past the server's per-call cap — a statement
-      // covering a Sammelrechnung cycle can match 200+ invoices.
-      res = await book.mutate(() =>
-        bookBillsPaid(
-          functions,
-          result.matched.map((m) => ({
-            billId: m.bill.id,
-            paidVia,
-            paidAtMs: m.entry.bookingDateMs ?? undefined,
-          })),
-        ),
-      )
+      if (result.matched.length > 0) {
+        // Chunks past the server's per-call cap — a statement covering a
+        // Sammelrechnung cycle can match 200+ invoices.
+        const res = await book.mutate(() =>
+          bookBillsPaid(
+            functions,
+            result.matched.map((m) => ({
+              billId: m.bill.id,
+              paidVia,
+              paidAtMs: m.entry.bookingDateMs ?? undefined,
+            })),
+          ),
+        )
+        if (res.rejected.length > 0) {
+          // Changed since the page matched them (cancelled, say): the live
+          // match stays on screen and shows where each payment stands now.
+          toast.warning(
+            `${res.paid} Zahlungen gebucht, ${res.rejected.length} nicht möglich. Bitte prüfen.`,
+          )
+          return
+        }
+        toast.success(`${res.paid} Zahlungen gebucht.`)
+      }
+      if (periods.length > 0) {
+        const { outcome, reconciledUntilMs } = await record.mutate(() =>
+          recordStatementImport(functions, periods),
+        )
+        if (outcome === "gap" && reconciledUntilMs != null) {
+          toast.warning(
+            `Es fehlt ein früherer Kontoauszug. Lückenlos abgeglichen bis ${formatDate(
+              Timestamp.fromMillis(reconciledUntilMs),
+            )}. Importiere den fehlenden, danach diesen nochmals.`,
+            { duration: Infinity, closeButton: true },
+          )
+        } else if (outcome === "other-account") {
+          toast.warning("Der Auszug gehört nicht zum Konto auf unseren Rechnungen.")
+        } else if (result.matched.length === 0) {
+          toast.success("Abgleich abgeschlossen.")
+        }
+      } else if (parsed.kind === "camt") {
+        toast.warning("Der Auszug nennt keinen Zeitraum. «Abgeglichen bis» bleibt unverändert.")
+      }
     } catch {
       return
     }
     setBookedResult(result)
-    toast.success(`${res.paid} Zahlungen gebucht.`)
   }
 
   if (loading) return <PageLoading />
@@ -215,17 +257,17 @@ function StatementImportPage() {
             ]}
           />
 
-          {result.matched.length > 0 && !booked && (
+          {canBook && !booked && (
             <BulkBar
               label={`${result.matched.length} zugeordnet · ${formatCHF(bookableAmount)}`}
             >
-              <Button size="sm" onClick={handleBook} disabled={book.loading}>
-                {book.loading ? (
+              <Button size="sm" onClick={handleBook} disabled={book.loading || record.loading}>
+                {book.loading || record.loading ? (
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                 ) : (
                   <CheckCheck className="mr-2 h-4 w-4" />
                 )}
-                Zahlungen buchen
+                {result.matched.length > 0 ? "Zahlungen buchen" : "Abgleich abschliessen"}
               </Button>
             </BulkBar>
           )}

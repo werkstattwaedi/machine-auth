@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Online bezahlen mit Wallee</title>
+<meta name="claude:search" content="Clickable mockup of an online payment flow in a workshop self-checkout: the redirect to the payment page and back, failed and pending payments, and one invoices page where monthly invoices unfold into their visits and older open invoices can be paid online. A design prototype with sample data; no payment is made.">
+<link href="https://fonts.googleapis.com/css2?family=Bitter:wght@600;700&family=Roboto+Slab:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--teal:#4dbdc6;--teald:#3aa8b1;--teall:#e8f7f8;--gold:#ffde80;--line:#dedede;--mut:#666;--ink:#0f0f0f;--chip:#f3f3f3}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#e9e7e2;color:var(--ink);font:15px/1.5 "Roboto Slab",serif}
+button{font:inherit;cursor:pointer}button:focus-visible{outline:3px solid #0f0f0f;outline-offset:2px}
+h1,h2,.hd{font-family:Bitter,serif;font-weight:700;margin:0}
+/* review bar (not part of the app) */
+#bar{background:#262626;color:#fff;padding:14px 20px;display:grid;gap:10px}
+#bar h1{font-size:20px}
+.rowx{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center}
+.seg{display:flex;flex-wrap:wrap;gap:4px;align-items:center}.seg b{font-weight:500;color:#c9c9c9;margin-right:4px;font-size:13px}
+.seg button{background:#3d3d3d;color:#fff;border:0;border-radius:4px;padding:7px 11px;font-size:13px;min-height:36px}
+.seg button[aria-pressed=true]{background:var(--gold);color:#0f0f0f}
+main{display:grid;grid-template-columns:auto minmax(260px,360px);gap:28px;justify-content:center;padding:24px 16px 48px;align-items:start}
+#note{background:#fff;padding:18px 20px;border-radius:8px;font-size:14px}#note h2{font-size:17px;margin-bottom:6px}#note p{margin:0 0 10px}#note p:last-child{margin:0}
+#dev{background:#fff;width:390px;max-width:100%;height:800px;border-radius:14px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 8px 30px #0003;container-type:inline-size}
+#dev.wide{width:900px;height:720px}
+@media(max-width:1330px){main:has(.wide){grid-template-columns:minmax(0,900px)}}
+@media(max-width:760px){main{grid-template-columns:minmax(0,1fr);padding:16px 8px}#dev{margin:auto}}
+/* app */
+.top{display:flex;justify-content:space-between;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line);flex:none}
+.top img{height:32px}.av{background:var(--teald);color:#fff;border-radius:50%;width:32px;height:32px;display:grid;place-items:center;font-weight:700;font-size:12px}
+.scr{flex:1;overflow:auto;padding:24px 16px}.in{max-width:680px;margin:auto}
+.in>h1{font-size:26px;margin-bottom:22px}
+.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:30px;font-size:12.5px}
+.steps div{border-top:3px solid var(--teal);padding-top:9px}.steps .off{border-color:#d4d4d4;color:var(--mut)}.steps .now{font-weight:700}
+.list{border:1px solid var(--line);border-radius:6px}.list div{display:flex;justify-content:space-between;gap:12px;padding:15px 16px;border-top:1px solid var(--line);font-weight:600}.list div:first-child{border:0}
+.tot{display:flex;justify-content:space-between;border-top:2px solid #0f0f0f;margin-top:22px;padding-top:14px;font:700 25px Bitter,serif}
+.tot span+span{background:linear-gradient(177deg,#0000 58%,var(--gold) 59% 88%,#0000 89%)}
+.ft{border-top:1px solid var(--line);padding:12px 16px;display:flex;gap:10px;justify-content:space-between;flex:none;background:#fff}
+.ft .pay{display:flex;flex-direction:column;gap:8px;flex:1}
+@container(min-width:600px){.ft .pay{flex-direction:row;justify-content:flex-end}.ft .pay .btn{width:250px}.methods{grid-template-columns:1fr 1fr!important}.scr{padding:32px 24px}}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:48px;padding:0 18px;border:0;border-radius:4px;background:var(--teal);color:#fff;font-weight:700}
+.btn:hover{background:var(--teald)}.btn.dark{background:#262626}.btn.dark:hover{background:#3a3a3a}
+.btn.out{background:#fff;color:var(--teald);border:1px solid var(--teal)}.btn.sm{min-height:40px;padding:0 14px;font-size:14px}.btn:disabled{opacity:.6;cursor:default}
+.frame{border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.fh{background:#f7f7f7;border-bottom:1px solid var(--line);padding:16px 20px;display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.fh .l{font:700 18px Bitter,serif}.fh .r{text-align:right;font:700 24px Bitter,serif}.fh small{display:block;font:400 12px "Roboto Slab",serif;color:var(--mut)}
+.fb{padding:22px 20px;display:grid;gap:18px}.ff{border-top:1px solid var(--line);padding:12px 20px;text-align:right}
+.methods{display:grid;gap:10px}.methods .btn{min-height:56px;font-size:16px}
+.lk{background:none;border:0;padding:8px 0;color:var(--teald);font-weight:700;font-size:14px;text-align:left}
+.st{display:flex;align-items:center;gap:12px;font:700 20px Bitter,serif}
+.ok{border:1px solid #6ee7b7;background:#ecfdf5;color:#064e3b;border-radius:6px;padding:12px 16px;font-size:14px}
+.sp{width:24px;height:24px;border:3px solid #d5eef0;border-top-color:var(--teald);border-radius:50%;animation:r 1s linear infinite;flex:none}
+.btn .sp{width:18px;height:18px;border-color:#fff6;border-top-color:#fff}
+@keyframes r{to{transform:rotate(1turn)}}@media(prefers-reduced-motion:reduce){.sp{animation-duration:4s}}
+.card{border:1px solid var(--line);border-radius:12px;padding:22px 20px;margin-bottom:20px;box-shadow:0 1px 2px #0001}
+.card.due{border-color:#e6cf85;background:#fffaf0}.card h2{font-size:18px}
+.bdg{display:inline-block;border:1px solid var(--line);border-radius:99px;padding:1px 9px;font-size:12px;font-weight:600;background:#fff}.bdg.g{background:#d1fae5;color:#065f46;border-color:#d1fae5}
+.big{font:700 34px Bitter,serif;background:linear-gradient(177deg,#0000 55%,var(--gold) 56% 90%,#0000 91%);display:inline-block}
+.bill{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;padding:14px 0;border-top:1px solid #0001}.bill>div{flex:1 1 84px}.bill small{display:block;color:var(--mut);font-size:12.5px}.bill .amt{font-weight:700;white-space:nowrap}
+.side{display:none}.wide .app{display:flex;flex:1;min-height:0}.app{flex:1;display:flex;min-height:0}.app .scr{flex:1}.wide .side{display:block;width:210px;background:#f5f5f5;border-right:1px solid var(--line);padding:14px 10px;flex:none}.nav{display:block;width:100%;text-align:left;border:0;background:none;padding:11px 14px;border-radius:4px}.nav[aria-current]{background:var(--teall);color:#1f7f87;font-weight:700}
+.tog{flex:1 1 84px;display:flex;gap:8px;align-items:flex-start;border:0;background:none;padding:0;text-align:left;margin-left:-6px;min-height:44px}.tog svg{flex:none;margin-top:4px;color:var(--teald)}.tog[aria-expanded=true] svg{transform:rotate(90deg)}.tog small{display:block;color:var(--mut);font-size:12.5px}
+.kids{margin:0 0 14px 18px;border-left:2px solid var(--line);padding-left:14px}.kid{display:flex;justify-content:space-between;gap:12px;padding:8px 0;font-size:14px}.kid strong{font-weight:600}.kid small{display:block;color:var(--mut);font-size:12.5px}.kid span{white-space:nowrap}.card>.kids:last-child{margin-bottom:0}
+.menu{padding:12px;display:grid;gap:2px}.tip{position:relative;display:inline-block}.tip button{background:#d9d9d9;color:#5a5a5a;cursor:not-allowed}.tip button:hover{background:#d9d9d9}.tip span{display:none;position:absolute;right:0;top:calc(100% + 6px);width:230px;background:#262626;color:#fff;border-radius:6px;padding:9px 12px;font-size:13px;z-index:2}.tip:hover span,.tip:focus-within span{display:block}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:20px}.stats .card{margin:0;padding:14px 16px}.stats b{display:block;font:700 21px Bitter,serif}.err{color:#b91c1c;font-weight:600}
+.av{border:0;padding:0}.card>.bill:first-child{border:0;padding-top:0}.card>.bill:last-child{padding-bottom:0}.mut{color:var(--mut);font-size:14px}
+.qr{width:150px;height:150px;border:1px dashed #999;display:grid;place-items:center;color:var(--mut);font-size:13px}
+.ext{background:repeating-linear-gradient(45deg,#f2f2f2 0 14px,#ebebeb 14px 28px);flex:1;padding:28px 20px;display:grid;align-content:center;gap:12px}
+.ext .bx{background:#fff;border:2px dashed #888;padding:20px;display:grid;gap:10px}.ext button{min-height:46px;border:1px solid #777;background:#fff;border-radius:4px}
+</style></head><body>
+<div id="bar"><h1>Online bezahlen mit Wallee – Entwurf</h1>
+<div class="rowx"><div class="seg" id="sw"><b>Ansicht</b></div></div>
+<div class="rowx"><div class="seg" id="s1"><b>Besuch</b></div><div class="seg" id="s2"><b>Konto</b></div></div></div>
+<main><div id="dev"></div><aside id="note" aria-live="polite"></aside></main>
+<script>{
+const LOGO="@@LOGO@@";
+let wide=false,s="summary",timer=0;
+const VISIT=[["summary","Check Out"],["wallee","Wallee"],["checking","Prüfen"],["paid","Bezahlt"],["failed","Abgebrochen"],["pending","Noch offen"]];
+const ACC=[["menu","Menü"],["bills","Rechnungen"],["bills-wallee","Wallee"],["bills-checking","Prüfen"],["bills-paid","Bezahlt"],["bills-failed","Abgebrochen"]];
+const ids=[...VISIT,...ACC].map(x=>x[0]);
+const N={
+summary:["Check Out","«Online bezahlen» ersetzt den TWINT-Knopf und führt direkt zu Wallee. Dort wählt die Person TWINT oder Karte.","Rechnung und Sammelrechnung bleiben, wie sie sind."],
+wallee:["Bei Wallee (Platzhalter)","Seite von Wallee, im selben Tab. Klick auf ein Ergebnis, um weiterzukommen.","Wird der Tab geschlossen, bleibt der Besuch offen. Kommt das Geld trotzdem, schliesst der Webhook den Besuch."],
+checking:["Zurück von Wallee","Der Server fragt Wallee direkt nach dem Stand. Normalerweise ist das nur ein kurzer Moment."],
+paid:["Bezahlt","Gleiche Bestätigung wie nach der Zahlung am Terminal: Besuch geschlossen, Quittung per E-Mail und als PDF."],
+failed:["Abgelehnt oder abgebrochen","Nochmals versuchen, oder zurück und auf Rechnung bezahlen. Trinkgeld und Personen sind noch da."],
+pending:["Wallee hat noch nicht bestätigt","Erscheint nur, wenn das Prüfen länger als etwa 20 Sekunden dauert. Kein «Nochmals versuchen», sonst zahlt jemand doppelt."],
+menu:["Menü","«Nutzungsverlauf» wird zu «Rechnungen». Eine eigene Seite für Besuche gibt es nicht mehr."],
+bills:["Rechnungen","Beispiel für ein Mitglied. Letzter Zahlungsabgleich mit Kontoauszug bis 10.12.2026.","Eine Sammelrechnung lässt sich aufklappen und zeigt ihre Besuche. Zuoberst steht, was sich für die nächste ansammelt.","Die Verlängerung vom 15.12. ist neuer als der Abgleich: Sie könnte schon per Bank bezahlt sein. Der Knopf ist deaktiviert, der Grund steht im Tooltip."],
+"bills-wallee":["Bei Wallee (Platzhalter)","Gleicher Ablauf wie beim Besuch, nur gehört die Zahlung zu einer bestehenden Rechnung."],
+"bills-checking":["Zurück von Wallee","Zurück auf derselben Seite. Der Stand erscheint in der Zeile der Rechnung."],
+"bills-paid":["Bezahlt","Die Rechnung ist gebucht. Es geht keine E-Mail raus."],
+"bills-failed":["Abgelehnt oder abgebrochen","Die Rechnung bleibt offen, der Knopf ist wieder da."]};
+const $=i=>document.getElementById(i);
+const top_=()=>`<div class="top"><img src="${LOGO}" alt="Offene Werkstatt Wädenswil"><button class="av" data-go="menu" aria-label="Menü">MM</button></div>`;
+const steps=n=>`<h1>Self-Checkout</h1><div class="steps">${["Besuch","Material","Check Out","Bezahlen"].map((t,i)=>`<div class="${i+1>n?"off":i+1==n?"now":""}">${i+1<n?"✓ ":""}${t}</div>`).join("")}</div>`;
+const frame=(amt,b,f="",l="Zu bezahlen")=>`<div class="frame"><div class="fh"><span class="l">${l}</span><span class="r">CHF ${amt}<small>keine MWST.</small></span></div><div class="fb">${b}</div>${f?`<div class="ff">${f}</div>`:""}</div>`;
+const go=(to,txt,c="btn")=>`<button class="${c}" data-go="${to}">${txt}</button>`;
+const cross=`<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#dc2626" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6m0-6 6 6"/></svg>`;
+const tick=`<svg width="32" height="32" viewBox="0 0 28 28" fill="none" stroke="#059669" stroke-width="2.2" aria-hidden="true"><circle cx="14" cy="14" r="12"/><path d="m8.5 14.5 3.5 3.5 7.5-8"/></svg>`;
+const page=(b,f="")=>top_()+`<div class="scr"><div class="in">${b}</div></div>`+(f?`<div class="ft">${f}</div>`:"");
+const ext=(amt,p)=>`<div class="ext"><div class="bx"><strong>Platzhalter: Zahlungsseite von Wallee</strong><span>CHF ${amt} · TWINT oder Karte wählen</span><button data-go="${p}checking">Zahlung gelingt</button><button data-go="${p}failed">Zahlung abgelehnt / abbrechen</button><button data-go="${p?"bills":"summary"}">Tab schliessen und App neu öffnen</button></div></div>`;
+const NAV=[["bills","Rechnungen"],["","Mitgliedschaft"],["","Profil"]];
+const nav=c=>NAV.map(([k,x])=>`<button class="nav"${k?` data-go="${k}"`:""}${k&&k===c?' aria-current="page"':""}>${x}</button>`).join("");
+const acc=(c,b)=>top_()+`<div class="app"><nav class="side">${nav(c)}</nav><div class="scr"><div class="in">${b}</div></div></div>`;
+const row=(n,d,a,x)=>`<div class="bill"><div><strong>${n}</strong><small>${d}</small></div><span class="amt">CHF ${a}</span>${x}</div>`;
+const badge=(x,c="")=>`<span class="bdg ${c}">${x}</span>`;
+const open=new Set(["dez"]);
+const kid=(n,d,w,a)=>`<div class="kid"><div><strong>${d}</strong><small>${w}</small><small>${n}</small></div><span>CHF ${a}</span></div>`;
+const group=(k,n,d,a,x,kids)=>`<div class="bill"><button class="tog" data-t="${k}" aria-expanded="${open.has(k)}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><span><strong>${n}</strong><small>${d}</small></span></button><span class="amt">CHF ${a}</span>${x}</div>${open.has(k)?`<div class="kids">${kids}</div>`:""}`;
+const bills=x=>acc("bills",`<h1>Rechnungen</h1><div class="stats"><div class="card"><span class="mut">Offen</span><b>CHF ${x==="paid"?"68.00":"154.50"}</b></div><div class="card"><span class="mut">2026 gesamt</span><b>CHF 312.00</b></div></div>
+<div class="card">`+group("dez","Nächste Sammelrechnung","1. Januar · 2 Besuche","56.50","",kid("BL-4200131","22.12.2026","Holz","25.00")+kid("BL-4200118","04.12.2026","Holz, Metall","31.50"))+`</div><div class="card">`+
+ row("Mitgliedschaft","15.12.2026<br>RE-4200123","50.00",`<span class="tip"><button class="btn sm" aria-disabled="true" aria-describedby="t1">Bezahlen</button><span role="tooltip" id="t1">Neue Rechnungen sind erst nach dem nächsten Zahlungsabgleich online bezahlbar.</span></span>`)+
+ group("nov","Sammelrechnung","01.12.2026<br>RE-4200098"+(x==="failed"?`<br><span class="err">Zahlung nicht abgeschlossen</span>`:""),"86.50",x==="paid"?badge("Bezahlt","g"):x==="checking"?`<span role="status" style="display:flex;gap:8px;align-items:center"><span class="sp"></span>Wird geprüft</span>`:go("bills-wallee","Bezahlen","btn sm"),kid("BL-4200094","27.11.2026","Keramik","18.00")+kid("BL-4200088","19.11.2026","Holz","41.00")+kid("BL-4200081","06.11.2026","Textil, Holz","27.50"))+
+ row("Keramik","08.10.2026<br>BL-4200071","18.00",go("bills-wallee","Bezahlen","btn sm"))+
+ row("Holz, Metall","14.09.2026<br>RE-4200055","42.50",badge("Bezahlt","g"))+`</div>`);
+const S=new Map(Object.entries({
+summary:()=>page(steps(3)+`<div class="list"><div><span>Nutzungsgebühren</span><span>CHF 15.00</span></div><div><span>Materialbezug</span><span>CHF 6.00</span></div><div><span>Trinkgeld/Spende</span><span>CHF 4.00</span></div></div><div class="tot"><span>Total</span><span>CHF 25.00</span></div>`,go("summary","←","btn out")+`<div class="pay"><button class="btn">Auf Rechnung bezahlen</button>${go("wallee","Online bezahlen")}</div>`),
+wallee:()=>ext("25.00",""),
+checking:()=>page(steps(4)+frame("25.00",`<div class="st" role="status"><span class="sp"></span>Zahlung wird geprüft</div>`)),
+paid:()=>page(steps(4)+frame("25.00",`<div class="st" role="status">${tick}Bezahlt</div><div class="ok">Die Quittung kommt per E-Mail an <strong>max.muster@example.ch</strong>.</div>`,`<button class="lk">Quittung als PDF herunterladen</button>`),`<span></span>`+go("bills","Fertig")),
+failed:()=>page(steps(4)+frame("25.00",`<div class="st" role="status">${cross}Zahlung nicht abgeschlossen</div><div>${go("wallee","Nochmals versuchen")}</div>`),go("summary","← Zurück","btn out")),
+pending:()=>page(steps(4)+frame("25.00",`<div class="st" role="status"><span class="sp"></span>Zahlung wird bestätigt</div><div class="ok">Sobald sie bestätigt ist, kommt die Quittung per E-Mail an <strong>max.muster@example.ch</strong>.</div>`),`<span></span>`+go("bills","Fertig")),
+menu:()=>top_()+`<div class="menu">${nav("")}</div>`,
+bills:()=>bills(""),"bills-wallee":()=>ext("86.50","bills-"),"bills-checking":()=>bills("checking"),"bills-paid":()=>bills("paid"),"bills-failed":()=>bills("failed")}));
+const seg=(id,arr,cur,fn)=>{const e=$(id);e.querySelectorAll("button").forEach(b=>b.remove());for(const[k,t]of arr){const b=document.createElement("button");b.textContent=t;b.setAttribute("aria-pressed",String(k===cur));b.onclick=()=>fn(k);e.append(b)}};
+function show(to,auto){clearTimeout(timer);if(!ids.includes(to))to="summary";s=to;
+ if(auto&&to.endsWith("checking"))timer=setTimeout(()=>show(to.replace("checking","paid")),1600);
+ if(location.hash.slice(1)!==to)history.replaceState(null,"","#"+to);draw()}
+function draw(){const d=$("dev");d.className=wide?"wide":"";const view=S.get(s);if(typeof view!=="function")return;d.innerHTML=view();
+ const[h,...p]=N[s];$("note").innerHTML=`<h2>${h}</h2>`+p.map(x=>`<p>${x}</p>`).join("");
+ seg("sw",[["h","Handy"],["d","Desktop"]],wide?"d":"h",k=>{wide=k==="d";draw()});
+ seg("s1",VISIT,s,k=>show(k));seg("s2",ACC,s,k=>show(k))}
+$("dev").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;if(b.dataset.t){const k=b.dataset.t;open.has(k)?open.delete(k):open.add(k);draw();return $("dev").querySelector(`[data-t=${k}]`).focus()}if(b.dataset.go)show(b.dataset.go,true)});
+addEventListener("hashchange",()=>show(location.hash.slice(1)));
+show(location.hash.slice(1)||"summary");
+}</script></body></html>

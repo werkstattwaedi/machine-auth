@@ -7,7 +7,7 @@ import {
   AlertTriangle,
   BadgeCheck,
   GraduationCap,
-  History,
+  ReceiptText,
   Plus,
   ShoppingCart,
   User,
@@ -35,7 +35,7 @@ export const Route = createFileRoute("/_authenticated")({
 })
 
 const navItems: AuthenticatedLayoutNavItem[] = [
-  { to: "/account/usage", label: "Nutzungsverlauf", icon: History },
+  { to: "/account/bills", label: "Rechnungen", icon: ReceiptText },
   { to: "/account/membership", label: "Mitgliedschaft", icon: BadgeCheck },
   { to: "/account/profile", label: "Profil", icon: User },
 ]
@@ -44,7 +44,7 @@ const navItems: AuthenticatedLayoutNavItem[] = [
 // profile leads because it names the person shown in the header.
 const menuItems: AppMenuEntry[] = [
   { to: "/account/profile", label: "Profil", icon: User },
-  { to: "/account/usage", label: "Nutzungsverlauf", icon: History },
+  { to: "/account/bills", label: "Rechnungen", icon: ReceiptText },
   { to: "/account/membership", label: "Mitgliedschaft", icon: BadgeCheck },
 ]
 

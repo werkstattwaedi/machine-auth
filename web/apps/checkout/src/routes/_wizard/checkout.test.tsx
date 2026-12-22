@@ -341,7 +341,7 @@ describe("Check Out route — commit (#750)", () => {
     renderRoute()
     expect(finishSignedIn).toBe(true)
     await act(async () => screen.getByText("finish").click())
-    expect(mockNavigate).toHaveBeenCalledWith({ to: "/account/usage" })
+    expect(mockNavigate).toHaveBeenCalledWith({ to: "/account/bills" })
     expect(c.startOver).not.toHaveBeenCalled()
   })
 

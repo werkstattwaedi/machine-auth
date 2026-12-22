@@ -5,6 +5,6 @@ import { createFileRoute, redirect } from "@tanstack/react-router"
 
 export const Route = createFileRoute("/_authenticated/account/")({
   beforeLoad: () => {
-    throw redirect({ to: "/account/usage" })
+    throw redirect({ to: "/account/bills" })
   },
 })

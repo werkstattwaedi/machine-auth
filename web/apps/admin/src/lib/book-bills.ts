@@ -8,6 +8,9 @@ import {
   type MarkBillPaidInput,
   type MarkBillsPaidRequest,
   type MarkBillsPaidResult,
+  type RecordStatementImportRequest,
+  type RecordStatementImportResult,
+  type StatementPeriod,
 } from "@oww/shared"
 
 export type { MarkBillPaidInput, MarkBillsPaidResult }
@@ -37,4 +40,17 @@ export async function bookBillsPaid(
     total.rejected.push(...res.data.rejected)
   }
   return total
+}
+
+/** Remember that these statements have been gone through. */
+export async function recordStatementImport(
+  functions: Functions,
+  periods: StatementPeriod[],
+): Promise<RecordStatementImportResult> {
+  const res = await rpcCallable<RecordStatementImportRequest, RecordStatementImportResult>(
+    functions,
+    "billingCall",
+    "adminRecordStatementImport",
+  )({ periods })
+  return res.data
 }

@@ -136,7 +136,7 @@ interstitial collapses to a single *Code senden* button. Then the existing
 ### 4. Kiosk UX
 
 - **Entry point** in the wizard: the header account menu (`AccountMenu`:
-  Profil / Nutzungsverlauf / Mitgliedschaft; its "Abmelden" is the start-over
+  Profil / Rechnungen / Mitgliedschaft; its "Abmelden" is the start-over
   wipe and never steps up). The kiosk welcome onboarding's closing step points
   visitors at it. If already elevated → navigate; otherwise
   `KioskElevationDialog` (§2): the channel interstitial, then the existing

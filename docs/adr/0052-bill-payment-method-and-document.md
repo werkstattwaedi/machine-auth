@@ -4,7 +4,7 @@
 
 **Date:** 2026-10-18
 
-**Applies to:** `shared/src/bill-document.ts`, `functions/src/invoice/` (`create_bill.ts`, `commit_payment_method.ts`, `terminal_payment.ts`, `monthly_bill_run.ts`, `correct_checkouts.ts`, `bill_triggers.ts`, `build_invoice_pdf.ts`, `get_invoice_download_url.ts`, `mark_bills_paid.ts`), `functions/src/stats/`, `web/modules/lib/format.ts`, the admin invoice/visit pages and the account usage page, `scripts/backfill-bill-document.ts`
+**Applies to:** `shared/src/bill-document.ts`, `functions/src/invoice/` (`create_bill.ts`, `commit_payment_method.ts`, `terminal_payment.ts`, `monthly_bill_run.ts`, `correct_checkouts.ts`, `bill_triggers.ts`, `build_invoice_pdf.ts`, `get_invoice_download_url.ts`, `mark_bills_paid.ts`), `functions/src/stats/`, `web/modules/lib/format.ts`, the admin invoice/visit pages and the account bills page, `scripts/backfill-bill-document.ts`
 
 ## Context
 

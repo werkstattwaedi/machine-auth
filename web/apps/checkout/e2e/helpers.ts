@@ -356,6 +356,57 @@ export async function seedUsageBills(authUserUid: string): Promise<void> {
     paidAt: null,
     paidVia: null,
   })
+
+  // A Sammelrechnung with two Belege, and one Beleg waiting for the next.
+  const aggregate = db.collection("bills").doc("e2e-bill-sammel-001")
+  const seed = (id: string, day: string, amount: number, number: number, fields: object) =>
+    db.collection("bills").doc(id).set({
+      userId: userRef,
+      checkouts: [],
+      referenceNumber: number,
+      amount,
+      currency: "CHF",
+      storagePath: `bills/${id}.pdf`,
+      created: Timestamp.fromDate(new Date(`${day}T10:30:00Z`)),
+      paidAt: null,
+      paidVia: null,
+      ...fields,
+    })
+  const visit = async (id: string, day: string, workshops: string[]) => {
+    const ref = db.collection("checkouts").doc(id)
+    await ref.set({
+      userId: userRef,
+      status: "closed",
+      created: Timestamp.fromDate(new Date(`${day}T08:00:00Z`)),
+      closedAt: Timestamp.fromDate(new Date(`${day}T10:30:00Z`)),
+      workshopsVisited: workshops,
+      persons: [],
+      usageType: "regular",
+    })
+    return ref
+  }
+  const beleg = { document: "beleg", paymentMethod: "monthly" }
+  await seed(aggregate.id, "2026-04-01", 56.5, 2400060, {
+    document: "sammelrechnung",
+    paymentMethod: "rechnung",
+    paidAt: Timestamp.fromDate(new Date("2026-04-20T08:15:00Z")),
+    paidVia: "ebanking",
+  })
+  await seed("e2e-bill-beleg-001", "2026-03-04", 31.5, 2400040, {
+    ...beleg,
+    checkouts: [await visit("e2e-bill-visit-001", "2026-03-04", ["holz", "metall"])],
+    aggregatedIntoBillRef: aggregate,
+  })
+  await seed("e2e-bill-beleg-002", "2026-03-22", 25, 2400050, {
+    ...beleg,
+    checkouts: [await visit("e2e-bill-visit-002", "2026-03-22", ["keramik"])],
+    aggregatedIntoBillRef: aggregate,
+  })
+  await seed("e2e-bill-beleg-003", "2026-04-08", 12, 2400070, {
+    ...beleg,
+    checkouts: [await visit("e2e-bill-visit-003", "2026-04-08", ["holz"])],
+    aggregatedIntoBillRef: null,
+  })
 }
 
 // ── Open-checkout seeding (used by checkout-screenshots.spec.ts) ────────

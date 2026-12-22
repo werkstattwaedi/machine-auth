@@ -58,7 +58,7 @@ export interface AuthenticatedLayoutProps {
   headerAction?: ReactNode
   /**
    * Desktop header-menu entries before "Problem melden" — the checkout
-   * passes Profil / Nutzungsverlauf / Mitgliedschaft so the member-area menu
+   * passes Profil / Rechnungen / Mitgliedschaft so the member-area menu
    * matches the wizard's. The admin menu has none.
    */
   menuItems?: AppMenuEntry[]
