@@ -28,6 +28,8 @@ const MAX_WORK = 4000;
 const MAX_STOPS = 32;
 /** A stylesheet applies one value to any number of elements. */
 const MAX_CSS_VALUE = 500;
+const MAX_ROOT_PX = 10_000;
+const PX_PER_UNIT: Record<string, number> = { mm: 3.78, cm: 37.8, in: 96, pt: 1.34, pc: 16 };
 /** `animation: a 1s, b 1s, …` on every element adds up. */
 const MAX_ANIMATIONS = 4;
 const MAX_STYLE_DEMANDS = 500;
@@ -35,7 +37,7 @@ const MAX_RULE_REFS = 10;
 /** Above this a number is no drawing any more, but a way to stall a renderer. */
 const MAX_NUMBER = 100_000;
 
-const SVG_NS = "http://www.w3.org/2000/svg";
+export const SVG_NS = "http://www.w3.org/2000/svg";
 const XLINK_NS = "http://www.w3.org/1999/xlink";
 
 const words = (list: string) => new Set(list.trim().split(/\s+/));
@@ -75,37 +77,16 @@ const PROPERTIES = words(`${PRESENTATION}
   animation-delay animation-timing-function animation-iteration-count
   animation-direction animation-fill-mode animation-play-state
   animation-composition offset offset-path offset-distance offset-rotate
-  offset-anchor offset-position`);
+  offset-anchor offset-position
+  -inkscape-font-specification -inkscape-stroke`);
 
 /**
- * What drawing programs leave behind. The file is stored as it came, so these
- * are accepted, not stripped: nothing here loads, runs or draws, and an admin
- * couldn't do anything about the message.
- */
-const LEFTOVER_NAMESPACES = new Map([
-  // Every Inkscape file declares it; an element that uses it is still refused.
-  ["svg", SVG_NS],
-  ["inkscape", "http://www.inkscape.org/namespaces/inkscape"],
-  ["sodipodi", "http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"],
-  ["rdf", "http://www.w3.org/1999/02/22-rdf-syntax-ns#"],
-  ["cc", "http://creativecommons.org/ns#"],
-  ["dc", "http://purl.org/dc/elements/1.1/"],
-  ["serif", "http://www.serif.com/"], // Affinity Designer
-]);
-
-/** The page and window settings of the Inkscape editor. */
-const NAMEDVIEW_ATTRIBUTES = words(`
-  id pagecolor bordercolor borderopacity borderlayer objecttolerance
-  gridtolerance guidetolerance showgrid showguides showborder units width
-  height fit-margin-top fit-margin-left fit-margin-right fit-margin-bottom
-  lock-margins`);
-
-/**
- * Attributes and properties accepted with exactly these values: no browser
- * implements the first two, the others are the values that switch an effect off.
+ * What drawing programs write into every file, accepted with exactly these
+ * values: no browser implements the first two, the others switch an effect off.
+ * Notes and editor settings are cut out before (svg_clean.ts).
  */
 const LEFTOVER_VALUES = new Map([
-  ["enable-background", /^\s*(accumulate|new(\s+[\d.]+(px)?){0,4})\s*$/],
+  ["enable-background", /^\s*(accumulate|new|new(\s+\d{1,5}(\.\d{1,6})?(px)?){4})\s*$/],
   ["baseProfile", /^(none|full|basic|tiny)$/],
   ["filter", /^\s*none\s*$/],
   ["marker", /^\s*none\s*$/],
@@ -252,10 +233,7 @@ function checkDeclarations(
     const name = declaration.slice(0, colon).trim();
     const value = declaration.slice(colon + 1);
     const custom = /^--[\w-]+$/.test(name);
-    if (LEFTOVER_VALUES.get(name)?.test(value) || /^-inkscape-[a-z-]+$/.test(name)) {
-      checkValue(name, value, noDemand());
-      continue;
-    }
+    if (LEFTOVER_VALUES.get(name)?.test(value)) continue;
     if (!custom && !PROPERTIES.has(name.toLowerCase())) {
       refuse(`Die CSS-Eigenschaft ${quote(name)} ist nicht erlaubt.`);
     }
@@ -289,6 +267,23 @@ function checkDeclarations(
 }
 
 /**
+ * A `;`, `{` or `}` inside brackets ends nothing for a browser: in
+ * `.a{z:is(;}.q){mask:url(#m)}` the mask belongs to `.a`. With every bracket
+ * closed before the next of them, splitting at them reads the same as it does.
+ */
+function checkBrackets(css: string): void {
+  let depth = 0;
+  for (const char of css) {
+    if (char === "(") depth++;
+    else if (char === ")") depth--;
+    if (depth < 0 || char === "[" || char === "]" || (depth > 0 && /[;{}]/.test(char))) {
+      refuse("CSS nicht lesbar: die Klammern gehen nicht auf.");
+    }
+  }
+  if (depth !== 0) refuse("CSS nicht lesbar: die Klammern gehen nicht auf.");
+}
+
+/**
  * Comments out, strings checked, in one left-to-right pass as a browser reads
  * them: in two passes `"/*"` could hide what stands between two strings.
  */
@@ -299,7 +294,11 @@ function normalizeCss(css: string): string {
   let at = 0;
   for (;;) {
     const length = css.slice(at).search(/["']|\/\*|url\(/i);
-    if (length < 0) return clean + css.slice(at);
+    if (length < 0) {
+      clean += css.slice(at);
+      checkBrackets(clean);
+      return clean;
+    }
     clean += css.slice(at, at + length);
     at += length;
     if (/[Uu]/.test(css[at])) {
@@ -367,7 +366,7 @@ function checkStylesheet(source: string): StyleDemand[] {
       until("}");
       continue;
     }
-    if (!/^[\w\s.#*>+~,:()-]+$/.test(prelude)) {
+    if (!/^[\w \t\r\n\f.#*>+~,:()-]+$/.test(prelude)) {
       refuse(`Der CSS-Selektor ${quote(prelude)} ist nicht erlaubt.`);
     }
     const demand = noDemand();
@@ -402,11 +401,12 @@ function checkStylesheet(source: string): StyleDemand[] {
  */
 function weigh(node: Node, dashes: number, fontSize: number): number {
   const { attributes, text } = node;
-  if (!ELEMENTS.has(node.name) || node.name === "style") return 0;
+  // Its text is no drawing, but a <use> repeats the element all the same.
+  if (node.name === "style") return 1;
   let work = 1 + text.length / 5;
   let size = 0;
   for (const [name, value] of attributes) {
-    if (PLAIN_TEXT.has(name) || name.includes(":")) continue;
+    if (PLAIN_TEXT.has(name)) continue;
     work += value.length / 50;
     if (dashes === 0 || !GEOMETRY.has(name)) continue;
     const numbers = numbersIn(value);
@@ -501,6 +501,9 @@ function checkWork(
   visit(root);
 }
 
+export const xmlError = (line: number) =>
+  `Die Datei ist kein gültiges SVG (XML-Fehler in Zeile ${line}).`;
+
 function check(svg: string): void {
   if (Buffer.byteLength(svg, "utf8") > MAX_SVG_BYTES) {
     refuse("Das Bild ist grösser als 100 KB.");
@@ -516,7 +519,7 @@ function check(svg: string): void {
   let root: Node | null = null;
 
   parser.on("error", () => {
-    refuse(`Die Datei ist kein gültiges SVG (XML-Fehler in Zeile ${parser.line}).`);
+    refuse(xmlError(parser.line));
   });
   parser.on("xmldecl", ({ version, encoding }) => {
     // Another encoding would make the browser read other characters than we did.
@@ -537,15 +540,14 @@ function check(svg: string): void {
   parser.on("opentag", (tag) => {
     const { name } = tag;
     const inside = stack[stack.length - 1]?.name;
-    const leftover = isLeftoverElement(name, tag.uri, inside);
-    if (!leftover && (tag.prefix !== "" || !ELEMENTS.has(name))) {
+    if (tag.prefix !== "" || !ELEMENTS.has(name)) {
       const smil = /^(animate|set$)/i.test(tag.local);
       refuse(
         `Das Element ${quote(`<${name}>`)} ist nicht erlaubt.` +
           (smil ? " Bewegung geht nur mit CSS (@keyframes)." : "")
       );
     }
-    if (!leftover && tag.uri !== SVG_NS) refuse(`Dem Bild fehlt xmlns="${SVG_NS}".`);
+    if (tag.uri !== SVG_NS) refuse(`Dem Bild fehlt xmlns="${SVG_NS}".`);
     if ((name === "svg") !== (stack.length === 0)) {
       refuse(
         name === "svg"
@@ -554,9 +556,6 @@ function check(svg: string): void {
       );
     }
     if (inside === "style") refuse("In <style> darf nur CSS stehen.");
-    if (inside && !leftover && !ELEMENTS.has(inside)) {
-      refuse(`In ${quote(`<${inside}>`)} ist ${quote(`<${name}>`)} nicht erlaubt.`);
-    }
     if (stack.length >= MAX_DEPTH) refuse("Das Bild ist zu tief verschachtelt.");
     if (all.length >= MAX_ELEMENTS) {
       refuse(`Das Bild hat mehr als ${MAX_ELEMENTS} Elemente.`);
@@ -565,7 +564,7 @@ function check(svg: string): void {
     const node: Node = {
       name,
       id: tag.attributes.id?.value ?? null,
-      classes: new Set(tag.attributes.class?.value.split(/\s+/)),
+      classes: new Set(tag.attributes.class?.value.split(/[ \t\r\n]+/)),
       children: [],
       demand: noDemand(),
       text: "",
@@ -604,23 +603,6 @@ function check(svg: string): void {
   checkWork(root, all, styles);
 }
 
-/** Notes and editor settings, each only where the programs write it. */
-function isLeftoverElement(name: string, uri: string, inside: string | undefined): boolean {
-  const [prefix, local] = name.split(":");
-  if (local === undefined) {
-    return (
-      uri === SVG_NS &&
-      inside !== undefined &&
-      ELEMENTS.has(inside) &&
-      inside !== "style" &&
-      /^(title|desc|metadata)$/.test(name)
-    );
-  }
-  if (LEFTOVER_NAMESPACES.get(prefix) !== uri) return false;
-  if (name === "sodipodi:namedview") return inside === "svg";
-  return /^(rdf|cc|dc)$/.test(prefix) && (inside === "metadata" || /^(rdf|cc|dc):/.test(inside ?? ""));
-}
-
 function checkAttribute(
   element: string,
   attribute: { name: string; prefix: string; uri: string; value: string },
@@ -632,21 +614,19 @@ function checkAttribute(
     if (value !== XLINK_NS) refuse("xmlns:xlink zeigt auf den falschen Namensraum.");
     return;
   }
-  // Bound to exactly the known address, so that the names mean what they say.
-  if (prefix === "xmlns" && LEFTOVER_NAMESPACES.get(name.slice(6)) === value) return;
   if (prefix === "xmlns") {
     refuse(
       `Der Namensraum ${quote(name)} ist nicht erlaubt. Tipp: als «einfaches SVG» exportieren.`
     );
   }
   if (name === "xml:space") return;
-  // The declaration was checked, so these can only be the editor's own.
-  if (prefix !== "" && prefix !== "svg" && LEFTOVER_NAMESPACES.get(prefix) === uri) return;
   if (LEFTOVER_VALUES.get(name)?.test(value)) return;
-  if (element === "sodipodi:namedview" && NAMEDVIEW_ATTRIBUTES.has(name)) return;
   // How big the file opens on its own, in whatever unit; an <img> has its size.
-  if (element === "svg" && /^(width|height)$/.test(name) && /^[\d.]+(px|mm|cm|in|pt|pc|%)$/.test(value)) {
-    checkValue(name, value.replace(/[a-z%]+$/, ""), demand);
+  if (element === "svg" && (name === "width" || name === "height")) {
+    const [, size, unit] = /^(\d{1,5}(?:\.\d{1,9})?)(px|mm|cm|in|pt|pc|%)?$/.exec(value) ?? [];
+    if (size === undefined || Number(size) * (PX_PER_UNIT[unit ?? "px"] ?? 1) > MAX_ROOT_PX) {
+      refuse(`${quote(name)} des Bildes muss eine Grösse bis ${MAX_ROOT_PX} px sein.`);
+    }
     return;
   }
   if (name === "href" || (name === "xlink:href" && uri === XLINK_NS)) {

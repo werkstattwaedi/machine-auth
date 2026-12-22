@@ -54,11 +54,6 @@ describe("validateGreetingSvg", () => {
     });
   });
 
-  const INKSCAPE =
-    'xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"';
-  const RDF =
-    'xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:cc="http://creativecommons.org/ns#" xmlns:dc="http://purl.org/dc/elements/1.1/"';
-
   describe("accepts what drawing programs leave behind", () => {
     expectAccepted({
       "Illustrator": `<?xml version="1.0" encoding="utf-8"?>
@@ -68,18 +63,10 @@ describe("validateGreetingSvg", () => {
         <style type="text/css"> .st0{fill:#FFDE80;} </style>
         <g id="Ebene_2" data-name="Ebene 2"><rect class="st0" width="9" height="9"/></g></svg>`,
       "enable-background as an attribute": wrap("", 'enable-background="new 0 0 320 240"'),
-      "Inkscape": `<svg width="84.67mm" height="63.5mm" viewBox="0 0 320 240" version="1.1" id="svg1"
-          inkscape:version="1.3 (0e150ed, 2023-07-21)" sodipodi:docname="bild.svg" ${INKSCAPE} ${NS}
-          xmlns:svg="http://www.w3.org/2000/svg" ${RDF}>
-        <title id="title1">Hobel</title>
-        <sodipodi:namedview id="n" pagecolor="#ffffff" borderopacity="0.25" showgrid="false" inkscape:zoom="0.7"/>
-        <metadata id="m"><rdf:RDF><cc:Work rdf:about=""><dc:format>image/svg+xml</dc:format>
-          <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/></cc:Work></rdf:RDF></metadata>
-        <g inkscape:label="Ebene 1" inkscape:groupmode="layer" id="layer1">
-          <path sodipodi:nodetypes="cc" d="M0 0H9" style="fill:none;marker:none;filter:none;vector-effect:none;mix-blend-mode:normal;isolation:auto;-inkscape-font-specification:'Bitter Bold'"/>
-        </g></svg>`,
-      "Affinity": wrap('<g id="a" serif:id="Ebene 1"/>', 'xmlns:serif="http://www.serif.com/"'),
-      "title and description": wrap("<title>Hobel</title><desc>Created with Sketch.</desc>"),
+      "properties of Inkscape, and effects switched off": wrap(
+        `<path d="M0 0H9" style="fill:none;marker:none;filter:none;vector-effect:none;mix-blend-mode:normal;isolation:auto;-inkscape-font-specification:'Bitter Bold';-inkscape-stroke:none"/>`
+      ),
+      "a size in millimetres": wrap("", 'width="84.666667mm" height="63.5mm"'),
     });
 
     expectAll({
@@ -88,31 +75,41 @@ describe("validateGreetingSvg", () => {
       "a filter that does something": [wrap('<g style="filter:blur(9px)"/>'), /filter/],
       "a filter from elsewhere": [wrap('<g filter="url(//evil.example/#a)"/>'), /filter/],
       "a blend mode": [css(".a{mix-blend-mode:multiply}"), /mix-blend-mode/],
-      "a url in an Inkscape property": [css(".a{-inkscape-x:url(//evil.example)}"), /url\(\)/],
-      "a known prefix for another namespace": [wrap("", 'xmlns:inkscape="http://www.w3.org/1999/xlink"'), /xmlns:inkscape/],
-      "a script by the svg prefix": [
-        wrap("<svg:script>alert(1)</svg:script>", 'xmlns:svg="http://www.w3.org/2000/svg"'),
-        /svg:script/,
+      "a url in an Inkscape property": [css(".a{-inkscape-stroke:url(//evil.example)}"), /url\(\)/],
+      "an unknown Inkscape property": [css(".a{-inkscape-x:none}"), /-inkscape-x/],
+      "a long Inkscape property": [css(`.a{-inkscape-stroke:${"a ".repeat(400)}}`), /-inkscape-stroke/],
+      "enable-background with odd numbers": [wrap('<g enable-background="new 0 0 1.2.3 9"/>'), /enable-background/],
+      "an odd size": [wrap("", 'width="1.2.3mm"'), /width/],
+      "a huge size": [wrap("", 'height="99999in"'), /height/],
+      // Notes are cut out before (svg_clean.ts); a <use> would repeat them.
+      "a title": [wrap("<title/>"), /<title>/],
+      "metadata": [wrap("<metadata/>"), /<metadata>/],
+      "an editor's namespace": [
+        wrap("", 'xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"'),
+        /xmlns:inkscape/,
       ],
-      "an attribute by the svg prefix": [
-        wrap('<g svg:onload="x"/>', 'xmlns:svg="http://www.w3.org/2000/svg"'),
-        /svg:onload/,
-      ],
-      "an unknown Inkscape element": [wrap("<inkscape:script/>", INKSCAPE), /inkscape:script/],
-      "an event attribute on the editor settings": [wrap('<sodipodi:namedview onload="x"/>', INKSCAPE), /onload/],
-      "a drawing in the metadata": [wrap("<metadata><g/></metadata>"), /<metadata>/],
-      "a script in the metadata": [wrap("<metadata><script/></metadata>"), /<script>/],
-      "a script inside RDF": [wrap("<metadata><rdf:RDF><script/></rdf:RDF></metadata>", RDF), /<script>/],
-      "a style inside RDF": [wrap("<metadata><rdf:RDF><style/></rdf:RDF></metadata>", RDF), /<rdf:RDF>/],
-      "RDF outside the metadata": [wrap("<rdf:RDF/>", RDF), /rdf:RDF/],
-      "an event attribute in RDF": [wrap('<metadata><rdf:RDF onclick="x"/></metadata>', RDF), /onclick/],
-      "markup in a title": [wrap("<title><style>x</style></title>"), /<title>/],
-      "a title in a title": [wrap("<title><title/></title>"), /<title>/],
-      "metadata in the XHTML namespace": [
-        wrap('<metadata><title xmlns="http://www.w3.org/1999/xhtml"/></metadata>'),
-        /<title>/,
-      ],
-      "too much of it": [wrap("<title/>".repeat(2000)), /2000 Elemente/],
+    });
+  });
+
+  describe("brackets that hide where a rule ends", () => {
+    const brackets = /Klammern/;
+    // For a browser one rule for .c1; split at braces, it looks like two.
+    const nested = (n: number) => `.c${n}{stroke:not(x),rect,z:is(;}.q){mask:url(#l${n - 1})}`;
+    const masks = [...Array(16).keys()]
+      .map((n) => `<mask id="l${n}" class="c${n}"><rect width="320" height="240"/></mask>`)
+      .join("");
+    const rules = [...Array(16).keys()].map((n) => nested(n + 1));
+    expectAll({
+      "in one stylesheet": [css(rules.join(""), masks), brackets],
+      "in a stylesheet each": [wrap(rules.map((r) => `<style>${r}</style>`).join("") + masks), brackets],
+      "in a selector": [css(".a:is(.b{fill:red}"), brackets],
+      "in keyframes": [css("@keyframes m{to{opacity:max(1;}}"), brackets],
+      "in a style attribute": [wrap('<g style="opacity:max(1;fill:red)"/>'), brackets],
+      "in an Inkscape property": [css(".a{-inkscape-stroke:var(;}"), brackets],
+      "closed before opened": [css(".a{opacity:1)}.b{opacity:(1}"), brackets],
+      "square, in a value": [css(".a{--x:[;fill:red}"), brackets],
+      "square, in a selector": [css(".a[id]{fill:red}"), brackets],
+      "a space in the selector that is none in CSS": [css(".a\u00a0.b{fill:red}"), /Selektor/],
     });
   });
 
@@ -249,7 +246,7 @@ describe("validateGreetingSvg", () => {
         /nicht erlaubt/,
       ],
       "braces in a string": [css(`.a{font-family:"}@import"}`), /nicht erlaubt/],
-      "an attribute selector": [css("[id^=a]{fill:red}"), /Selektor/],
+      "an attribute selector": [css("[id^=a]{fill:red}"), /Klammern/],
       "a closing tag in CSS": [css(".a{}&lt;/style>"), /«<»/],
       "a rule in a style attribute": [wrap('<g style="fill:red}g{fill:blue"/>'), /style-Attribut/],
     });

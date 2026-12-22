@@ -173,6 +173,15 @@ describe("greetings (Integration)", () => {
       );
     });
 
+    it("store a picture without what the drawing program noted in it", async () => {
+      const svg = SVG.replace("/>", "><title>/home/mira/holz.svg</title></svg>");
+      const { id } = (await call(saveGreetingIllustrationHandler, { name: "Holz", svg })) as {
+        id: string;
+      };
+      const stored = (await db().collection("greeting_illustrations").doc(id).get()).get("svg");
+      expect(stored).to.equal(SVG.replace("/>", "></svg>"));
+    });
+
     it("refuse an upload the SVG check refuses", async () => {
       const svg = SVG.replace("/>", "><script>alert(1)</script></svg>");
       expect(

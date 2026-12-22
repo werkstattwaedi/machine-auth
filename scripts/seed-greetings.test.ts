@@ -18,7 +18,7 @@ import {
   illustrationIndex,
   ILLUSTRATIONS_DIR,
 } from "./compile-greeting-illustrations.ts";
-import { validateGreetingSvg } from "../functions/src/greetings/svg_validate.ts";
+import { cleanGreetingSvg } from "../functions/src/greetings/svg_clean.ts";
 import { loadGreetingSeed } from "./seed-greetings.ts";
 
 const { rules, illustrations } = loadGreetingSeed();
@@ -56,7 +56,8 @@ test("the editor would accept the settings and every picture", () => {
       { ok: true, value: { name, tint } },
       id
     );
-    assert.deepEqual(validateGreetingSvg(svg), { ok: true }, id);
+    // The editor cuts out editor notes; ours have none to lose.
+    assert.deepEqual(cleanGreetingSvg(svg), { ok: true, svg }, id);
   }
 });
 
