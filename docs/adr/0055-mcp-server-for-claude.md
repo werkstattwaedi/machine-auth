@@ -47,20 +47,30 @@ small OAuth authorization server for this one resource:
 
 - Claude opens the approval page. The person signs in with their existing
   account and sees the app, the environment and what it may do.
-- Only Claude's published client identities are accepted. There is no open
-  client registration.
+- Only the published client identities of claude.ai and Claude Code are
+  accepted; there is no open client registration. This limits where a token
+  can be sent, not who holds it: any local program can pose as Claude Code.
+  The page therefore shows the redirect host, warns when it is the person's
+  own computer, and says to approve only what they started themselves.
+- Every new approval sends the account a mail, and the admin app lists the
+  connected apps, where each can be disconnected.
 - Access tokens last 1 hour and are renewed with rotating refresh tokens.
   After 30 days the person approves again.
 - Tokens are random values, stored only as hashes, and bound to the account,
   the client and the environment. A person can disconnect Claude at any time.
 - Approving with admin rights requires a recent Google sign-in, checked on
-  the server. An e-mail code is not enough, because access to a mailbox
-  would then open the admin tools.
+  the server, with the Google address equal to `users.email`. Otherwise
+  someone with only the mailbox could sign in by e-mail code and link a
+  Google account of their own.
+- The admin app itself still accepts e-mail codes. A follow-up makes it
+  Google-only, which also covers the pages below that show names and apply
+  changes.
 
 **Rights belong to the account, never to the token.** A tool names the
 *capability* it needs, such as `catalog.read` or `bills.read`. It never asks
 "is this an admin?". One function resolves an account to its capabilities,
-and it runs on every call:
+and it runs on every call. It reads `users.roles`, because the `admin` claim
+is a copy that can lag behind:
 
 | Account | Capabilities today |
 |---|---|
@@ -90,10 +100,14 @@ Where finer roles are stored, how they are assigned and how the web apps and
 Firestore rules follow them is a later decision.
 
 **Queries show approved fields; everything else becomes a handle.** A general
-read tool covers the questions scripts answer today:
+read tool covers the questions scripts answer today. The aim is that names
+and contact data never enter a chat transcript. It is not anonymity: amounts
+and dates can still point to a person. The tool is new server code, because
+the admin app reads Firestore directly (ADR-0023); the field list is its gate.
 
 - Each collection has a list of fields that may be shown as they are, such as
-  amounts, dates and statuses. Every other value, including all ids, is
+  amounts, dates, statuses and bill numbers. Every other value, including
+  document ids, is
   replaced by an encrypted handle, written `person_7k2f…` here. A new field is a handle until
   someone decides otherwise, and an empty value stays visibly empty.
 - Handles belong to a *query session*, which has one random key. The server
@@ -108,8 +122,8 @@ read tool covers the questions scripts answer today:
   refused. Another session has another key and unrelated handles.
 - Follow-up queries accept a handle where an id would go ("the bills of
   `person_7k2f…`").
-- Id handles can only be matched for equality. Sorting, ranges, text search and
-  plain values are refused on hidden fields, because each could reveal them.
+- Id handles can only be matched for equality. Claude can't sort, search
+  or filter hidden fields by a plain value; the person can, as below.
 - A query session belongs to the account that started it and is separate from
   the 30-day approval. Its key is deleted 7 days after the start, or as soon
   as the person disconnects Claude; from then on nobody can decrypt the
@@ -119,6 +133,21 @@ read tool covers the questions scripts answer today:
   read budget.
 - Derived values come from shared code. "Overdue" must mean the same here as
   in the admin app, so that rule moves to `@oww/shared` first.
+
+**The person fills in names on our page.** For "what does this person still
+owe?", Claude prepares the query with a blank and gets a link. On our page
+the person picks who is meant and sees the result with real names. Claude
+gets the same result with handles.
+
+- The link carries only the id of the stored query, and only the account that
+  started it can fill it in.
+- Claude opens the link through MCP's URL elicitation, made for input that
+  must not pass through the client. Where that is missing or times out, the
+  tool returns a plain link and Claude fetches the result once the person
+  says they are done.
+- This is a separate page, not a panel inside Claude. Panels (MCP Apps) don't
+  exist in Claude Code, and their tool calls run through Claude's servers. A
+  panel can come later as a convenience, as long as no name passes through it.
 
 **The real data is shown on our own page.** Claude can save a *view*: a title,
 text and tables that contain handles. The tool returns a link to a page in
@@ -175,10 +204,9 @@ rules goes into a Claude skill, which grants no access.
 - We own security-critical sign-in code. It needs a security review before
   production.
 - It is a new public entry point to admin operations.
-- Names stay out of tool results, but not out of what an admin types. Amounts
-  and dates stay visible and can still point to a person when combined, so
-  the results are pseudonymous, not anonymous. `docs/data-protection.md` has
-  to cover this before production.
+- An admin can still type a name into the chat. Tool results are pseudonymous
+  and land in the admin's own Claude account; `docs/data-protection.md` has to
+  cover this before production.
 - Query sessions and views are more server state to store, expire and enter
   in the subject-data map.
 - Seeing names takes a click out of the chat.
@@ -192,7 +220,7 @@ rules goes into a Claude skill, which grants no access.
   someone adds it.
 - If Anthropic changes its client identities, sign-in stops until we follow.
 
-**The staging prototype has to prove:**
+**Checked on staging before production:**
 - claude.ai and Claude Code both connect and renew their tokens, also after a
   cold start.
 - Removing the admin role blocks the next call, and a staging token is
@@ -216,9 +244,12 @@ rules goes into a Claude skill, which grants no access.
   one more dependency for signing in.
 - **Hosting it on the admin app's domain** — rejected. It ties a server that
   may later serve members to the admin app.
-- **Permanent ids with a link to the admin app** — rejected. The same id in
-  every transcript links a person's data across chats for good, and a list
-  would need one click per name.
+- **Permanent ids with a link to the admin app** — rejected. A list would need
+  one click per name, and the ids would stay usable for good.
+- **A personal key pasted into Claude instead of OAuth** — rejected. It is less
+  to build and rules out forged approval links, but it means handling a
+  secret and re-adding the connector for every new key. We need OAuth anyway
+  once more people connect.
 - **Applying from the chat** — rejected. Claude could then apply its own
   proposal, and the only human check would be Claude's tool confirmation,
   which the person can switch off.
