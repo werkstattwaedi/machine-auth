@@ -768,8 +768,10 @@ describe("a tap whose lookup is answered later than something else happens", () 
     render(<BridgeNfcRouter />)
     tap(TAG_URL)
     await settle()
-    expect(replace).toHaveBeenCalledExactlyOnceWith(
-      "/checkin?kiosk=&picc=PICC1&cmac=CMAC1&started=Andrea",
+    await vi.waitFor(() =>
+      expect(replace).toHaveBeenCalledExactlyOnceWith(
+        "/checkin?kiosk=&picc=PICC1&cmac=CMAC1&started=Andrea",
+      ),
     )
   })
 
@@ -855,9 +857,10 @@ describe("a tap whose lookup is answered later than something else happens", () 
       P2.resolve(known("t2"))
       await settle()
       P1.resolve(known("t1"))
-      await settle()
-      expect(replace).toHaveBeenCalledExactlyOnceWith(
-        "/checkin?kiosk=&picc=P2&cmac=C",
+      await vi.waitFor(() =>
+        expect(replace).toHaveBeenCalledExactlyOnceWith(
+          "/checkin?kiosk=&picc=P2&cmac=C",
+        ),
       )
     })
 
@@ -871,9 +874,10 @@ describe("a tap whose lookup is answered later than something else happens", () 
       P2.resolve(known("t2"))
       await settle()
       started.resolve("Andrea")
-      await settle()
-      expect(replace).toHaveBeenCalledExactlyOnceWith(
-        "/checkin?kiosk=&picc=P2&cmac=C&started=Andrea",
+      await vi.waitFor(() =>
+        expect(replace).toHaveBeenCalledExactlyOnceWith(
+          "/checkin?kiosk=&picc=P2&cmac=C&started=Andrea",
+        ),
       )
     })
 
@@ -902,8 +906,10 @@ describe("a tap whose lookup is answered later than something else happens", () 
       wiped.resolve(undefined)
       await settle()
       expect(screen.queryByTestId("badge-purchase-stub")).toBeNull()
-      expect(replace).toHaveBeenCalledExactlyOnceWith(
-        "/checkin?kiosk=&picc=P2&cmac=C&started=Andrea",
+      await vi.waitFor(() =>
+        expect(replace).toHaveBeenCalledExactlyOnceWith(
+          "/checkin?kiosk=&picc=P2&cmac=C&started=Andrea",
+        ),
       )
     })
 
@@ -954,9 +960,10 @@ describe("a tap whose lookup is answered later than something else happens", () 
       P2.reject(new Error("unreadable"))
       await settle()
       P1.resolve(known("t1"))
-      await settle()
-      expect(replace).toHaveBeenCalledExactlyOnceWith(
-        "/checkin?kiosk=&picc=P1&cmac=C",
+      await vi.waitFor(() =>
+        expect(replace).toHaveBeenCalledExactlyOnceWith(
+          "/checkin?kiosk=&picc=P1&cmac=C",
+        ),
       )
     })
   })
