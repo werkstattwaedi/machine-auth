@@ -103,6 +103,7 @@ const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 export const MAX_GREETING_RANK = 7
 export const MAX_GREETING_WEIGHT = 10
 export const MAX_GREETING_DAY_NUMBER = 10_000
+const MAX_DAY_NUMBERS = 50
 
 function hasExactKeys(value: Record<string, unknown>, keys: string[]): boolean {
   return (
@@ -216,7 +217,7 @@ function describeWeekdays(weekdays: number[]): string {
 interface Condition<T> {
   isValid(value: unknown): value is T
   /** What is wrong with an invalid value, for the editor. */
-  hint: string
+  hint: string | ((value: unknown) => string)
   matches(value: T, ctx: GreetingContext, moment: Moment): boolean
   describe(value: T): string
 }
@@ -233,8 +234,11 @@ const CONDITIONS: {
   },
   dayNumber: {
     isValid: (value): value is number[] =>
-      isIntegerList(value, 1, MAX_GREETING_DAY_NUMBER, 50),
-    hint: "Ganze Zahlen von 1 bis 10'000 angeben",
+      isIntegerList(value, 1, MAX_GREETING_DAY_NUMBER, MAX_DAY_NUMBERS),
+    hint: (value) =>
+      Array.isArray(value) && value.length > MAX_DAY_NUMBERS
+        ? `Höchstens ${MAX_DAY_NUMBERS} Zahlen angeben`
+        : "Ganze Zahlen von 1 bis 10'000 angeben",
     matches: (value, ctx) => value.includes(ctx.dayNumber),
     describe: (value) => `${anyOf(value.map((n) => `${n}.`))} Tag in der Werkstatt`,
   },
@@ -288,7 +292,8 @@ export function greetingConditionProblem(key: string, value: unknown): string | 
   const condition = conditionFor(key)
   if (!condition) return `Die Bedingung «${key}» gibt es nicht`
   if (condition.isValid(value)) return null
-  return `${GREETING_CONDITION_LABELS[key as keyof GreetingWhen]}: ${condition.hint}`
+  const hint = typeof condition.hint === "string" ? condition.hint : condition.hint(value)
+  return `${GREETING_CONDITION_LABELS[key as keyof GreetingWhen]}: ${hint}`
 }
 
 /** All conditions hold. An unknown or malformed one never does. */

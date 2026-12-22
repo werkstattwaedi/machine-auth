@@ -66,6 +66,39 @@ describe("validateGreetingRule", () => {
     expect(paths(steps(29))).toEqual(["texts.0.title"])
   })
 
+  const steps = (heading: string, tileText: string) => ({
+    ...STEPS,
+    texts: [
+      {
+        ...BUILT_IN_FIRST_BADGE,
+        tiles: [{ heading, text: tileText }, ...BUILT_IN_FIRST_BADGE.tiles!.slice(1)],
+      },
+    ],
+  })
+
+  it("keeps the tiles to what their cards have room for, a long name included", () => {
+    expect(paths(steps("x".repeat(16), "x".repeat(82)))).toEqual([])
+    expect(paths(steps("x".repeat(17), "x".repeat(83)))).toEqual([
+      "texts.0.tiles.0.heading",
+      "texts.0.tiles.0.text",
+    ])
+    expect(paths(steps("x", "x".repeat(57) + "{name}"))).toEqual([])
+    expect(paths(steps("{name}", "x".repeat(58) + "{name}"))).toEqual([
+      "texts.0.tiles.0.heading",
+      "texts.0.tiles.0.text",
+    ])
+  })
+
+  it("names the limit that a long list of days breaks", () => {
+    const messageFor = (dayNumber: number[]) => {
+      const result = validateGreetingRule({ ...RULE, when: { dayNumber } })
+      return result.ok ? null : result.problems[0].message
+    }
+    const days = Array.from({ length: 51 }, (_, i) => i + 1)
+    expect(messageFor(days.slice(1))).toBeNull()
+    expect(messageFor(days)).not.toBe(messageFor([0]))
+  })
+
   it.each<[string, unknown, string[]]>([
     ["nothing", null, [""]],
     ["unknown field", { ...RULE, id: "x" }, ["id"]],
@@ -89,6 +122,9 @@ describe("validateGreetingRule", () => {
     ["no line", text({ line: undefined }), ["texts.0.line"]],
     ["unknown placeholder", text({ line: "Hoi {surname}" }), ["texts.0.line"]],
     ["unclosed placeholder", text({ title: "Hoi {name" }), ["texts.0.title"]],
+    ["placeholder without its start", text({ title: "Hoi Vorname}!" }), ["texts.0.title"]],
+    ["the name twice", text({ title: "{name} {name}" }), ["texts.0.title"]],
+    ["the number twice", text({ line: "{n} {n}" }), ["texts.0.line"]],
     ["line too long", text({ line: "x".repeat(121) }), ["texts.0.line"]],
     ["tiles outside of steps", text({ tiles: BUILT_IN_FIRST_BADGE.tiles }), ["texts.0.tiles"]],
     ["steps without tiles", { ...RULE, layout: "steps" }, ["texts.0.tiles"]],
@@ -120,6 +156,7 @@ describe("greeting settings", () => {
   it.each([
     [{ howto: "" }, "howto"],
     [{ howto: "Hoi {name}" }, "howto"],
+    [{ howto: "Hoi name}" }, "howto"],
     [{ station: "WAE" }, "station"],
     [{ weather: { ...DEFAULT_GREETING_SETTINGS.weather, rainMm: 0 } }, "weather.rainMm"],
     [{ weather: { ...DEFAULT_GREETING_SETTINGS.weather, heatC: NaN } }, "weather.heatC"],
