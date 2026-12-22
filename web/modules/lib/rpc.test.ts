@@ -160,6 +160,15 @@ describe("rpcCallable", () => {
     expect(isClientReportedOutdated()).toBe(true)
   })
 
+  it("drops the HTTP status the SDK appends to the server's message", async () => {
+    const refusal = Object.assign(new Error("Feld [1] fehlt. [400]"), {
+      code: "functions/invalid-argument",
+    })
+    callableMock.mockRejectedValue(refusal)
+    await expect(rpcCallable(functions, "authCall", "createUser")({})).rejects.toBe(refusal)
+    expect(refusal.message).toBe("Feld [1] fehlt.")
+  })
+
   it("leaves other failed preconditions alone", async () => {
     callableMock.mockRejectedValue(
       Object.assign(new Error("x"), { code: "functions/failed-precondition" }),

@@ -117,6 +117,17 @@ export const RpcMethod = {
   ],
 } as const
 
+/**
+ * Since 0.15 the Functions SDK appends the HTTP status to every message
+ * ("… [400]"). Ours are German sentences shown as they are.
+ */
+function dropHttpStatus(err: unknown): void {
+  if (!(err instanceof Error)) return
+  const { code } = err as { code?: unknown }
+  if (typeof code !== "string" || !code.startsWith("functions/")) return
+  err.message = err.message.replace(/ \[\d+\]$/, "")
+}
+
 export function rpcCallable<Req = unknown, Res = unknown>(
   functions: Functions,
   group: RpcGroup,
@@ -133,6 +144,7 @@ export function rpcCallable<Req = unknown, Res = unknown>(
       // user with a puzzling error toast only.
       return await fn({ method, payload, clientVersion: BUILD_VERSION })
     } catch (err) {
+      dropHttpStatus(err)
       if (isClientOutdatedError(err)) reportClientOutdated()
       throw err
     }
