@@ -27,7 +27,9 @@ import {
 } from "@modules/components/ui/alert-dialog"
 import {
   getKioskSessionState,
+  saveEditsBeforeWipe,
   startPendingVisit,
+  UNSAVED_NOTE,
 } from "./checkout/kiosk-session-guard"
 import { claimForBadge, holdResetFor, pendingReset } from "./checkout/page-replacement"
 import {
@@ -46,9 +48,6 @@ const UNREADABLE_TAG_MESSAGE =
 // tap is acknowledged without opening a doomed purchase dialog (issue #515).
 const BADGE_ALREADY_IN_CHECKOUT_MESSAGE =
   "Dieser Badge ist bereits im Checkout."
-
-const UNSAVED_NOTE =
-  " Die letzten Angaben auf diesem Bildschirm sind noch nicht gespeichert und gehen verloren."
 
 interface PendingTag {
   picc: string
@@ -106,6 +105,7 @@ export async function confirmTagSwitch(deps: {
   wall?: string
 }): Promise<void> {
   const isNewest = claimForBadge()
+  await saveEditsBeforeWipe()
   try {
     // keepWindowOpen: the user who just tapped is standing at the kiosk —
     // skipping the reset's default autohide keeps the window in front while
@@ -353,6 +353,9 @@ export function BridgeNfcRouter() {
           })
           return
         }
+        // What is complete is stored first: the dialog tells of the rest.
+        const saved = await saveEditsBeforeWipe()
+        if (overtaken()) return
         // Registered badge — the existing switch/discard confirmation.
         setPendingTag({
           picc,
@@ -362,7 +365,7 @@ export function BridgeNfcRouter() {
           notStarted: session.onCheckinScreen,
           onGreeting: session.onGreeting,
           holderFirstName: session.holderFirstName,
-          unsaved: session.unsaved,
+          unsaved: !saved,
         })
       } catch (err) {
         console.error("probeTag failed:", err)
@@ -517,13 +520,13 @@ export function BridgeNfcRouter() {
                 Der Besuch von {pendingTag.holderName} ist zwischengespeichert
                 und kann später durch erneutes Auflegen des Badges
                 abgeschlossen werden.
-                {pendingTag.unsaved && UNSAVED_NOTE}
+                {pendingTag.unsaved && ` ${UNSAVED_NOTE}`}
               </>
             ) : (
               <>
                 Der offene Besuch ist zwischengespeichert und kann später durch
                 erneutes Auflegen des Badges abgeschlossen werden.
-                {pendingTag.unsaved && UNSAVED_NOTE}
+                {pendingTag.unsaved && ` ${UNSAVED_NOTE}`}
               </>
             )}
           </AlertDialogDescription>

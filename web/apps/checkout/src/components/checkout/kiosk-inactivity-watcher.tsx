@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import { useWizardContext } from "./wizard-context"
-import { getKioskSessionState } from "./kiosk-session-guard"
+import { useEffect, useState } from "react"
+import { getKioskSessionState, saveEditsBeforeWipe } from "./kiosk-session-guard"
 import { KioskIdleDialog, useIdleDialog } from "./kiosk-idle-dialog"
 import type { CheckoutPerson } from "./use-checkout-state"
 import type { CheckoutItemLocal } from "@/components/usage/inline-rows"
@@ -101,6 +102,17 @@ export function KioskInactivityWatcher() {
         persons,
       }))
   const [open, setOpen] = useIdleDialog(shouldWatch, IDLE_MS)
+  const [unsaved, setUnsaved] = useState(false)
+  useEffect(() => {
+    if (!open) return
+    let current = true
+    void saveEditsBeforeWipe().then((saved) => {
+      if (current) setUnsaved(!saved)
+    })
+    return () => {
+      current = false
+    }
+  }, [open])
 
   if (!shouldWatch) return null
 
@@ -108,6 +120,8 @@ export function KioskInactivityWatcher() {
     <KioskIdleDialog
       open={open}
       nothingStarted={open && getKioskSessionState().onGreeting}
+      // A guest's visit is gone as a whole.
+      unsaved={unsaved && !isAnonymous}
       onContinue={() => setOpen(false)}
       onReset={() => {
         setOpen(false)

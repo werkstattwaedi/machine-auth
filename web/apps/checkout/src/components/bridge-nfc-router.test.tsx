@@ -134,8 +134,11 @@ const PRISTINE = {
 }
 const mockSessionState = vi.fn().mockReturnValue(PRISTINE)
 const mockStartPendingVisit = vi.fn()
+const mockSaveEdits = vi.fn(async () => true)
 vi.mock("./checkout/kiosk-session-guard", () => ({
+  UNSAVED_NOTE: "UNSAVED",
   getKioskSessionState: () => mockSessionState(),
+  saveEditsBeforeWipe: () => mockSaveEdits(),
   startPendingVisit: () => mockStartPendingVisit(),
 }))
 
@@ -883,6 +886,37 @@ describe("a tap whose lookup is answered later than something else happens", () 
     await settle()
     expect(replace).not.toHaveBeenCalled()
     expect(mockNavigate).not.toHaveBeenCalled()
+  })
+})
+
+describe("edits of the running visit that aren't stored yet (#872)", () => {
+  it.each([true, false])("are saved before the dialog (all: %s)", async (saved) => {
+    mockSaveEdits.mockResolvedValueOnce(saved)
+    mockSessionState.mockReturnValue({
+      ...PRISTINE,
+      preservable: true,
+      identified: true,
+      unsaved: true,
+    })
+    render(<BridgeNfcRouter />)
+    tap(TAG_URL)
+    await settle()
+    const told = screen.getByRole("alertdialog").textContent!.includes("UNSAVED")
+    expect(told).toBe(!saved)
+  })
+
+  it("are saved before the wipe", async () => {
+    const order: string[] = []
+    mockSaveEdits.mockImplementationOnce(async () => {
+      order.push("save")
+      return true
+    })
+    await confirmTagSwitch({
+      tag: { picc: "P", cmac: "C" },
+      resetSession: async () => void order.push("wipe"),
+      reload: vi.fn(),
+    })
+    expect(order).toEqual(["save", "wipe"])
   })
 })
 

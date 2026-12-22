@@ -13,6 +13,11 @@ import {
   AlertDialogTitle,
 } from "@modules/components/ui/alert-dialog"
 import { useBridge } from "@modules/lib/use-bridge"
+import {
+  getKioskSessionState,
+  saveEditsBeforeWipe,
+  UNSAVED_NOTE,
+} from "./kiosk-session-guard"
 import { useWizardContext } from "./wizard-context"
 
 /**
@@ -43,6 +48,20 @@ export function StartOverConfirm({
   const { isAnonymous, openCheckout, startOver } = useWizardContext()
   const { ackStartOver, onStartOverRequest } = useBridge()
 
+  // The chrome wipes an identified session by itself, its visit being stored.
+  // Only edits that aren't yet are a reason to step in.
+  const hasStoredVisit = !isAnonymous && !!openCheckout
+  useEffect(() => {
+    if (!hasStoredVisit) return
+    return onStartOverRequest(() => {
+      if (!getKioskSessionState().unsaved) return
+      ackStartOver()
+      void saveEditsBeforeWipe().then((saved) =>
+        saved ? startOver() : onOpenChange(true),
+      )
+    })
+  }, [hasStoredVisit, onStartOverRequest, ackStartOver, onOpenChange, startOver])
+
   // No-op in a browser tab (onStartOverRequest is a no-op there). Only
   // intercept when there's something to discard — otherwise leave the
   // chrome's direct reset (its fallback) to handle the empty case, since
@@ -56,16 +75,19 @@ export function StartOverConfirm({
     })
   }, [hasCheckoutToDiscard, onStartOverRequest, ackStartOver, onOpenChange])
 
-  if (!hasCheckoutToDiscard) return null
+  if (!openCheckout) return null
 
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Besuch verwerfen?</AlertDialogTitle>
+          <AlertDialogTitle>
+            {isAnonymous ? "Besuch verwerfen?" : "Angaben verwerfen?"}
+          </AlertDialogTitle>
           <AlertDialogDescription>
-            Deine Angaben und der bisherige Warenkorb gehen verloren. Möchtest
-            du wirklich von vorne beginnen?
+            {isAnonymous
+              ? "Deine Angaben und der bisherige Warenkorb gehen verloren. Möchtest du wirklich von vorne beginnen?"
+              : UNSAVED_NOTE}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

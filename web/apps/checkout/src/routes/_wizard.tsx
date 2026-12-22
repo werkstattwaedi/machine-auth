@@ -57,6 +57,7 @@ import { WelcomeOnboarding } from "@/components/account/welcome-onboarding"
 import { KioskWelcomeOnboarding } from "@/components/account/kiosk-welcome-onboarding"
 import { TagAuthOverlay } from "@/components/checkout/tag-auth-overlay"
 import { TagVisitRedirect } from "@/components/checkout/tag-visit-redirect"
+import { EditsSaveGuard } from "@/components/checkout/edits-save-guard"
 import { BadgeOfferCoordinator } from "@/components/checkout/badge-offer-coordinator"
 import { AccountMenu } from "@/components/account/account-menu"
 import { AppHeader } from "@modules/components/app-header/app-header"
@@ -228,6 +229,7 @@ function WizardLayout() {
           <WizardChrome accountMenu={accountMenu} />
         </KioskGreeting>
       </StepNavProvider>
+      <EditsSaveGuard />
       <KioskInactivityWatcher />
       <TagAuthOverlay />
       <TagVisitRedirect />

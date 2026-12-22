@@ -20,6 +20,7 @@ import {
   AlertDialogTitle,
 } from "@modules/components/ui/alert-dialog"
 import { Clock } from "lucide-react"
+import { UNSAVED_NOTE } from "./kiosk-session-guard"
 import { AutoActionButton } from "./auto-action-button"
 
 export const IDLE_POPUP_AUTO_CLOSE_SECONDS = 30
@@ -89,12 +90,15 @@ export function useIdleDialog(
 export function KioskIdleDialog({
   open,
   nothingStarted = false,
+  unsaved = false,
   onContinue,
   onReset,
 }: {
   open: boolean
   /** Over the greeting: there is no visit to go on with. */
   nothingStarted?: boolean
+  /** The reset loses something on the screen. */
+  unsaved?: boolean
   onContinue: () => void
   onReset: () => void
 }) {
@@ -113,6 +117,7 @@ export function KioskIdleDialog({
             {nothingStarted
               ? "Es wurde noch kein Besuch gestartet."
               : "Es war eine Weile ruhig. Möchtest du deinen Besuch fortsetzen?"}
+            {unsaved && ` ${UNSAVED_NOTE}`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

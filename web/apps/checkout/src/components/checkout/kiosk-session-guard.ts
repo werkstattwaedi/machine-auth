@@ -13,6 +13,8 @@
 // the answer at the instant a tag event arrives. The wizard registers a
 // getter (reading from a ref) so the answer is always current.
 
+import { settlesWithin } from "@modules/lib/settles-within"
+
 /**
  * Tap-time snapshot of the kiosk session.
  *
@@ -118,6 +120,40 @@ interface CheckinScreenRegistration {
 }
 
 let activeCheckinScreen: CheckinScreenRegistration | null = null
+
+/** What the dialogs before a wipe say when something can't be kept. */
+export const UNSAVED_NOTE =
+  "Die letzten Angaben auf diesem Bildschirm sind noch nicht gespeichert und gehen verloren."
+
+/** How long a wipe waits for the running visit's last edits. */
+export const EDITS_SAVE_TIMEOUT_MS = 3_000
+
+let activeSave: (() => Promise<boolean>) | null = null
+
+/** Register the wizard's save of the running visit's edits; it tells whether
+ * all of them are stored. Returns an unregister function. */
+export function registerEditsSave(save: () => Promise<boolean>): () => void {
+  activeSave = save
+  return () => {
+    if (activeSave === save) activeSave = null
+  }
+}
+
+/**
+ * Before the session is wiped: store what is complete. False when something
+ * remains that the wipe loses, also when the server doesn't answer in time.
+ */
+export async function saveEditsBeforeWipe(): Promise<boolean> {
+  if (!activeSave || !getKioskSessionState().unsaved) return true
+  let saved = false
+  await settlesWithin(
+    activeSave().then((all) => {
+      saved = all
+    }),
+    EDITS_SAVE_TIMEOUT_MS,
+  )
+  return saved
+}
 
 /**
  * Register the state of the screen in front, greeting or /checkin (see

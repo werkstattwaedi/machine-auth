@@ -18,6 +18,7 @@ import {
   isBadgeTakingOver,
   tapsChecked,
 } from "./page-replacement"
+import { saveEditsBeforeWipe } from "./kiosk-session-guard"
 import { flushTerminalReport } from "./pending-terminal-report"
 
 export interface StartOverDeps {
@@ -82,6 +83,8 @@ export async function runStartOver(deps: StartOverDeps): Promise<void> {
   // A Wallee terminal approval report still in flight must reach the server
   // as this session before it is wiped (#812).
   await flushTerminalReport()
+  // A cancelled visit takes no edits any more.
+  if (!cancelledHint) await saveEditsBeforeWipe()
   // Failed or hung, fall through to the reload: it ends a badge's session by
   // itself, and until then the kiosk is stuck on this page.
   await attempt("signOut", deps.signOut)
