@@ -167,6 +167,13 @@ test.describe("Check-in step screenshots", () => {
     // Wait for billing address fields to appear
     await expect(person1.getByText("Rechnungsadresse")).toBeVisible()
     await settleLayout(page)
+    if (isMobile) {
+      // Unfolding the address may shift the page by a few pixels.
+      await firma.evaluate((el) =>
+        el.scrollIntoView({ block: "center", behavior: "instant" }),
+      )
+      await settleLayout(page)
+    }
 
     await expect(page).toHaveScreenshot("checkin-two-persons-company.png")
   })
