@@ -1043,11 +1043,11 @@ export async function resolveExistingClose(
  * 1. Registered user / kiosk tag-tap: `checkout.userId` is set and
  *    must match `callerUid` (real login uid, or actsAs target for a
  *    tag-tap session).
- * 2. Eager-anon flow (issue #151): `checkout.userId` is null. The
- *    Firestore rules permit any anon-auth session to read/update a
- *    null-userId open checkout, so we add a server-side scoping that
- *    mirrors the wizard's `modifiedBy == anonUid` query: only the
- *    anon session that opened the cart may close it. The
+ * 2. Eager-anon flow (issue #151): `checkout.userId` is null. Only the
+ *    anon session that opened the cart may close it: `firebaseUid`, which
+ *    the rules pin to the creating session, as for its reads. Not
+ *    `modifiedBy`: the client stamps it from React state, which is still
+ *    null when a guest's first press signs in and creates the cart. The
  *    sign-in-provider gate keeps real-user spoofing out — a real
  *    user cannot accidentally (or deliberately) submit a stranger's
  *    null-userId cart even if they know its id.
@@ -1065,7 +1065,7 @@ export function assertCheckoutPrincipal(
     if (!isAnonymous) {
       throw new HttpsError("permission-denied", "Not the checkout owner");
     }
-    if (checkout.modifiedBy !== callerUid) {
+    if ((checkout.firebaseUid ?? checkout.modifiedBy) !== callerUid) {
       throw new HttpsError("permission-denied", "Not the checkout owner");
     }
   }

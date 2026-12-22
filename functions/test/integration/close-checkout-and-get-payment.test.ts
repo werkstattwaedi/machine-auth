@@ -1280,8 +1280,8 @@ describe("closeCheckoutAndGetPayment (Integration)", () => {
     const ANON_UID = "anon-uid-1";
     const OTHER_ANON_UID = "anon-uid-2";
 
-    function seedAnonOpenCheckout(checkoutId: string): Promise<void> {
-      return seedCheckout(checkoutId, {
+    async function seedAnonOpenCheckout(checkoutId: string): Promise<void> {
+      await seedCheckout(checkoutId, {
         ownerUid: ANON_UID,
         userIdNull: true,
         items: [
@@ -1296,6 +1296,12 @@ describe("closeCheckoutAndGetPayment (Integration)", () => {
           },
         ],
       });
+      // As a guest's first press creates it: the client doesn't know its
+      // session yet when it stamps `modifiedBy`.
+      await getFirestore()
+        .collection("checkouts")
+        .doc(checkoutId)
+        .update({ firebaseUid: ANON_UID, modifiedBy: null });
     }
 
     it("happy path: anon caller closes their own null-userId checkout", async () => {
