@@ -55,6 +55,8 @@ export type PersonsAction =
   | { type: "REMOVE_PERSON"; id: string }
   | { type: "UPDATE_PERSON"; id: string; updates: Partial<CheckoutPerson> }
   | { type: "REPLACE_PERSONS"; persons: CheckoutPerson[] }
+  /** Their visit is over: on the next one they are new lines. */
+  | { type: "RENEW_LINE_IDS" }
   | { type: "RESET" }
 
 function createEmptyPerson(): CheckoutPerson {
@@ -108,6 +110,9 @@ function personsReducer(
 
     case "REPLACE_PERSONS":
       return action.persons
+
+    case "RENEW_LINE_IDS":
+      return state.map((p) => ({ ...p, lineId: crypto.randomUUID() }))
 
     case "RESET":
       return initialPersons()

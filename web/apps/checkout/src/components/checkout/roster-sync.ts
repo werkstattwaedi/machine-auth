@@ -363,6 +363,9 @@ export function useRosterSync(options: RosterSyncOptions) {
 
   useEffect(() => {
     if (!stored) {
+      // Kept, the ids would make a visit started from another screen that
+      // showed the same people look like one started here.
+      if (synced.current) dispatch({ type: "RENEW_LINE_IDS" })
       synced.current = null
       edits.current.clear()
       dirty.current = false
@@ -406,7 +409,7 @@ export function useRosterSync(options: RosterSyncOptions) {
     )
     now.persons = merged.synced
     show(merged.persons)
-  }, [stored, writing, show])
+  }, [stored, writing, show, dispatch])
 
   useEffect(() => {
     if (!dirty.current) return

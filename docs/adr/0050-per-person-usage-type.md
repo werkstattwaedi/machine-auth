@@ -78,6 +78,8 @@ checkout reads "Nur Materialbezug" rather than "Begleitung".
 "Für nächstes Mal speichern" on a typed-in companion. The companion's name and
 user type — not the usage type — are saved on continuing, in
 `users/{uid}/savedPersons/{id}`, never twice with the same name and type.
+A namesake of a saved person who is on the visit already is not saved or linked;
+they stay a line of their own.
 "Person hinzufügen" then offers them as a menu, each with a way to remove it.
 Saved persons belong to the account, whatever its membership, and are deleted
 with it. A checkout line added from one carries its `savedPersonId` as a plain
