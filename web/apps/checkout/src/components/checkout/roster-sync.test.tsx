@@ -52,6 +52,7 @@ const reread = (p: CheckoutPerson, legacy = false): CheckoutPerson => {
 /** The one checkout. `refused` = the server says no; `hold()` keeps answers
  * (not the writes) on their way until released. */
 class Store {
+  id = "co1"
   persons: CheckoutPerson[]
   version = 1
   open = true
@@ -76,7 +77,7 @@ class Store {
   snapshot() {
     if (!this.open) return null
     return {
-      checkoutId: "co1",
+      checkoutId: this.id,
       version: this.version,
       running: this.running,
       persons: this.persons.map((p) => reread(p, this.legacy)),
@@ -589,6 +590,19 @@ describe("who is who", () => {
     ])
     expect(lineIdOf(store.persons[2])).toBe(id)
     expect(phone.persons).toHaveLength(3)
+  })
+
+  it("the next visit, started elsewhere with fewer people, isn't this screen's", async () => {
+    const store = new Store([owner(), guest("Bo")])
+    const [phone, laptop] = [new Client(store), new Client(store)]
+    store.open = false
+    store.publish()
+    await phone.remove(phone.line("Bo").id)
+    store.id = "co2"
+    store.persons = phone.persons
+    store.open = true
+    store.publish()
+    expect(laptop.names).toEqual(["Ada"])
   })
 
   it("an edit made while the visit is being created is kept", async () => {
