@@ -23,7 +23,8 @@ export function GreetingsPage({
 }) {
   return (
     <div>
-      <PageHeader title="Grüsse" action={action} />
+      {/* As high as with a button, so that the tabs keep still between pages. */}
+      <PageHeader title="Grüsse" action={action ?? <div className="h-9" />} />
       <div className="space-y-4">
         <SectionTabs tabs={TABS} />
         {children}

@@ -45,7 +45,7 @@ export interface PreviewInput {
 export const PREVIEW_PRESETS: { label: string; input: Partial<PreviewInput> }[] = [
   { label: "Stammgast", input: { topWorkshop: "holz" } },
   { label: "Neu dabei", input: { days: "2" } },
-  { label: "Erstes Badge", input: { days: "0", situation: "firstBadge" } },
+  { label: "Erster Badge", input: { days: "0", situation: "firstBadge" } },
   { label: "Neue Mitgliedschaft", input: { days: "6", situation: "membership" } },
   { label: "10. Besuch", input: { days: "9" } },
   { label: "Welttag vom Holz", input: { date: "2027-03-21" } },

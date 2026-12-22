@@ -25,8 +25,10 @@ export function settingsToDraft({ howto, weather }: GreetingSettings): SettingsD
 }
 
 export function draftToSettings({ howto, weather }: SettingsDraft): GreetingSettings {
-  // Number("") is 0, which would be a valid snow limit.
-  const number = (text: string) => (text.trim() === "" ? NaN : Number(text))
+  // Comma or point, whatever the browser's language. Number() alone would
+  // read "" as 0, a valid snow limit.
+  const number = (text: string) =>
+    /^\s*[-+]?\d+([.,]\d+)?\s*$/.test(text) ? Number(text.replace(",", ".")) : NaN
   return {
     howto,
     weather: {

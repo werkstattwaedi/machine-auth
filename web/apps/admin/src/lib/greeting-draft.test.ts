@@ -17,6 +17,7 @@ import {
   draftToRule,
   groupByRank,
   isEditableCondition,
+  listedCondition,
   matchesSearch,
   newRuleDraft,
   parseDayNumbers,
@@ -250,11 +251,19 @@ describe("list", () => {
     }
   })
 
+  it("lists a condition only where it adds to the name", () => {
+    expect(listedCondition(rule({ name: "samstag " }))).toBeNull()
+    expect(listedCondition(rule({ name: "Wochenende" }))).toBe("Samstag")
+    expect(listedCondition({ when: {} } as unknown as GreetingRule)).toBe("Immer")
+  })
+
   it("searches name, sentence and texts, and survives a malformed doc", () => {
     expect(matchesSearch(rule(), " samstag ")).toBe(true)
     expect(matchesSearch(rule(), "{vorname}")).toBe(true)
     expect(matchesSearch(rule(), "regel")).toBe(true)
+    expect(matchesSearch(rule(), "samstag  regel")).toBe(true)
     expect(matchesSearch(rule(), "sonntag")).toBe(false)
+    expect(matchesSearch(rule(), "regel sonntag")).toBe(false)
     expect(
       matchesSearch({ name: "x" } as unknown as GreetingRule, "irgendwas"),
     ).toBe(false)

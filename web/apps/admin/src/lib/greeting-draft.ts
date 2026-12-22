@@ -329,22 +329,29 @@ export const RULE_FILTERS: {
   { value: "off", label: "Ausgeschaltet", matches: (r) => !r.active },
 ]
 
+/** The rule's condition for the list, or null where its name says it already. */
+export function listedCondition(rule: Pick<ListedRule, "name" | "when">): string | null {
+  const condition = describeGreetingWhen(rule.when)
+  return condition.toLowerCase() === String(rule.name).trim().toLowerCase() ? null : condition
+}
+
 /** The texts a list row can print. */
 export function printableTexts(rule: { texts: unknown }): GreetingText[] {
   return Array.isArray(rule.texts) ? rule.texts.filter(isTextShaped) : []
 }
 
 export function matchesSearch(rule: ListedRule, search: string): boolean {
-  const needle = search.trim().toLowerCase()
-  if (!needle) return true
-  return [
+  const row = [
     rule.name,
     describeGreetingWhen(rule.when),
     ...printableTexts(rule).map((t) => showPlaceholders(`${t.title} ${t.line}`)),
   ]
     .join("\n")
     .toLowerCase()
-    .includes(needle)
+  return search
+    .toLowerCase()
+    .split(/\s+/)
+    .every((word) => row.includes(word))
 }
 
 export interface RankGroup<T> {

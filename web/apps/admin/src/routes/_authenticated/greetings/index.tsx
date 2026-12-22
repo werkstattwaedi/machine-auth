@@ -3,7 +3,7 @@
 
 import { useState } from "react"
 import { createFileRoute, Link } from "@tanstack/react-router"
-import { describeGreetingWhen, type GreetingRule } from "@oww/shared"
+import type { GreetingRule } from "@oww/shared"
 import { ChevronRight, Plus, TriangleAlert } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@modules/components/ui/button"
@@ -23,6 +23,7 @@ import {
   draftToRule,
   fillShown,
   groupByRank,
+  listedCondition,
   matchesSearch,
   printableTexts,
   ruleToDraft,
@@ -91,7 +92,11 @@ function GreetingListPage() {
           </h2>
           <Card className="gap-0 overflow-hidden py-0">
             {rules.map((rule) => (
-              <RuleRow key={rule.id} rule={rule} />
+              <RuleRow
+                key={rule.id}
+                rule={rule}
+                conditions={rules.some((r) => listedCondition(r) !== null)}
+              />
             ))}
           </Card>
         </section>
@@ -100,7 +105,14 @@ function GreetingListPage() {
   )
 }
 
-function RuleRow({ rule }: { rule: StoredRule }) {
+function RuleRow({
+  rule,
+  conditions,
+}: {
+  rule: StoredRule
+  /** The group has a column of conditions; else the texts get its room. */
+  conditions: boolean
+}) {
   const { illustrations } = useGreetingContent()
   const { play, handlers } = usePlayOnHover()
   const save = useGreetingCall<{ id: string; rule: GreetingRule }>("saveGreetingRule", {
@@ -111,6 +123,7 @@ function RuleRow({ rule }: { rule: StoredRule }) {
   const [target, setTarget] = useState<{ active: boolean; before: string } | null>(null)
   const stamp = JSON.stringify(rule.modifiedAt ?? null)
   if (target && (rule.active === target.active || stamp !== target.before)) setTarget(null)
+  const condition = listedCondition(rule)
   const unknown = unknownRuleReason(rule)
   const n = sampleNumber(rule)
   const texts = printableTexts(rule)
@@ -133,7 +146,7 @@ function RuleRow({ rule }: { rule: StoredRule }) {
     <div
       {...handlers}
       data-testid={`greeting-row-${rule.id}`}
-      className="relative grid grid-cols-[4rem_minmax(0,1fr)_auto] items-center gap-x-2.5 border-t py-2 pr-3.5 pl-2 text-sm first:border-t-0 hover:bg-muted/40 sm:grid-cols-[4.5rem_minmax(0,1fr)_minmax(0,1.2fr)_auto_1.25rem] sm:gap-x-4 min-[69rem]:grid-cols-[5.25rem_minmax(0,1.1fr)_minmax(0,1.3fr)_minmax(0,1.6fr)_auto_1.25rem]"
+      className="relative grid grid-cols-[4rem_minmax(0,1fr)_auto] items-center gap-x-2.5 border-t py-2 pr-3.5 pl-2 text-sm first:border-t-0 hover:bg-muted/40 sm:grid-cols-[4.5rem_minmax(0,1fr)_minmax(0,1.2fr)_auto_1.25rem] sm:gap-x-4 min-[69rem]:grid-cols-[5.25rem_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,2.4fr)_auto_1.25rem]"
     >
       <GreetingThumb
         illustration={rule.illustration ? illustrations.get(rule.illustration) : undefined}
@@ -141,7 +154,12 @@ function RuleRow({ rule }: { rule: StoredRule }) {
         play={play}
         className={cn("row-span-2 sm:row-span-1", dim)}
       />
-      <span className="flex min-w-0 items-center gap-2">
+      <span
+        className={cn(
+          "flex min-w-0 items-center gap-2",
+          !condition && "max-sm:row-span-2",
+        )}
+      >
         <Link
           to="/greetings/$ruleId"
           params={{ ruleId: rule.id }}
@@ -162,12 +180,20 @@ function RuleRow({ rule }: { rule: StoredRule }) {
       <span
         className={cn(
           "min-w-0 text-[13px] text-muted-foreground wrap-anywhere max-sm:col-start-2 max-sm:row-start-2 sm:text-sm sm:text-foreground",
+          !condition && "max-sm:hidden",
+          !conditions && "min-[69rem]:hidden",
           dim,
         )}
       >
-        {describeGreetingWhen(rule.when)}
+        {condition}
       </span>
-      <span className={cn("hidden min-w-0 text-muted-foreground min-[69rem]:grid", dim)}>
+      <span
+        className={cn(
+          "hidden min-w-0 text-muted-foreground min-[69rem]:grid",
+          !conditions && "col-span-2",
+          dim,
+        )}
+      >
         {texts.slice(0, 2).map((text, i) => (
           <span key={i} className="truncate">
             {fillShown(`${text.title} ${text.line}`, { name: SAMPLE_NAME, n })}

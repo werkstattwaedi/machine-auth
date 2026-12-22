@@ -18,6 +18,19 @@ describe("greeting settings", () => {
     expect(checked.ok ? [] : checked.problems.map((p) => p.path)).toEqual(["weather.snowMaxC"])
   })
 
+  it.each([
+    ["0,5", 0.5],
+    ["0.5", 0.5],
+    [" -3 ", -3],
+    ["1,0,5", NaN],
+    ["1e1", NaN],
+    ["-", NaN],
+  ])("reads the number %j as %d", (text, value) => {
+    const draft = settingsToDraft(DEFAULT_GREETING_SETTINGS)
+    draft.weather.rainMm = text
+    expect(draftToSettings(draft).weather.rainMm).toBe(value)
+  })
+
   it("tells a measurement of today from an old one", () => {
     const weather = {
       measuredAt: Date.parse("2026-12-22T22:10:00Z"),

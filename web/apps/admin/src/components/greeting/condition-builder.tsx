@@ -71,6 +71,7 @@ const CONTROLS: {
             onClick={() => onChange(toggleWeekday(value, day.value))}
             className={cn(
               "size-9 rounded-md border text-sm font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50",
+              value.length === 0 && "border-destructive",
               on
                 ? "border-[#305d5f] bg-[#305d5f] text-white"
                 : "bg-background hover:bg-accent",
@@ -82,23 +83,7 @@ const CONTROLS: {
       })}
     </div>
   ),
-  hour: ({ value, onChange }) => (
-    <>
-      <ChoiceSelect
-        label="von"
-        value={value.from}
-        choices={numbers(0, 23, (h) => `${h} Uhr`)}
-        onChange={(from) => onChange({ ...value, from })}
-      />
-      <span>bis</span>
-      <ChoiceSelect
-        label="bis"
-        value={value.to}
-        choices={numbers(1, 24, (h) => `${h} Uhr`)}
-        onChange={(to) => onChange({ ...value, to })}
-      />
-    </>
-  ),
+  hour: HourControl,
   weather: ({ value, onChange }) => (
     <ChoiceSelect
       label="Wetter"
@@ -117,6 +102,35 @@ const CONTROLS: {
       onChange={onChange}
     />
   ),
+}
+
+function HourControl({
+  value,
+  onChange,
+}: {
+  value: { from: number; to: number }
+  onChange: (value: { from: number; to: number }) => void
+}) {
+  const invalid = greetingConditionProblem("hour", value) !== null
+  return (
+    <>
+      <ChoiceSelect
+        label="von"
+        invalid={invalid}
+        value={value.from}
+        choices={numbers(0, 23, (h) => `${h} Uhr`)}
+        onChange={(from) => onChange({ ...value, from })}
+      />
+      <span>bis</span>
+      <ChoiceSelect
+        label="bis"
+        invalid={invalid}
+        value={value.to}
+        choices={numbers(1, 24, (h) => `${h} Uhr`)}
+        onChange={(to) => onChange({ ...value, to })}
+      />
+    </>
+  )
 }
 
 function DayNumberControl({
@@ -262,6 +276,7 @@ export function ConditionBuilder({
       </p>
       {present.map((key) => {
         const label = GREETING_CONDITION_LABELS[key as ConditionKey] ?? key
+        const problem = greetingConditionProblem(key, when[key])
         return (
           <div
             key={key}
@@ -272,15 +287,21 @@ export function ConditionBuilder({
             <span className="truncate text-sm leading-9 font-medium">{label}</span>
             <div className="col-span-2 row-start-2 flex min-w-0 flex-wrap items-center gap-2 text-sm sm:col-span-1 sm:col-start-2 sm:row-start-1">
               {isEditableCondition(key, when[key]) ? (
-                <Control
-                  conditionKey={key as ConditionKey}
-                  value={when[key]}
-                  onChange={(value) => onChange({ ...when, [key]: value })}
-                />
+                <>
+                  <Control
+                    conditionKey={key as ConditionKey}
+                    value={when[key]}
+                    onChange={(value) => onChange({ ...when, [key]: value })}
+                  />
+                  {problem && (
+                    <p className="basis-full text-[13px] text-destructive">
+                      {/* Its label stands beside it. */}
+                      {problem.slice(problem.indexOf(": ") + 2)}
+                    </p>
+                  )}
+                </>
               ) : (
-                <span className="flex min-h-9 items-center text-destructive">
-                  {greetingConditionProblem(key, when[key])}
-                </span>
+                <span className="flex min-h-9 items-center text-destructive">{problem}</span>
               )}
             </div>
             <Button

@@ -85,6 +85,7 @@ test.describe("Grüsse", () => {
     await page.getByRole("menuitem", { name: "Uhrzeit" }).click()
     await choose(page, "von", "14 Uhr")
     // 14 to 12: refused until the end follows.
+    await expect(page.getByRole("combobox", { name: "bis" })).toHaveAttribute("aria-invalid", "true")
     await expect(saveButton(page)).toHaveAttribute("aria-disabled", "true")
     await choose(page, "bis", "17 Uhr")
 
@@ -214,8 +215,18 @@ test.describe("Grüsse", () => {
       .setInputFiles(svgFile("Kreis.svg", SVG.replace("<circle", "<script/><circle")))
     await dialog.getByRole("button", { name: "Speichern" }).click()
     await expect(dialog.getByRole("alert")).toContainText("script")
+    await expect(dialog.getByRole("alert")).not.toContainText("[400]")
+    // Not a drawing at all: said before saving, instead of a broken image.
+    await dialog.getByTestId("svg-file").setInputFiles(svgFile("Kaputt.svg", "<svg"))
+    await expect(dialog.getByRole("alert")).toBeVisible()
+    await expect(dialog.locator("img")).toHaveCount(0)
+    await expect(dialog.getByRole("button", { name: "Speichern" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    )
     await dialog.getByTestId("svg-file").setInputFiles(svgFile("Kreis.svg", SVG))
     await expect(dialog.getByRole("alert")).toHaveCount(0)
+    await expect(dialog.getByLabel("Name")).toHaveValue("Kreis")
     await dialog.getByRole("radio").nth(2).check({ force: true })
     await dialog.getByRole("button", { name: "Speichern" }).click()
     await expect(dialog).toHaveCount(0)
@@ -246,8 +257,8 @@ test.describe("Grüsse", () => {
     await page.clock.setFixedTime(new Date("2026-12-15T10:00:00Z"))
     await page.goto("/greetings/preview")
     const hits = page.getByTestId("greeting-hits").getByRole("link")
-    await page.getByRole("button", { name: "Erstes Badge" }).click()
-    await expect(hits.first()).toContainText("Erstes Badge")
+    await page.getByRole("button", { name: "Erster Badge" }).click()
+    await expect(hits.first()).toContainText("Erster Badge")
     await page.getByRole("button", { name: "10. Besuch" }).click()
     await expect(hits.first()).toContainText("10. und 25. Besuch")
     await page.getByLabel("Bisherige Tage in der Werkstatt").fill("10")
@@ -260,18 +271,18 @@ test.describe("Grüsse", () => {
 
   test("settings: thresholds and the newcomers' line", async ({ page }) => {
     await page.goto("/greetings/settings")
-    await expect(page.getByLabel("Hitze")).toHaveValue("30")
+    await expect(page.getByLabel("Hitze ab")).toHaveValue("30")
     await expect(page).toHaveScreenshot("greeting-settings.png", { maxDiffPixelRatio: 0.01 })
 
-    await page.getByLabel("Hitze").fill("")
+    await page.getByLabel("Hitze ab").fill("")
     await expect(saveButton(page)).toHaveAttribute("aria-disabled", "true")
-    await page.getByLabel("Hitze").fill("28.5")
+    await page.getByLabel("Hitze ab").fill("28,5")
     await saveButton(page).click()
     await expect
       .poll(async () => (await getAdminFirestore().doc("config/greetings").get()).get("weather.heatC"))
       .toBe(28.5)
     await expect(saveButton(page)).toHaveAttribute("aria-disabled", "true")
-    await expect(page.getByLabel("Hitze")).toHaveValue("28.5")
+    await expect(page.getByLabel("Hitze ab")).toHaveValue("28.5")
   })
 
   test("while a save runs, the form keeps still and leaving is free", async ({ page }) => {
@@ -296,15 +307,15 @@ test.describe("Grüsse", () => {
 
   test("settings: typing during a save is no conflict with oneself", async ({ page }) => {
     await page.goto("/greetings/settings")
-    await page.getByLabel("Hitze").fill("28")
+    await page.getByLabel("Hitze ab").fill("28")
     const release = await holdCalls(page)
     await saveButton(page).click()
     await expect(saveButton(page)).toBeDisabled()
-    await page.getByLabel("Hitze").click({ force: true })
+    await page.getByLabel("Hitze ab").click({ force: true })
     await page.keyboard.type("5")
     release()
     await expect(page.getByText("Einstellungen gespeichert")).toBeVisible()
-    await expect(page.getByLabel("Hitze")).toHaveValue("28")
+    await expect(page.getByLabel("Hitze ab")).toHaveValue("28")
     await expect(page.getByRole("alert")).toHaveCount(0)
     await expect(saveButton(page)).toHaveAttribute("aria-disabled", "true")
   })
@@ -372,6 +383,17 @@ test.describe("Grüsse", () => {
     await page.getByRole("button", { name: /^Hobel/ }).click()
     await page.keyboard.press("Escape")
     await expect(dialog).toHaveCount(0)
+  })
+
+  test("title and tabs stay where they are from tab to tab", async ({ page }) => {
+    const tops: number[] = []
+    for (const path of ["", "/pictures", "/preview", "/settings"]) {
+      await page.goto(`/greetings${path}`)
+      const tab = page.getByRole("link", { name: "Einstellungen" })
+      await expect(tab).toBeVisible()
+      tops.push((await tab.boundingBox())!.y)
+    }
+    expect(new Set(tops).size, tops.join()).toBe(1)
   })
 
   test("nothing scrolls sideways on a phone", async ({ page }) => {

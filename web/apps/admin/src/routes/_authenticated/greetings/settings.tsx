@@ -44,18 +44,18 @@ export const Route = createFileRoute("/_authenticated/greetings/settings")({
 const THRESHOLDS: { key: WeatherKey; label: string; unit: string; hint: string }[] = [
   {
     key: "rainMm",
-    label: "Regen",
+    label: "Regen ab",
     unit: "mm",
     hint: "Niederschlag der letzten Stunde, mindestens",
   },
   {
     key: "snowMaxC",
-    label: "Schnee",
+    label: "Schnee bis",
     unit: "°C",
     hint: "Gleich viel Niederschlag, aber höchstens so warm",
   },
-  { key: "heatC", label: "Hitze", unit: "°C", hint: "Höchste Temperatur heute, mindestens" },
-  { key: "frostC", label: "Frost", unit: "°C", hint: "Temperatur jetzt, höchstens" },
+  { key: "heatC", label: "Hitze ab", unit: "°C", hint: "Höchste Temperatur heute, mindestens" },
+  { key: "frostC", label: "Frost bis", unit: "°C", hint: "Temperatur jetzt, höchstens" },
 ]
 
 function SettingsPage() {
@@ -152,7 +152,7 @@ function SettingsForm({
             <p className="text-[13px] text-destructive">{problemOf("howto")}</p>
           )}
         </Section>
-        <Section title="Wetter ab">
+        <Section title="Wetter">
           <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
             {THRESHOLDS.map(({ key, label, unit, hint }) => (
               <div key={key} className="grid min-w-0 content-start gap-1.5">
@@ -162,8 +162,9 @@ function SettingsForm({
                 <div className="flex items-center gap-2 text-sm">
                   <Input
                     id={`weather-${key}`}
-                    type="number"
-                    step="0.1"
+                    // Not type="number": that follows the browser's language and
+                    // reads "0,5" as 5. A phone's decimal keypad has no minus.
+                    inputMode={key === "rainMm" || key === "heatC" ? "decimal" : "text"}
                     aria-invalid={!!problemOf(`weather.${key}`)}
                     value={draft.weather[key]}
                     onChange={(e) =>

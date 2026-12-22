@@ -26,6 +26,7 @@ export function ChoiceSelect<V extends string | number>({
   id,
   label,
   none,
+  invalid,
   className,
 }: {
   value: V | null
@@ -36,6 +37,7 @@ export function ChoiceSelect<V extends string | number>({
   label?: string
   /** Label and handler of the choice "none of these". */
   none?: { label: string; onChoose: () => void }
+  invalid?: boolean
   className?: string
 }) {
   return (
@@ -50,6 +52,7 @@ export function ChoiceSelect<V extends string | number>({
       <SelectTrigger
         id={id}
         aria-label={label}
+        aria-invalid={invalid}
         className={cn("min-w-0 bg-background *:data-[slot=select-value]:truncate", className)}
       >
         <SelectValue />

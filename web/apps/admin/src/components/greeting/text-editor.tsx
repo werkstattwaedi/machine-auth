@@ -119,7 +119,9 @@ export function TextEditor({
         <div className="flex items-center justify-between gap-2">
           <Label htmlFor={`${id}-title`}>Titel</Label>
           <HintText
-            text="Zeichen ohne Vorname und Anzahl"
+            text={
+              text.title.includes(SHOWN_NUMBER) ? "Ohne Vorname und Anzahl" : "Ohne Vorname"
+            }
             className={cn(
               "text-[13px] tabular-nums",
               tooLong ? "font-semibold text-destructive" : "text-muted-foreground",

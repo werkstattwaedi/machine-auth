@@ -43,7 +43,8 @@ async function readSvgFile(file: File): Promise<PickedFile> {
   if (file.size > MAX_BYTES) {
     return { name: file.name, svg: "", problem: "Die Datei ist grösser als 100 KB." }
   }
-  return { name: file.name, svg: await file.text(), problem: null }
+  const svg = await file.text()
+  return { name: file.name, svg, problem: svg.trim() ? null : "Die Datei ist leer." }
 }
 
 /** Button that opens the file dialog. */
@@ -96,7 +97,7 @@ export function PictureDialog({
   const name =
     own.name ??
     picture?.name ??
-    initialFile?.name.replace(/\.svg$/i, "").slice(0, GREETING_LIMITS.illustrationName) ??
+    file?.name.replace(/\.svg$/i, "").slice(0, GREETING_LIMITS.illustrationName) ??
     ""
   const tint = own.tint ?? picture?.tint ?? DEFAULT_GREETING_TINT
   const newName = own.name !== undefined && own.name.trim() !== opened?.name
@@ -127,16 +128,22 @@ export function PictureDialog({
     [illustrations, picture],
   )
 
-  const refusal = file?.problem ?? save.error?.message ?? null
   const svg = file && !file.problem ? file.svg : picture?.svg
   const src = useMemo(
     () => (svg ? svgDataUrl(fillGreetingIllustration(svg, { name: "", n: 50 })) : null),
     [svg],
   )
+  // The browser's verdict, for this drawing only.
+  const [brokenSrc, setBrokenSrc] = useState<string | null>(null)
+  const broken = src !== null && src === brokenSrc
+  const refusal =
+    file?.problem ??
+    save.error?.message ??
+    (broken ? "Das Bild lässt sich nicht anzeigen." : null)
   const changed = !picture || file !== null || newName || newTint
   const unavailable = !name.trim()
     ? "Name fehlt"
-    : file?.problem
+    : file && (file.problem || broken)
       ? "Diese Datei geht nicht"
       : changed
         ? null
@@ -193,7 +200,14 @@ export function PictureDialog({
           className="block aspect-2/1 overflow-hidden rounded-lg"
           style={{ background: tint }}
         >
-          {src && <img alt="" className="block size-full" src={src} />}
+          {src && !broken && (
+            <img
+              alt=""
+              className="block size-full"
+              src={src}
+              onError={() => setBrokenSrc(src)}
+            />
+          )}
         </span>
         {refusal && (
           <div
