@@ -164,7 +164,10 @@ export async function runReconcileTerminalPayments(
   const since = new Date(now.getTime() - RECONCILE_WINDOW_DAYS * 24 * 60 * 60 * 1000);
 
   const outcomes: Partial<Record<SettleOutcome, number>> = {};
-  const transactions = await api.searchPaidTerminalTransactions(since);
+  // Online payment works without a terminal; then there is nothing to find.
+  const transactions = config.terminalId
+    ? await api.searchPaidTerminalTransactions(since)
+    : [];
   for (const transaction of transactions) {
     // One bad transaction must not stop the others.
     try {
@@ -240,7 +243,7 @@ export const alertUnconfirmedTerminalPayments = onSchedule(
   },
   async () => {
     // No terminal configured, nothing can be awaiting: skip the read.
-    if (!walleeConfig()) return;
+    if (!walleeConfig()?.terminalId) return;
     await alertUnconfirmedApprovals();
   },
 );

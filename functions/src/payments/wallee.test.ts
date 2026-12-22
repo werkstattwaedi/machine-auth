@@ -3,9 +3,13 @@
 
 import { expect } from "chai";
 import {
+  WALLEE_WEB_PAID_STATES,
   customerReceiptText,
+  paidTransactionsQuery,
   parseWebhookPayload,
   toWalleeTransaction,
+  walleeConfig,
+  webTransactionCreate,
 } from "./wallee";
 import { classifyTransaction } from "../invoice/terminal_payment";
 
@@ -66,6 +70,8 @@ const RAW_TRANSACTION = {
   merchantReference: "P-abcDEF0123456789wxyz-1",
   userInterfaceType: "TERMINAL",
   terminal: { id: 300 },
+  environment: "LIVE",
+  authorizationEnvironment: "PRODUCTION",
   paymentConnectorConfiguration: {
     name: "Test - Visa",
     connector: { paymentMethodBrand: { id: 1461144365052, name: { "en-US": "Visa" } } },
@@ -85,7 +91,35 @@ describe("toWalleeTransaction", () => {
       merchantReference: "P-abcDEF0123456789wxyz-1",
       userInterfaceType: "TERMINAL",
       terminalId: 300,
+      authorizationEnvironment: "PRODUCTION",
       paymentBrand: "Visa",
+    });
+  });
+
+  it("tells simulated money by authorizationEnvironment, not by environment", () => {
+    // What the test space returned for a simulated payment.
+    const simulated = { ...RAW_TRANSACTION, environment: "LIVE", authorizationEnvironment: "TEST" };
+    expect(toWalleeTransaction(simulated).authorizationEnvironment).to.equal("TEST");
+  });
+
+  it("maps a payment page transaction nobody has paid yet", () => {
+    const t = toWalleeTransaction({
+      id: 600000002,
+      state: "PENDING",
+      currency: "CHF",
+      merchantReference: "P-web-abcDEF0123456789wxyz-1",
+    });
+    expect(t).to.deep.equal({
+      id: 600000002,
+      state: "PENDING",
+      authorizationAmount: null,
+      currency: "CHF",
+      authorizedOn: null,
+      merchantReference: "P-web-abcDEF0123456789wxyz-1",
+      userInterfaceType: null,
+      terminalId: null,
+      authorizationEnvironment: null,
+      paymentBrand: null,
     });
   });
 
@@ -115,6 +149,121 @@ describe("toWalleeTransaction", () => {
   it("leaves the brand out when Wallee didn't resolve it", () => {
     const { paymentConnectorConfiguration: _, ...bare } = RAW_TRANSACTION;
     expect(toWalleeTransaction(bare).paymentBrand).to.equal(null);
+  });
+});
+
+describe("webTransactionCreate", () => {
+  const visit = {
+    reference: "P-web-abcDEF0123456789wxyz-1",
+    amount: 24.95,
+    lineItemName: "Werkstattbesuch",
+    returnUrl: "https://checkout.example.test/checkout?payment=return",
+  };
+
+  it("takes only real money in production", () => {
+    expect(webTransactionCreate(visit, "P").environmentSelectionStrategy).to.equal(
+      "FORCE_PRODUCTION_ENVIRONMENT",
+    );
+  });
+
+  it("takes only simulated money everywhere else", () => {
+    const staging = { ...visit, reference: "S-web-abcDEF0123456789wxyz-1" };
+    expect(webTransactionCreate(staging, "S").environmentSelectionStrategy).to.equal(
+      "FORCE_TEST_ENVIRONMENT",
+    );
+  });
+
+  it("refuses a reference of another environment, or none of ours", () => {
+    expect(() => webTransactionCreate(visit, "S")).to.throw();
+    expect(() =>
+      webTransactionCreate({ ...visit, reference: "P-abcDEF0123456789wxyz-1" }, "P"),
+    ).to.throw();
+  });
+
+  it("charges exactly the amount and returns to one address", () => {
+    const create = webTransactionCreate(visit, "P");
+    expect(create.currency).to.equal("CHF");
+    expect(create.merchantReference).to.equal(visit.reference);
+    expect(create.lineItems).to.have.length(1);
+    expect(create.lineItems[0].quantity).to.equal(1);
+    expect(create.lineItems[0].amountIncludingTax).to.equal(24.95);
+    expect(create.successUrl).to.equal(visit.returnUrl);
+    expect(create.failedUrl).to.equal(visit.returnUrl);
+    expect(create.completionBehavior).to.equal("COMPLETE_IMMEDIATELY");
+    expect(create.emailsDisabled).to.equal(true);
+  });
+
+  it("sends enum values the SDK knows", async () => {
+    const sdk = await import("wallee");
+    const strategies: string[] = Object.values(sdk.TransactionEnvironmentSelectionStrategy);
+    expect(strategies).to.include.members([
+      "FORCE_PRODUCTION_ENVIRONMENT",
+      "FORCE_TEST_ENVIRONMENT",
+    ]);
+    // The search filters by these; a renamed value would find nothing.
+    const interfaces: string[] = Object.values(sdk.TransactionUserInterfaceType);
+    expect(interfaces).to.include.members(["PAYMENT_PAGE", "TERMINAL"]);
+    const states: string[] = Object.values(sdk.TransactionState);
+    expect(states).to.include.members([...WALLEE_WEB_PAID_STATES]);
+  });
+});
+
+describe("paidTransactionsQuery", () => {
+  it("finds paid payment page transactions since a date", () => {
+    expect(
+      paidTransactionsQuery(
+        "PAYMENT_PAGE",
+        WALLEE_WEB_PAID_STATES,
+        new Date("2026-12-20T03:30:00.000Z"),
+      ),
+    ).to.equal(
+      'userInterfaceType:PAYMENT_PAGE authorizedOn:>="2026-12-20T03:30:00.000Z" ' +
+        "(state:COMPLETED OR state:FULFILL)",
+    );
+  });
+});
+
+describe("walleeConfig", () => {
+  const NAMES = [
+    "WALLEE_SPACE_ID",
+    "WALLEE_USER_ID",
+    "WALLEE_TERMINAL_ID",
+    "WALLEE_REFERENCE_PREFIX",
+  ] as const;
+  const saved = new Map<string, string | undefined>();
+
+  beforeEach(() => {
+    for (const name of NAMES) saved.set(name, process.env[name]);
+    process.env.WALLEE_SPACE_ID = "100";
+    process.env.WALLEE_USER_ID = "200";
+    process.env.WALLEE_TERMINAL_ID = "300";
+    process.env.WALLEE_REFERENCE_PREFIX = "S";
+  });
+
+  afterEach(() => {
+    for (const [name, value] of saved) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+
+  it("works without a terminal", () => {
+    process.env.WALLEE_TERMINAL_ID = "";
+    expect(walleeConfig()).to.deep.equal({
+      spaceId: 100,
+      userId: 200,
+      terminalId: null,
+      referenceEnv: "S",
+    });
+  });
+
+  it("is off without the space, the user or the prefix", () => {
+    for (const name of ["WALLEE_SPACE_ID", "WALLEE_USER_ID", "WALLEE_REFERENCE_PREFIX"]) {
+      const value = process.env[name];
+      process.env[name] = "";
+      expect(walleeConfig(), name).to.equal(null);
+      process.env[name] = value;
+    }
   });
 });
 
@@ -159,6 +308,10 @@ describe("classifyTransaction", () => {
     expect(classifyTransaction({ ...base, userInterfaceType: "IFRAME" }, config)).to.equal(
       "ignored",
     );
+    // No terminal configured: not even a transaction without a terminal id.
+    expect(
+      classifyTransaction({ ...base, terminalId: null }, { ...config, terminalId: null }),
+    ).to.equal("ignored");
   });
 
   it("sorts references", () => {

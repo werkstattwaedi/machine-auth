@@ -103,6 +103,15 @@ class FakeWallee implements WalleeApi {
       ["AUTHORIZED", "COMPLETED", "FULFILL"].includes(t.state),
     );
   }
+  async searchPaidWebTransactions(): Promise<WalleeTransaction[]> {
+    return [];
+  }
+  async createWebTransaction(): Promise<WalleeTransaction> {
+    throw new Error("not a web payment test");
+  }
+  async getPaymentPageUrl(): Promise<string> {
+    throw new Error("not a web payment test");
+  }
   async getCustomerReceiptText(): Promise<string | null> {
     this.receiptCalls++;
     if (this.receiptFails) throw new Error("receipt unavailable");
@@ -125,6 +134,7 @@ class FakeWallee implements WalleeApi {
       merchantReference: reference,
       userInterfaceType: "TERMINAL",
       terminalId: 300,
+      authorizationEnvironment: "PRODUCTION",
       paymentBrand: "Mastercard",
       ...extra,
     });
