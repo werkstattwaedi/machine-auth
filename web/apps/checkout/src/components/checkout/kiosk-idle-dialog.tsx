@@ -31,11 +31,11 @@ export const ACTIVITY_EVENTS: (keyof WindowEventMap)[] = [
   "scroll",
 ]
 
-/** The person whose session it is held their badge to the reader: they are
- * here. Its own event, as it stops no countdown. */
-const HOLDER_TAP_EVENT = "oww:holder-tap"
-export const reportHolderTap = () =>
-  window.dispatchEvent(new Event(HOLDER_TAP_EVENT))
+/** Somebody held a badge to the reader, the session's holder or the next
+ * person: the kiosk isn't idle. Its own event, as it stops no countdown. */
+const BADGE_TAP_EVENT = "oww:badge-tap"
+export const reportBadgeTap = () =>
+  window.dispatchEvent(new Event(BADGE_TAP_EVENT))
 
 export function useIdleDialog(
   shouldWatch: boolean,
@@ -65,13 +65,13 @@ export function useIdleDialog(
       if (!openRef.current) armIdle()
     }
     // As if they had answered the dialog; closed, it arms the timer again.
-    const holderTap = () => (openRef.current ? setOpen(false) : armIdle())
+    const badgeTap = () => (openRef.current ? setOpen(false) : armIdle())
     for (const evt of ACTIVITY_EVENTS) {
       window.addEventListener(evt, handler, { passive: true })
     }
-    window.addEventListener(HOLDER_TAP_EVENT, holderTap)
+    window.addEventListener(BADGE_TAP_EVENT, badgeTap)
     return () => {
-      window.removeEventListener(HOLDER_TAP_EVENT, holderTap)
+      window.removeEventListener(BADGE_TAP_EVENT, badgeTap)
       for (const evt of ACTIVITY_EVENTS) {
         window.removeEventListener(evt, handler)
       }

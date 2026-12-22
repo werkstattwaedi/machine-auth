@@ -285,7 +285,8 @@ export function useTokenAuth(
         if (!(await settlesWithin(signIns, SIGN_IN_WAIT_MS))) {
           if (cancelled) return
           reloading = true
-          await untilServerReachable()
+          await untilServerReachable({ stillWanted: () => !cancelled })
+          if (cancelled) return
           window.location.reload()
           return
         }

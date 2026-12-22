@@ -29,11 +29,14 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { useEffect } from "react"
 import { render, screen, cleanup, fireEvent, act } from "@testing-library/react"
 import type { NfcTagEvent } from "@modules/lib/use-bridge"
 
 const mockNavigate = vi.fn()
-const mockLocation = { pathname: "/checkin" }
+const mockLocation: { pathname: string; search?: { started?: string } } = {
+  pathname: "/checkin",
+}
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-router")>()),
   useNavigate: () => mockNavigate,
@@ -115,6 +118,7 @@ vi.mock("./checkout/badge-purchase-dialog", async () => {
 })
 
 import { BridgeNfcRouter, confirmTagSwitch } from "./bridge-nfc-router"
+import { useIdleDialog } from "./checkout/kiosk-idle-dialog"
 import {
   announceReset,
   forgetPageReplacementForTest,
@@ -165,6 +169,7 @@ afterEach(() => {
   holderTokenId = null
   forgetPageReplacementForTest()
   mockLocation.pathname = "/checkin"
+  mockLocation.search = undefined
 })
 
 const TAG_URL = "https://id.example.ch/?picc=PICC1&cmac=CMAC1"
@@ -758,6 +763,17 @@ describe("a tap whose lookup is answered later than something else happens", () 
     expect(replace).not.toHaveBeenCalled()
   })
 
+  it("passes on whose visit was started when the page couldn't tell it yet", async () => {
+    mockLocation.search = { started: "Andrea" }
+    mockSessionState.mockReturnValue({ ...PRISTINE, identified: true })
+    render(<BridgeNfcRouter />)
+    tap(TAG_URL)
+    await settle()
+    expect(replace).toHaveBeenCalledExactlyOnceWith(
+      "/checkin?kiosk=&picc=PICC1&cmac=CMAC1&started=Andrea",
+    )
+  })
+
   it("on a finished checkout their own badge starts over", async () => {
     holderTokenId = "t1"
     mockSessionState.mockReturnValue({
@@ -966,6 +982,34 @@ describe("edits of the running visit that aren't stored yet (#872)", () => {
     })
     expect(order).toEqual(["save", "wipe"])
   })
+})
+
+it("a question over «Bist du noch da?» isn't reset away, but not left standing either", async () => {
+  const reset = vi.fn()
+  const IDLE_MS = 300
+  function Idle() {
+    const [open, setOpen] = useIdleDialog(true, IDLE_MS)
+    useEffect(() => {
+      if (!open) return
+      const timer = setTimeout(reset, IDLE_MS)
+      return () => clearTimeout(timer)
+    }, [open])
+    return open ? <p>idle</p> : <button onClick={() => setOpen(true)}>idle now</button>
+  }
+  mockSessionState.mockReturnValue({ ...PRISTINE, preservable: true, identified: true })
+  render(
+    <>
+      <Idle />
+      <BridgeNfcRouter />
+    </>,
+  )
+  act(() => screen.getByText("idle now").click())
+  tap(TAG_URL)
+  await settle()
+  expect(screen.getByRole("alertdialog")).toBeTruthy()
+  expect(screen.queryByText("idle")).toBeNull()
+  expect(reset).not.toHaveBeenCalled()
+  await vi.waitFor(() => expect(reset).toHaveBeenCalledOnce(), 2_000)
 })
 
 describe("the switch dialog once it is confirmed", () => {

@@ -9,32 +9,37 @@
 
 import { settlesWithin } from "./settles-within"
 
-/** No answer for this long proves nothing: the reload is tried then. */
+/** How long the first answer may take before the person is told. */
 export const REACH_TIMEOUT_MS = 3_000
+/** Later ones get more time: a slow network is one, too. */
+export const REACH_RETRY_TIMEOUT_MS = 10_000
 export const REACH_RETRY_MS = 3_000
 
-let waiting = false
+const GIVEN_UP_CHECK_MS = 200
+
+const waiters = new Set<symbol>()
 const listeners = new Set<() => void>()
-function setWaiting(now: boolean) {
-  if (waiting === now) return
-  waiting = now
-  listeners.forEach((listener) => listener())
-}
-export const isWaitingForServer = () => waiting
+const changed = () => listeners.forEach((listener) => listener())
+export const isWaitingForServer = () => waiters.size > 0
 export function subscribeWaitingForServer(listener: () => void): () => void {
   listeners.add(listener)
   return () => listeners.delete(listener)
 }
 
-async function serverIsGone(): Promise<boolean> {
-  if (navigator.onLine === false) return true
-  let gone = false
-  // Any answer will do, an error too.
-  const asked = fetch("/version.json", { cache: "no-store" }).catch(() => {
-    gone = true
+/** Any answer will do, an error too. Silence won't: a line that swallows
+ * requests would swallow the page as well. */
+async function serverAnswers(withinMs: number): Promise<boolean> {
+  const request = new AbortController()
+  let answered = false
+  const asked = fetch("/version.json", {
+    cache: "no-store",
+    signal: request.signal,
+  }).then(() => {
+    answered = true
   })
-  await settlesWithin(asked, REACH_TIMEOUT_MS)
-  return gone
+  await settlesWithin(asked, withinMs)
+  if (!answered) request.abort()
+  return answered
 }
 
 function retryPause(): Promise<void> {
@@ -49,22 +54,40 @@ function retryPause(): Promise<void> {
   })
 }
 
-/** Returns once the server answers, or `stillWanted` says no. */
+/**
+ * Returns once the server answers, or `stillWanted` says no. The page then
+ * stays covered until it is replaced; given up, only when somebody else is
+ * about to replace it (`handsOver`).
+ */
 export async function untilServerReachable({
   stillWanted = () => true,
+  handsOver = false,
   onWait,
 }: {
   stillWanted?: () => boolean
-  /** The network is gone; called once. */
+  handsOver?: boolean
+  /** The server doesn't answer; called once. */
   onWait?: () => void
 } = {}): Promise<void> {
-  if (!(await serverIsGone()) || !stillWanted()) return
-  setWaiting(true)
+  if ((await serverAnswers(REACH_TIMEOUT_MS)) || !stillWanted()) return
+  const me = Symbol()
+  waiters.add(me)
+  changed()
+  // Uncovered at once, not only after the try that is running.
+  const watch = setInterval(() => {
+    if (stillWanted()) return
+    clearInterval(watch)
+    if (handsOver) return
+    waiters.delete(me)
+    changed()
+  }, GIVEN_UP_CHECK_MS)
   onWait?.()
   do await retryPause()
-  while (stillWanted() && (await serverIsGone()))
+  while (stillWanted() && !(await serverAnswers(REACH_RETRY_TIMEOUT_MS)))
+  if (stillWanted()) clearInterval(watch)
 }
 
 export function forgetWaitingForTest(): void {
-  setWaiting(false)
+  waiters.clear()
+  changed()
 }
