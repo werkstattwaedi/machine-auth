@@ -8,14 +8,25 @@
  * Electron partition via bridge.resetSession() BEFORE the reload.
  */
 
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  forgetWaitingForTest,
+  REACH_RETRY_MS,
+} from "@modules/lib/server-reachable"
+import {
+  announceReset,
   claimForBadge,
   forgetPageReplacementForTest,
   holdResetFor,
+  REPLACEMENT_LIMIT_MS,
   TAP_CHECK_TIMEOUT_MS,
+  WIPE_STEP_TIMEOUT_MS,
 } from "./page-replacement"
 import { runStartOver } from "./start-over"
+import {
+  registerEditsSave,
+  registerKioskSessionGuard,
+} from "./kiosk-session-guard"
 import {
   APPROVAL_REPORT_FLUSH_MS,
   trackTerminalReport,
@@ -70,6 +81,29 @@ describe("runStartOver", () => {
       expect(deps.reload).toHaveBeenCalledWith("/checkin")
       // Or every later reset in this file waits for it too.
       finishReport()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("reloads anyway when a step hangs", async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    try {
+      const never = () => new Promise<void>(() => {})
+      const deps = makeDeps({
+        signOut: never,
+        bridgeAvailable: true,
+        resetSession: never,
+        kiosk: true,
+        startedHint: "Zoë",
+        wall: "f6edd8",
+      })
+      void runStartOver(deps)
+      await vi.advanceTimersByTimeAsync(2 * WIPE_STEP_TIMEOUT_MS)
+      expect(deps.reload).toHaveBeenCalledWith(
+        "/checkin?kiosk&started=Zo%C3%AB&wall=f6edd8",
+      )
     } finally {
       vi.useRealTimers()
     }
@@ -154,7 +188,7 @@ describe("runStartOver", () => {
         holdResetFor(
           new Promise<void>((resolve) =>
             setTimeout(() => {
-              claimForBadge()
+              claimForBadge("/checkin")
               resolve()
             }),
           ),
@@ -212,5 +246,80 @@ describe("runStartOver", () => {
     const deps = makeDeps({ kiosk: true })
     await runStartOver({ ...deps, startedHint: null })
     expect(deps.reload).toHaveBeenCalledWith("/checkin?kiosk")
+  })
+})
+
+it.each([true, false])("stores the last edits unless thrown away: %s", async (discard) => {
+  const save = vi.fn(async () => true)
+  const undo = [
+    registerEditsSave(save),
+    registerKioskSessionGuard(() => ({
+      preservable: true,
+      identified: false,
+      committed: false,
+      holderName: null,
+      badgeTokenIds: [],
+      paymentInProgress: false,
+      unsaved: true,
+    })),
+  ]
+  await runStartOver({ ...makeDeps(), discard })
+  undo.forEach((u) => u())
+  expect(save).toHaveBeenCalledTimes(discard ? 0 : 1)
+})
+
+describe("without a network", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+    forgetWaitingForTest()
+  })
+
+  it("the kiosk is signed out, but reloads only once it is back", async () => {
+    vi.useFakeTimers()
+    const ask = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"))
+    vi.stubGlobal("fetch", ask)
+    const deps = makeDeps({ bridgeAvailable: true, kiosk: true })
+    void runStartOver(deps)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(deps.signOut).toHaveBeenCalledOnce()
+    expect(deps.reload).not.toHaveBeenCalled()
+    ask.mockResolvedValue(new Response())
+    await vi.advanceTimersByTimeAsync(REACH_RETRY_MS)
+    expect(deps.reload).toHaveBeenCalledOnce()
+  })
+})
+
+describe("the watchdog", () => {
+  const replace = vi.fn()
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    vi.stubGlobal("location", { ...window.location, replace })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+    replace.mockReset()
+  })
+
+  it("replaces the page when what was announced never comes", async () => {
+    announceReset({ triedHint: "A" })
+    await vi.advanceTimersByTimeAsync(REPLACEMENT_LIMIT_MS)
+    expect(replace).toHaveBeenCalledExactlyOnceWith("/checkin?kiosk")
+  })
+
+  it("with the badge's page once one has taken over", async () => {
+    announceReset()
+    claimForBadge("/checkin?picc=B")
+    announceReset()
+    await vi.advanceTimersByTimeAsync(2 * REPLACEMENT_LIMIT_MS)
+    expect(replace).toHaveBeenCalledExactlyOnceWith("/checkin?picc=B")
+  })
+
+  it("leaves a reload that is under way alone", async () => {
+    await runStartOver(makeDeps())
+    await vi.advanceTimersByTimeAsync(2 * REPLACEMENT_LIMIT_MS)
+    expect(replace).not.toHaveBeenCalled()
   })
 })

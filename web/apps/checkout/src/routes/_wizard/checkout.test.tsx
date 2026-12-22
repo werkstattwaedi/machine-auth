@@ -166,6 +166,33 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+describe("Check Out route — what can't be paid yet (#872)", () => {
+  it.each([{ openCheckoutLoading: true }, { pendingCheckout: true }])(
+    "waits for the checkout the server has just made (%o)",
+    (loading) => {
+      mockUseWizardContext.mockReturnValue(ctx({ openCheckout: null, ...loading }))
+      renderRoute()
+      expect(stepProps).toBeNull()
+      expect(mockNavigate).not.toHaveBeenCalled()
+    },
+  )
+
+  it("goes back to Besuch while a person is incomplete", () => {
+    mockUseWizardContext.mockReturnValue(ctx({ openCheckout: {}, rosterIncomplete: true }))
+    renderRoute()
+    expect(stepProps).toBeNull()
+    expect(mockNavigate).toHaveBeenCalledWith(
+      expect.objectContaining({ to: "/checkin", replace: true }),
+    )
+  })
+
+  it("stays once the close is under way", () => {
+    mockUseWizardContext.mockReturnValue(ctx({ rosterIncomplete: true, submitting: true }))
+    renderRoute()
+    expect(stepProps).not.toBeNull()
+  })
+})
+
 describe("Check Out route — commit (#750)", () => {
   it("closes with the chosen method; a free visit closes without one", async () => {
     const c = ctx()

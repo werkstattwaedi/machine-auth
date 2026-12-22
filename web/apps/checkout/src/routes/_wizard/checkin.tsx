@@ -1,8 +1,13 @@
 // Copyright Offene Werkstatt Wädenswil
 // SPDX-License-Identifier: MIT
 
-import { useEffect, useState } from "react"
-import { createFileRoute, useNavigate, useSearch } from "@tanstack/react-router"
+import { useEffect, useRef, useState } from "react"
+import {
+  createFileRoute,
+  useLocation,
+  useNavigate,
+  useSearch,
+} from "@tanstack/react-router"
 import { QrCode } from "lucide-react"
 import { toast } from "sonner"
 import { isWallUp } from "@modules/components/greeting/greeting-wall"
@@ -11,6 +16,7 @@ import { useWizardContext } from "@/components/checkout/wizard-context"
 import { useKioskGreeting } from "@/components/checkout/kiosk-greeting-context"
 import {
   CANCELLED_MESSAGE,
+  STARTED_TOAST_ID,
   startedMessage,
   triedMessage,
 } from "@/components/checkout/start-screen-messages"
@@ -19,7 +25,9 @@ import {
   CancelVisitDialog,
   type VisitToCancel,
 } from "@/components/checkout/cancel-visit-dialog"
+import { cancelBlockedReason } from "@/components/checkout/cancel-visit"
 import { isStartedVisit } from "@/components/checkout/visit-state"
+import "@/components/checkout/checkout-history-state"
 
 export const Route = createFileRoute("/_wizard/checkin")({
   component: CheckinRoute,
@@ -34,7 +42,16 @@ function CheckinRoute() {
   const search = useSearch({ from: "/_wizard" })
   const rescan = search.rescan === "1"
 
+  const showErrors = useLocation({
+    select: (l) => l.state.rosterIncomplete === true,
+  })
+
   const { phase, startScreen, badgeField, personCard } = useKioskGreeting()
+
+  const latestPicc = useRef(ctx.picc)
+  useEffect(() => {
+    latestPicc.current = ctx.picc
+  })
 
   // ── What the start screen says after a reset ──────────────────────────
   // The reset wipes storage, so it rides through the reload in the address.
@@ -54,7 +71,7 @@ function CheckinRoute() {
     if (message === null) return
     toast.success(message, {
       // A fixed id dedupes StrictMode's double effect run.
-      id: "kiosk-start-screen",
+      id: started ? STARTED_TOAST_ID : "kiosk-farewell",
       duration: START_SCREEN_TOAST_MS,
     })
     // From the address as it is by then: the next tap may already be in it.
@@ -128,7 +145,12 @@ function CheckinRoute() {
       )}
       <StepCheckin
         persons={ctx.persons}
-        personsDispatch={ctx.personsDispatch}
+        personsDispatch={ctx.editPersons}
+        onPersonDone={
+          visitStarted && !ctx.isAnonymous
+            ? () => void ctx.saveCompanions()
+            : undefined
+        }
         isAnonymous={ctx.isAnonymous}
         kiosk={ctx.kiosk}
         isAccountLoggedIn={ctx.isAccountLoggedIn}
@@ -146,12 +168,17 @@ function CheckinRoute() {
         // "Besuch starten" to "Material erfassen". A purchase-only
         // checkout keeps "Besuch starten".
         visitStarted={visitStarted}
-        visitLoading={ctx.openCheckoutLoading}
+        visitLoading={ctx.openCheckoutLoading || ctx.cancelling}
         visitOpen={!!ctx.openCheckout}
         recorded={ctx.itemsLoading ? null : ctx.items.length > 0}
+        cancelBlockedReason={cancelBlockedReason(ctx.items, {
+          membershipId: ctx.membershipCatalogId,
+          badgeId: ctx.badgeCatalogId,
+        })}
         // A guest has "Von vorne beginnen" instead.
         onCancelVisit={ctx.isAnonymous ? undefined : openCancelDialog}
         startScreen={startScreen}
+        showErrors={showErrors}
         badgeFieldRef={badgeField}
         personCardRef={personCard}
         // Kiosk: badge-tap progress/errors render inside the NFC affordance
@@ -161,7 +188,11 @@ function CheckinRoute() {
         picc={ctx.picc}
         onAdvance={async (to = "/visit") => {
           // Issue #151: eager anonymous sign-in so /visit can write items.
-          if (ctx.isAnonymous) await ctx.signInAnonymouslyIfNeeded()
+          if (ctx.isAnonymous) {
+            await ctx.signInAnonymouslyIfNeeded()
+            // A badge tapped meanwhile: the page is that person's.
+            if (latestPicc.current !== ctx.picc) return
+          }
           // Issue #605: keep ticked companions first so the persisted lines
           // link to them; never blocks the advance.
           const persons = await ctx.saveCompanions()
@@ -185,6 +216,7 @@ function CheckinRoute() {
         open={cancelOpen}
         visit={cancelTarget}
         onClose={() => setCancelOpen(false)}
+        onBusyChange={ctx.setCancelling}
       />
     </>
   )

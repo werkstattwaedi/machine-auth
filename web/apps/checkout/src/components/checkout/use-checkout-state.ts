@@ -13,7 +13,11 @@ import { type UsageType, type UserType } from "@modules/lib/pricing"
  * the open Firestore checkout).
  */
 export interface CheckoutPerson {
+  /** The line on this screen; it stays when the line turns out to be stored
+   * under another `lineId`, or what is being typed in would be replaced. */
   id: string
+  /** The line's own id on the checkout (`lineIdOf`), when it is stored there. */
+  lineId?: string
   firstName: string
   lastName: string
   email: string
@@ -80,7 +84,7 @@ function personFromSaved(saved: SavedPersonEntry): CheckoutPerson {
   }
 }
 
-const initialPersons: CheckoutPerson[] = [createEmptyPerson()]
+const initialPersons = (): CheckoutPerson[] => [createEmptyPerson()]
 
 function personsReducer(
   state: CheckoutPerson[],
@@ -106,7 +110,7 @@ function personsReducer(
       return action.persons
 
     case "RESET":
-      return [createEmptyPerson()]
+      return initialPersons()
 
     default:
       return state
@@ -114,7 +118,7 @@ function personsReducer(
 }
 
 export function usePersonsState() {
-  const [persons, dispatch] = useReducer(personsReducer, initialPersons)
+  const [persons, dispatch] = useReducer(personsReducer, null, initialPersons)
   return { persons, dispatch }
 }
 

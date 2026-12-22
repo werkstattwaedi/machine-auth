@@ -9,17 +9,28 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Bitter:wght@400;500;600;700;800&family=Roboto+Slab:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
     <style>
-      /* A second badge tapped over the greeting's wall loads this page anew
-         (#872): paint the wall at once, so that it seems to stay. */
+      /* This page replaces one with the greeting's wall up (#872, `?wall=` its
+         colour): paint wall and logo at once, so that they seem to stay. */
       html.greeting-wall-first {
         /* Nothing on the page yet: without a height there is nothing to paint. */
         min-height: 100vh;
-        background: linear-gradient(#4dbdc6 66.667%, #fff 0);
+        scrollbar-gutter: auto !important;
+        background:
+          url(/logo_oww.png) calc(max(0px, (100vw - 1000px) / 2) + 24px) 12px /
+            auto 44px no-repeat,
+          linear-gradient(var(--wall, #f6edd8) 66.667%, #fff 0);
       }
     </style>
     <script>
-      if (new URLSearchParams(location.search).has("wall")) {
-        document.documentElement.classList.add("greeting-wall-first")
+      const wall = new URLSearchParams(location.search).get("wall")
+      if (wall !== null) {
+        const root = document.documentElement
+        const colour = wall.match(/[0-9a-f]{6}/i)
+        if (colour) root.style.setProperty("--wall", "#" + colour[0])
+        root.classList.add("greeting-wall-first")
+        // The page takes over long before. Should its code never arrive, no
+        // wall may be left standing.
+        setTimeout(() => root.classList.remove("greeting-wall-first"), 10000)
       }
     </script>
   </head>

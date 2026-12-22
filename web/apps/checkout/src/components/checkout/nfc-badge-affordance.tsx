@@ -167,15 +167,7 @@ function ErrorLayer({
       <AlertTriangle className="h-7 w-7 shrink-0 text-[#cc2a24]" aria-hidden />
       <div className="min-w-0 flex-1">
         <div className="font-bold">Badge konnte nicht gelesen werden</div>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Bitte lege den Badge nochmals auf. Falls das Problem bestehen
-          bleibt, melde dich beim Werkstatt-Team.
-        </p>
-        {/* Raw error for staff debugging — server messages may be
-            technical/English, hence the generic headline above. */}
-        <p className="mt-1 break-words text-xs text-muted-foreground/70">
-          {error}
-        </p>
+        <p className="mt-1 text-sm text-muted-foreground">{error}</p>
       </div>
       <Button variant="outline" size="sm" onClick={onDismiss}>
         Schliessen

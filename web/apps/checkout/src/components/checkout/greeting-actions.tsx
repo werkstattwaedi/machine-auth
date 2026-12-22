@@ -5,7 +5,8 @@ import type { KioskGreeting } from "@oww/shared"
 import { Button } from "@modules/components/ui/button"
 import {
   greetingButtonClass,
-  greetingButtonLabels,
+  SecondaryLabel,
+  StartLabel,
 } from "@modules/components/greeting/greeting-buttons"
 import { GREETING_WALL_TIMING } from "@modules/components/greeting/greeting-wall"
 import { AutoActionButton } from "./auto-action-button"
@@ -37,7 +38,6 @@ export function GreetingActions({
   stopped = false,
   busy = false,
 }: GreetingActionsProps) {
-  const labels = greetingButtonLabels(countdownSeconds)
   return (
     <>
       <Button
@@ -46,7 +46,7 @@ export function GreetingActions({
         onClick={onSecondary}
         disabled={busy}
       >
-        {labels.secondary}
+        <SecondaryLabel countdownSeconds={countdownSeconds} />
       </Button>
       <AutoActionButton
         seconds={countdownSeconds}
@@ -57,7 +57,7 @@ export function GreetingActions({
         disabled={busy}
         className={greetingButtonClass("start")}
       >
-        {labels.start}
+        <StartLabel countdownSeconds={countdownSeconds} />
       </AutoActionButton>
     </>
   )

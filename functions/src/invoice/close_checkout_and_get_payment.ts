@@ -768,7 +768,11 @@ function isClosePersonInput(p: unknown): p is ClosePersonInput {
  *   rather than failing the payment — the person is then billed as a guest.
  * - The owner's identity is kept on its first line only. A repeated id would
  *   let extra guest lines ride on the owner's same-day waiver, and the
- *   userType enforcement only corrects the first match.
+ *   userType enforcement only corrects the first match. A repeated line that
+ *   has the name as well is the same person once more (two devices filled
+ *   them in, #872) and dropped, or they would pay twice; under another name
+ *   it is somebody else, billed as a guest.
+ * - `lineId` only serves the devices sharing an open visit, and isn't kept.
  *
  * Exported for unit tests.
  */
@@ -779,7 +783,19 @@ export function resolveClosePersons(
   context: string,
 ): CheckoutPersonEntity[] {
   let ownerClaimed = false;
-  return wire.map((p) => {
+  const nameKey = (name: string) => name.replace(/\s+/g, " ").trim().toLowerCase();
+  const accounts = new Set<string>();
+  const once = wire.filter((p) => {
+    if (!p.userId) return true;
+    const key = JSON.stringify([p.userId, nameKey(p.name)]);
+    if (accounts.has(key)) {
+      logger.warn(`${context}: dropped a person listed twice`, { userId: p.userId });
+      return false;
+    }
+    accounts.add(key);
+    return true;
+  });
+  return once.map((p) => {
     const person: CheckoutPersonEntity = {
       name: p.name,
       email: p.email ?? "",

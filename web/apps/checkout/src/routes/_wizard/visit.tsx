@@ -7,6 +7,7 @@ import {
   Outlet,
   useNavigate,
 } from "@tanstack/react-router"
+import { PageLoading } from "@modules/components/page-loading"
 import { useDb } from "@modules/lib/firebase-context"
 import { useCollection } from "@modules/lib/firestore"
 import { useFirestoreMutation } from "@modules/hooks/use-firestore-mutation"
@@ -35,6 +36,7 @@ import {
   type CatalogItem,
   type WorkshopId,
 } from "@modules/lib/workshop-config"
+import { toastsAboveFooter } from "@modules/lib/toast-clearance"
 import { partitionMembership } from "@oww/shared"
 import { WorkshopSectionWithCatalog } from "@/components/usage/workshop-section-with-catalog"
 import { MembershipInlineSection } from "@/components/usage/membership-inline-section"
@@ -57,6 +59,15 @@ const WS_EXIT_ANIMATION_MS = 160
 // it renders <NoCheckoutGate /> against a blank page instead of mounting
 // VisitRoute, so we can safely assume `openCheckout` is set here.
 function VisitRoute() {
+  const { openCheckout, openCheckoutLoading, pendingCheckout } = useWizardContext()
+  // Not an empty visit: one that hasn't arrived yet.
+  if (!openCheckout && (openCheckoutLoading || pendingCheckout)) {
+    return <PageLoading />
+  }
+  return <VisitPage />
+}
+
+function VisitPage() {
   const navigate = useNavigate()
   const db = useDb()
   const { update, remove } = useFirestoreMutation()
@@ -574,7 +585,7 @@ function VisitRoute() {
         <div className="flex-1" />
 
         {/* Sticky bottom navigation */}
-        <div className="sticky bottom-0 -mx-4 sm:-mx-6 px-4 sm:px-6 py-3 bg-background border-t border-border flex items-center gap-3 justify-between">
+        <div ref={toastsAboveFooter} className="sticky bottom-0 -mx-4 sm:-mx-6 px-4 sm:px-6 py-3 bg-background border-t border-border flex items-center gap-3 justify-between">
           <button
             type="button"
             className="inline-flex items-center gap-2 px-3 py-1.5 text-sm font-bold text-cog-teal border border-cog-teal rounded-[3px] bg-white hover:bg-cog-teal-light transition-colors"

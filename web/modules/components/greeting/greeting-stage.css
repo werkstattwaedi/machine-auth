@@ -18,6 +18,7 @@
   --edge: calc(max(0px, (100cqw - 1000px) / 2) + 24px);
   --bench: calc(100cqh / 3);
   --wall: calc(100cqh - var(--bench));
+  --art-ink: calc(50cqw + 6 * var(--a));
 
   position: relative;
   width: 100%;
@@ -73,7 +74,9 @@
 /* ---------- Text ---------- */
 .gst-text {
   left: var(--edge);
-  width: calc(590 * var(--u));
+  /* Ends clearly before the picture: the seeded ones begin 25 of their 320
+     units from the left edge of its box, or later. */
+  width: min(590 * var(--u), var(--art-ink) - 24 * var(--a) - var(--edge));
   top: var(--header);
   bottom: var(--bench);
   display: flex;
@@ -88,6 +91,11 @@
   line-height: 1.06;
   letter-spacing: -0.012em;
   text-wrap: balance;
+}
+
+.gst-title-part {
+  display: inline-block;
+  max-width: 100%;
 }
 
 /* The clamps are the last resort for a text the editor should have refused. */
@@ -106,7 +114,7 @@
   margin-top: calc(16 * var(--u));
   font-size: calc(26 * var(--u));
   line-height: 1.35;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 5;
 }
 
 /* Down by the footer: wide pictures reach over the bench's edge. */
@@ -114,9 +122,8 @@
   left: var(--edge);
   bottom: calc(108 * var(--u));
   width: calc(760 * var(--u));
-  font-size: calc(19 * var(--u));
-  line-height: 1.45;
-  color: #515c5d;
+  font-size: calc(23 * var(--u));
+  line-height: 1.4;
   -webkit-line-clamp: 4;
 }
 
@@ -144,6 +151,17 @@
   border-radius: calc(6 * var(--u));
   font-size: calc(19 * var(--u));
   font-weight: 600;
+}
+
+.gst-button-label {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(9 * var(--u));
+}
+
+.gst-button-label svg {
+  width: calc(20 * var(--u));
+  height: calc(20 * var(--u));
 }
 
 .gst-notice {
@@ -184,6 +202,10 @@
 }
 
 /* ---------- Layout «Erklärung» ---------- */
+.gst-content[data-layout="steps"] {
+  --art-ink: calc(50cqw + 87 * var(--a));
+}
+
 .gst-content[data-layout="steps"] .gst-text {
   top: calc(var(--header) + 16 * var(--u));
   bottom: calc(var(--bench) + 106 * var(--u));

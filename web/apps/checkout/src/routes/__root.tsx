@@ -7,10 +7,12 @@ import { AuthProvider } from "@modules/lib/auth"
 import { Toaster } from "@modules/components/ui/sonner"
 import { MarkerIO } from "@modules/components/marker-io"
 import { ClientVersionGate } from "@modules/lib/client-version"
+import { TOASTS_ABOVE_FOOTER } from "@modules/lib/toast-clearance"
 import { auth, db, functions } from "@modules/lib/firebase"
 import { BridgeNfcRouter } from "@/components/bridge-nfc-router"
 import { KioskElevationProvider } from "@/components/checkout/kiosk-elevation-dialog"
 import { KioskAccountIdleWatcher } from "@/components/account/kiosk-account-idle-watcher"
+import { OfflineCover } from "@/components/checkout/offline-cover"
 import { KioskStatusReporter } from "@/components/kiosk-status-reporter"
 import { KioskKeepWarm } from "@/components/kiosk-keep-warm"
 import { KioskPcGate } from "@/components/kiosk-pc-gate"
@@ -29,6 +31,7 @@ function RootLayout() {
         <KioskElevationProvider>
           <BridgeNfcRouter />
           <KioskAccountIdleWatcher />
+          <OfflineCover />
           <KioskStatusReporter />
           <KioskKeepWarm />
           {/* Shared terminal PC browser: hand over to the kiosk app instead
@@ -36,7 +39,8 @@ function RootLayout() {
           <KioskPcGate>
             <Outlet />
           </KioskPcGate>
-          <Toaster />
+          {/* In the app's font; sonner brings the system's. */}
+          <Toaster {...TOASTS_ABOVE_FOOTER} className="toaster group font-body!" />
           <ClientVersionGate />
           <MarkerIO app="checkout" />
         </KioskElevationProvider>

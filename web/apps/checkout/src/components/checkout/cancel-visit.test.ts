@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest"
 import {
   asCancelRefusal,
+  cancelBlockedReason,
   cancelVisitDescription,
   CancelVisitRefusedError,
 } from "./cancel-visit"
@@ -37,5 +38,24 @@ describe("asCancelRefusal", () => {
   it("translates a known one", () => {
     const err = Object.assign(new Error("x"), { details: { reason: "not-open" } })
     expect(asCancelRefusal(err)).toBeInstanceOf(CancelVisitRefusedError)
+  })
+})
+
+describe("cancelBlockedReason", () => {
+  const catalog = { membershipId: "m", badgeId: "b" }
+  const reason = (...items: { origin?: string; catalogId?: string | null }[]) =>
+    cancelBlockedReason(items, catalog)
+  const material = { origin: "manual", catalogId: null }
+  const membership = { origin: "manual", catalogId: "m" }
+
+  it("sends only machine time to the team", () => {
+    expect(reason(material, { origin: "nfc" })).toContain("Team")
+    expect(reason(material)).not.toContain("Team")
+  })
+
+  it("speaks of what is there", () => {
+    expect(reason(membership)).toContain("Mitgliedschaft")
+    expect(reason(membership)).not.toContain("ist Material")
+    expect(reason(membership, material)).toContain("Material und")
   })
 })

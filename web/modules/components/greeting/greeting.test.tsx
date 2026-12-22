@@ -193,7 +193,7 @@ describe("GreetingWall", () => {
     expect(screen.getByText("go")).not.toBe(before)
   })
 
-  it.each(["greeting", "leaving", "visit", "card"] as const)(
+  it.each(["greeting", "bare", "leaving", "visit", "card"] as const)(
     "reports the end of %s once",
     (phase) => {
       const onPhaseEnd = vi.fn()

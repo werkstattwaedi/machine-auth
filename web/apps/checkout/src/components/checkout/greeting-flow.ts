@@ -57,9 +57,11 @@ const IDLE: GreetingFlow = {
   touched: false,
 }
 
-/** `keepsWall`: the page was loaded for a second badge, tapped over a wall. */
-export function initialFlow(keepsWall: boolean): GreetingFlow {
-  return keepsWall ? { ...IDLE, phase: "switching" } : IDLE
+/** A page loaded in place of one with its wall up starts with it: for the
+ * next badge, or to take the wall back into the start screen's field. */
+export function initialFlow(wallFor: "badge" | "start" | null): GreetingFlow {
+  if (wallFor === null) return IDLE
+  return { ...IDLE, phase: wallFor === "badge" ? "switching" : "bare" }
 }
 
 /** The flow after `input` arrived; the same object when nothing changes. */
@@ -103,6 +105,13 @@ export function advanceFlow(
         touched: false,
       }
     }
+
+    // The wall of the visit before is still going back into the field.
+    case "bare":
+    case "leaving":
+      return input.verifying
+        ? { ...IDLE, phase: "switching", verifying: true }
+        : flow
 
     case "greeting":
       // The session ended, or another tap is in the address.

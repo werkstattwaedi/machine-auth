@@ -19,6 +19,7 @@ import {
   pendingReset,
 } from "./page-replacement"
 import { getKioskSessionState, startPendingVisit } from "./kiosk-session-guard"
+import { STARTED_TOAST_ID } from "./start-screen-messages"
 
 const mockNavigate = vi.fn()
 let mockSearch: Record<string, string> = {}
@@ -29,7 +30,15 @@ vi.mock("@tanstack/react-router", () => ({
 }))
 const mockBridge = { available: true }
 vi.mock("@modules/lib/use-bridge", () => ({ useBridge: () => mockBridge }))
-vi.mock("sonner", () => ({ toast: { error: vi.fn() } }))
+let toastsUp: Array<{ id: string }> = []
+const dismissToast = vi.fn()
+vi.mock("sonner", () => ({
+  toast: {
+    error: vi.fn(),
+    getToasts: () => toastsUp,
+    dismiss: (id: string) => dismissToast(id),
+  },
+}))
 
 let tokenUser: object | null = null
 vi.mock("@modules/lib/token-auth", () => ({
@@ -97,7 +106,7 @@ const COUNTDOWN = GREETING_WALL_TIMING.greeting + 5_000
 /** The steps of a start that went through; React renders between them. */
 async function leave() {
   await after(GREETING_WALL_TIMING.startedHold)
-  await after(GREETING_WALL_TIMING.leaving)
+  await after(GREETING_WALL_TIMING.bare)
 }
 
 beforeEach(() => {
@@ -107,6 +116,8 @@ beforeEach(() => {
   forgetPageReplacementForTest()
   mockSearch = {}
   mockBridge.available = true
+  toastsUp = []
+  dismissToast.mockReset()
 })
 afterEach(() => {
   cleanup()
@@ -121,23 +132,34 @@ describe("KioskGreeting", () => {
     expect(screen.queryByTestId("greeting-wall")).toBeNull()
   })
 
+  it("a tap clears the toasts of the person before, but a started visit's", () => {
+    toastsUp = [{ id: "kiosk-farewell" }, { id: STARTED_TOAST_ID }, { id: "x" }]
+    greet()
+    expect(dismissToast.mock.calls).toEqual([["kiosk-farewell"], ["x"]])
+  })
+
   it("greets; the page below can't be used and looks like the start screen", () => {
     greet()
     expect(wall()).toBe("greeting")
     expect(screen.getByText("start screen").closest("[inert]")).not.toBeNull()
   })
 
-  it("starts by itself, goes back to the badge field, then resets", async () => {
+  it("starts by itself, then resets under the bare wall", async () => {
     greet()
     await after(COUNTDOWN - 1)
     expect(ctx.persistPersons).not.toHaveBeenCalled()
     await after(1)
     expect(ctx.persistPersons).toHaveBeenCalledOnce()
     await after(GREETING_WALL_TIMING.startedHold)
-    expect(wall()).toBe("leaving")
+    expect(wall()).toBe("bare")
     expect(ctx.startOver).not.toHaveBeenCalled()
-    await after(GREETING_WALL_TIMING.leaving)
-    expect(ctx.startOver).toHaveBeenCalledExactlyOnceWith({ startedHint: "Andrea" })
+    await after(GREETING_WALL_TIMING.bare)
+    expect(ctx.startOver).toHaveBeenCalledExactlyOnceWith({
+      startedHint: "Andrea",
+      wall: "f6edd8",
+    })
+    await after(60_000)
+    expect(wall()).toBe("bare")
     // Until the reload the check-in must not show.
     expect(screen.getByText("start screen")).toBeTruthy()
   })
@@ -195,7 +217,7 @@ describe("KioskGreeting", () => {
       hints: { startedHint: "Andrea" },
       tokenId: "t1",
     })
-    claimForBadge()
+    claimForBadge("/checkin")
     await leave()
     expect(wall()).toBe("switching")
     expect(ctx.startOver).not.toHaveBeenCalled()
@@ -228,9 +250,12 @@ describe("KioskGreeting", () => {
     await after(60_000)
     expect(ctx.persistPersons).not.toHaveBeenCalled()
     fireEvent.click(button("secondary"))
-    await after(GREETING_WALL_TIMING.leaving)
+    await after(GREETING_WALL_TIMING.bare)
     expect(ctx.persistPersons).not.toHaveBeenCalled()
-    expect(ctx.startOver).toHaveBeenCalledExactlyOnceWith({ triedHint: "Andrea" })
+    expect(ctx.startOver).toHaveBeenCalledExactlyOnceWith({
+      triedHint: "Andrea",
+      wall: "f6edd8",
+    })
   })
 
   it("a second badge starts the visit and keeps the wall; nothing else resets", async () => {
@@ -253,8 +278,39 @@ describe("KioskGreeting", () => {
     expect(ctx.persistPersons).toHaveBeenCalledOnce()
   })
 
+  it("with half a badge in the address, the wall doesn't wait for its check", () => {
+    mockSearch = { kiosk: "", picc: "p1", wall: "f6edd8" }
+    ctx = { ...ctx, tagAuthLoading: false }
+    render(ui())
+    expect(wall()).toBe("bare")
+  })
+
+  it("after a reset, takes the wall back into the start screen", async () => {
+    mockSearch = { kiosk: "", started: "Andrea", wall: "f6edd8" }
+    ctx = { ...ctx, picc: "", tagAuthLoading: false }
+    render(ui())
+    expect(wall()).toBe("bare")
+    const root = screen.getByTestId("greeting-wall")
+    expect(root.style.getPropertyValue("--tint")).toBe("#f6edd8")
+    await after(0)
+    expect(wall()).toBe("leaving")
+    await after(GREETING_WALL_TIMING.leaving)
+    expect(wall()).toBe("idle")
+  })
+
+  it("the page takes no click right after «Zu meinem Besuch»", async () => {
+    greet()
+    fireEvent.click(button("secondary"))
+    const page = () => screen.getByText("check-in").closest("[inert]")
+    await after(GREETING_WALL_TIMING.visit)
+    expect(wall()).toBe("idle")
+    expect(page()).not.toBeNull()
+    await after(400)
+    expect(page()).toBeNull()
+  })
+
   it("on the second badge's page, says whose visit started and tidies the address", () => {
-    mockSearch = { kiosk: "", picc: "p1", wall: "", started: "Ada" }
+    mockSearch = { kiosk: "", picc: "p1", cmac: "c1", wall: "", started: "Ada" }
     render(ui())
     expect(wall()).toBe("switching")
     expect(mockNavigate).not.toHaveBeenCalled()

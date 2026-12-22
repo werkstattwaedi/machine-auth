@@ -12,8 +12,17 @@ import { useWizardContext } from "./wizard-context"
  * kiosk would stay stuck until the idle reset.
  */
 export const START_HANDOFF_TIMEOUT_MS = 8_000
-const START_STALLED_MESSAGE =
-  "Der Besuch konnte nicht gestartet werden – keine Verbindung zum Server."
+/** How long a start may take before the person is told that it hasn't
+ * happened yet; they would walk off believing it had. */
+export const START_SLOW_MS = 4_000
+const START_SLOW_TOAST_ID = "kiosk-start-slow"
+const tellNotStarted = () =>
+  toast.error("Dein Besuch ist noch nicht gestartet – keine Verbindung zum Server.", {
+    id: START_SLOW_TOAST_ID,
+    duration: Infinity,
+    // At the top: below, the newcomers' line would go on under it.
+    position: "top-center",
+  })
 
 class StartStalledError extends Error {}
 
@@ -35,6 +44,8 @@ export interface StartVisitScreen {
   unstarted: boolean
   /** The greeting's wall is up; a second badge keeps it. */
   onGreeting?: boolean
+  /** Its colour, for the address. */
+  wall?: string
   /** A second badge starts the pending visit, and may fail to. */
   onHandOff?: () => void
   onHandOffFailed?: () => void
@@ -71,8 +82,14 @@ export function useStartVisit(screen: StartVisitScreen) {
         .saveCompanions()
         .then((persons) => ctx.persistPersons({ persons }))
       writeRef.current = write
-      write.catch(() => {
+      const slow = setTimeout(tellNotStarted, START_SLOW_MS)
+      const settled = () => {
+        clearTimeout(slow)
+        toast.dismiss(START_SLOW_TOAST_ID)
+      }
+      write.then(settled, () => {
         if (writeRef.current === write) writeRef.current = null
+        settled()
       })
     }
     return writeRef.current
@@ -117,7 +134,6 @@ export function useStartVisit(screen: StartVisitScreen) {
       handedOffRef.current = false
       if (err instanceof StartStalledError) {
         stalledRef.current = write
-        toast.error(START_STALLED_MESSAGE)
       }
       screen.onHandOffFailed?.()
       throw err
@@ -146,6 +162,7 @@ export function useStartVisit(screen: StartVisitScreen) {
           autoStartPending,
           onCheckinScreen: screen.unstarted && !autoStartPending,
           onGreeting: !!screen.onGreeting,
+          wall: screen.onGreeting ? (screen.wall ?? "") : undefined,
           holderFirstName: firstName,
         }
       },

@@ -79,7 +79,7 @@ function InterruptibleButton({
         <span
           aria-hidden
           data-testid="auto-action-progress"
-          className="auto-action-fill absolute inset-0 bg-cog-teal-dark"
+          className="auto-action-fill absolute inset-0 bg-[#24747c]"
           style={
             full
               ? { animation: "none" }
@@ -113,6 +113,8 @@ interface TimedButtonProps {
    * countdown on the page itself (the checkout's "Fertig", #750).
    */
   standalone?: boolean
+  /** A grey one, for an action that isn't the one wished for. */
+  muted?: boolean
 }
 
 /**
@@ -132,6 +134,7 @@ function TimedButton({
   onAction,
   children,
   standalone = false,
+  muted = false,
 }: TimedButtonProps) {
   // false until the first paint committed width 0 — flipping to true then
   // starts the one full-duration transition to 100%.
@@ -164,11 +167,18 @@ function TimedButton({
 
   const Action = standalone ? Button : AlertDialogAction
   return (
-    <Action onClick={fire} className="relative overflow-hidden">
+    <Action
+      onClick={fire}
+      variant={muted ? "outline" : undefined}
+      className="relative overflow-hidden"
+    >
       <span
         aria-hidden
         data-testid="auto-action-progress"
-        className="absolute inset-y-0 left-0 bg-cog-teal-dark"
+        className={cn(
+          "absolute inset-y-0 left-0",
+          muted ? "bg-[#ccc]" : "bg-[#24747c]",
+        )}
         style={{
           width: armed ? "100%" : "0%",
           transitionProperty: "width",

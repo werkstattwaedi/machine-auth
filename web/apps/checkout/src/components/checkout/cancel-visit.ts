@@ -7,7 +7,33 @@ import { isCheckoutStale } from "@modules/lib/session-day"
 
 /** Why a visit with something recorded can't be cancelled (CHK-58). */
 export const CANCEL_HAS_COSTS_REASON =
-  "Nicht möglich: Auf deinem Besuch ist schon Material oder Maschinenzeit erfasst. Das Team vor Ort hilft dir weiter."
+  "Nicht möglich: Auf deinem Besuch ist schon etwas erfasst. Das Team vor Ort hilft dir weiter."
+
+/**
+ * The same, for what is recorded: only machine time needs the team, the rest
+ * the person can take off again on the Material step.
+ */
+export function cancelBlockedReason(
+  items: readonly { origin?: string; catalogId?: string | null }[],
+  catalog: { membershipId: string | null; badgeId: string | null },
+): string {
+  if (items.some((i) => i.origin === "nfc")) {
+    return "Nicht möglich: Auf deinem Besuch ist schon Maschinenzeit erfasst. Das Team vor Ort hilft dir weiter."
+  }
+  const holds = (id: string | null) =>
+    id !== null && items.some((i) => i.catalogId === id)
+  const other = items.some(
+    (i) =>
+      !i.catalogId ||
+      (i.catalogId !== catalog.membershipId && i.catalogId !== catalog.badgeId),
+  )
+  const recorded = [
+    other && "Material",
+    holds(catalog.membershipId) && "eine Mitgliedschaft",
+    holds(catalog.badgeId) && "ein Badge",
+  ].filter(Boolean)
+  return `Nicht möglich: Auf deinem Besuch ist ${recorded.join(" und ")} erfasst. Entferne das zuerst im Schritt «Material».`
+}
 
 /** The callable's `details.reason` → what the person can do about it. */
 const REFUSALS: Record<string, string> = {
