@@ -62,7 +62,7 @@ function CheckoutOpen() {
   const ctx = useWizardContext()
   const shownEmail = useShownEmail()
   const bridge = useBridge()
-  // Set by /visit's "Zum Checkout" (see checkout-history-state.ts). Any
+  // Set by /visit's "Zum Check Out" (see checkout-history-state.ts). Any
   // other arrival opens the Vereinsmitgliedschaft section (with its address
   // form); the id is harmless when no membership is present. CHK-31:
   // Nutzungsgebühren starts open when anyone has a discounted usage type,

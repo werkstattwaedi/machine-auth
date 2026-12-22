@@ -2,7 +2,16 @@
 // SPDX-License-Identifier: MIT
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
-import { showNoCheckoutGate, wizardStep } from "@/components/checkout/wizard-gate"
+import {
+  reachableSteps,
+  showNoCheckoutGate,
+  wizardStep,
+} from "@/components/checkout/wizard-gate"
+import { StepNavProvider } from "@/components/checkout/step-nav"
+import {
+  useStepNav,
+  type StepPath,
+} from "@/components/checkout/step-nav-context"
 import {
   createFileRoute,
   Outlet,
@@ -50,10 +59,15 @@ const wizardSearchSchema = z.object({
   /** First name of the visitor whose kiosk visit was just started — the
    * start screen confirms it with a toast (issue #732). */
   started: z.optional(z.string()),
+  /** Present when a kiosk visit was just cancelled — the start screen
+   * confirms that too (KIO-40). */
+  cancelled: z.optional(z.string()),
   /** `legacy` when the old checkout forwarded the visitor here — shows the
    * "Willkommen im neuen Checkout" banner. */
   from: z.optional(z.string()),
 })
+
+const STEP_PATHS: readonly StepPath[] = ["/checkin", "/visit", "/checkout"]
 
 export const Route = createFileRoute("/_wizard")({
   validateSearch: wizardSearchSchema,
@@ -161,12 +175,14 @@ function WizardLayout() {
       kiosk={isKiosk}
       pricingConfig={pricingConfig}
     >
-      <WizardChrome
-        headerName={headerName}
-        headerEmail={headerEmail}
-        userId={headerUserId}
-        kioskSession={sessionKind === "tag"}
-      />
+      <StepNavProvider>
+        <WizardChrome
+          headerName={headerName}
+          headerEmail={headerEmail}
+          userId={headerUserId}
+          kioskSession={sessionKind === "tag"}
+        />
+      </StepNavProvider>
       <KioskInactivityWatcher />
       <TagAuthOverlay />
       <TagVisitRedirect />
@@ -213,10 +229,14 @@ function WizardChrome({
     pendingCheckout,
     paymentData,
     paymentChoice,
+    setPaymentChoice,
     clearPayment,
     submitting,
     terminal,
+    abortTerminalPayment,
+    kiosk,
   } = useWizardContext()
+  const { canContinue, goForward } = useStepNav()
   // A finished checkout's confirmation must not greet the next visit: a
   // signed-in person leaves it via "Fertig" without a reset, so forget it
   // as soon as the wizard is anywhere but /checkout.
@@ -239,6 +259,33 @@ function WizardChrome({
   // place (issue #750).
   const currentStep = wizardStep(gateState)
   const showGate = showNoCheckoutGate(gateState)
+
+  const reachable = reachableSteps({
+    currentStep,
+    canContinue,
+    completed: !!paymentData || terminal?.phase === "approved",
+    busy:
+      submitting ||
+      terminal?.phase === "processing" ||
+      terminal?.phase === "checking",
+  })
+  const selectStep = async (step: number) => {
+    const to = STEP_PATHS[step]
+    if (currentStep === null || !to || !reachable[step]) return
+    if (step > currentStep) {
+      if (to !== "/checkin") goForward(to)
+      return
+    }
+    // Leaving Bezahlen is its "Zurück" (CHK-21): a terminal still waiting
+    // for a card is stopped before anything else happens.
+    if (currentStep === 3) {
+      if (terminal) await abortTerminalPayment()
+      setPaymentChoice(null)
+    }
+    if (!pathname.startsWith(to)) {
+      await navigate({ to, search: kiosk ? { kiosk: "" } : {} })
+    }
+  }
 
   // "Von vorne beginnen" is a menu entry, but its confirm dialog lives here
   // so it survives the menu closing (and answers the kiosk chrome).
@@ -292,7 +339,13 @@ function WizardChrome({
           <h1 className="text-[26px] sm:text-[37px] font-extrabold tracking-[-0.01em] mb-6">
             Self-Checkout
           </h1>
-          {currentStep != null && <CheckoutProgress currentStep={currentStep} />}
+          {currentStep != null && (
+            <CheckoutProgress
+              currentStep={currentStep}
+              reachable={reachable}
+              onSelect={(step) => void selectStep(step)}
+            />
+          )}
           <StaleCheckoutBanner />
           <Outlet />
         </div>

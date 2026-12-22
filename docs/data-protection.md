@@ -23,7 +23,7 @@ the map wins on conflict):
 | Account (name, email, address) | `users`, Firebase Auth | Contract | Until erasure |
 | Saved persons — companions an account holder saved for the next check-in (name, user type; issue #605) | `users/{uid}/savedPersons` | Contract | Until the holder removes them or the account is erased |
 | NFC badge (tag UID) | `tokens`, `items.tokenId` | Contract | Until erasure |
-| Visits incl. guests' names/emails; admin cancellation reason (ADR-0042) | `checkouts` (+ `persons[]`) | Contract | 3 years (cancelled visits age out the same way) |
+| Visits incl. guests' names/emails; admin cancellation reason (ADR-0042) | `checkouts` (+ `persons[]`) | Contract | 3 years after the close (cancelled visits age out the same way; one its person cancelled before any close, 3 years after it was opened) |
 | Machine usage | `usage_machine` | Contract | 3 years |
 | Invoices incl. cancellation / correction reasons (ADR-0042) | `bills` | Contract | 3 years |
 

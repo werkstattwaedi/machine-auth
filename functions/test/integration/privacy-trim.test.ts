@@ -265,6 +265,39 @@ describe("privacy trim (integration)", function () {
     expect(outcome.counts.audit_log).to.equal(1);
   });
 
+  it("trims visits their person cancelled by created, without a watermark (#872)", async () => {
+    // No closedAt, no bill. An admin-cancelled visit (ADR-0042) has a
+    // closedAt and ages by it, however old its `created` is.
+    const cancelled = async (id: string, created: string, extra = {}) => {
+      await db.doc(`checkouts/${id}`).set({
+        userId: db.doc("users/u1"),
+        status: "cancelled",
+        cancelledAt: ts(created),
+        cancelledBy: "u1",
+        created: ts(created),
+        persons: [],
+        ...extra,
+      });
+    };
+    await cancelled("co-self-old", "2022-12-31T23:59:59Z");
+    await cancelled("co-self-boundary", "2023-01-01T00:00:00Z");
+    await cancelled("co-admin", "2022-12-31T10:00:00Z", {
+      closedAt: ts("2023-01-02T10:00:00Z"),
+    });
+    await cancelled("co-admin-old", "2022-05-01T10:00:00Z", {
+      closedAt: ts("2022-05-01T12:00:00Z"),
+    });
+    await seedFreshWatermarks();
+
+    const dry = await trimBefore(CUTOFF, { db }, { dryRun: true });
+    expect(dry.counts["checkouts"]).to.equal(2);
+    const outcome = await trimBefore(CUTOFF, { db });
+    expect(outcome.counts["checkouts"]).to.equal(2);
+    expect(outcome.skippedUnexported).to.equal(0);
+    const left = (await db.collection("checkouts").get()).docs.map((d) => d.id);
+    expect(left).to.have.members(["co-self-boundary", "co-admin"]);
+  });
+
   it("finishes a crashed PDF move (archive object already present)", async () => {
     await seedGraph();
     await seedFreshWatermarks();

@@ -417,6 +417,37 @@ describe("Usage page", () => {
     expect(screen.getByText("45 min")).toBeInTheDocument()
   })
 
+  it("leaves out a visit its person cancelled (ACC-12)", async () => {
+    const user = userEvent.setup()
+    const visit = {
+      userId: fakeDb.doc("users", "user1"),
+      created: new Date("2025-06-10T14:00:00"),
+      billRef: null,
+    }
+    fakeDb.setDoc(fakeDb.doc("checkouts", "co-closed"), {
+      ...visit,
+      status: "closed",
+      closedAt: new Date("2025-06-10T15:30:00"),
+      summary: { totalPrice: 45 },
+      workshopsVisited: ["holz"],
+    })
+    fakeDb.setDoc(fakeDb.doc("checkouts", "co-cancelled"), {
+      ...visit,
+      status: "cancelled",
+      cancelledAt: new Date("2025-06-10T14:05:00"),
+      workshopsVisited: ["metall"],
+    })
+
+    renderUsagePage()
+
+    await waitFor(() => {
+      expect(screen.getByText("Nutzungsverlauf")).toBeInTheDocument()
+    })
+    await user.click(screen.getByRole("button", { name: /Werkstatt-Besuche/ }))
+    expect(screen.getAllByText("Holz").length).toBeGreaterThan(0)
+    expect(screen.queryByText("Metall")).not.toBeInTheDocument()
+  })
+
   it("shows all visited workshops as chips in the wide table row (no +N collapse)", async () => {
     const user = userEvent.setup()
     fakeDb.setDoc(fakeDb.doc("checkouts", "co-multi"), {

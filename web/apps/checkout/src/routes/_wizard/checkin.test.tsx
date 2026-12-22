@@ -20,7 +20,15 @@
  */
 
 import { describe, it, expect, vi, beforeAll, afterEach } from "vitest"
-import { render, screen, cleanup, fireEvent, waitFor, act } from "@testing-library/react"
+import {
+  render,
+  screen,
+  cleanup,
+  fireEvent,
+  waitFor,
+  within,
+  act,
+} from "@testing-library/react"
 import {
   getKioskSessionState,
   startPendingVisit,
@@ -69,6 +77,16 @@ vi.mock("@modules/lib/token-auth", () => ({
   getKioskTokenUser: () => mockProfile.current,
 }))
 
+const mockCancelVisit = vi.fn()
+vi.mock("@modules/lib/firebase-context", () => ({ useFunctions: () => ({}) }))
+vi.mock("@modules/lib/rpc", () => ({
+  rpcCallable: (_functions: unknown, group: string, method: string) =>
+    (payload: unknown) => mockCancelVisit(`${group}.${method}`, payload),
+}))
+vi.mock("firebase/functions", () => ({
+  httpsCallable: () => () => Promise.resolve({ data: { ok: true } }),
+}))
+
 // The embedded account sign-in needs the full Auth/Firebase provider stack
 // (covered by its own checkin-signin tests); stub it here.
 vi.mock("@/components/checkout/checkin-signin", () => ({
@@ -100,7 +118,14 @@ interface CtxOverrides {
   isAnonymous: boolean
   kiosk: boolean
   identifiedByBadge?: boolean
-  openCheckout?: { id: string; usageType: string } | null
+  openCheckout?: {
+    id: string
+    usageType: string
+    created?: { toDate(): Date }
+  } | null
+  openCheckoutLoading?: boolean
+  items?: unknown[]
+  itemsLoading?: boolean
   persistPersons?: ReturnType<typeof vi.fn>
   saveCompanions?: ReturnType<typeof vi.fn>
 }
@@ -110,6 +135,9 @@ function buildCtx({
   kiosk,
   identifiedByBadge = false,
   openCheckout = null,
+  openCheckoutLoading = false,
+  items = [],
+  itemsLoading = false,
   persistPersons = vi.fn().mockResolvedValue(undefined),
   saveCompanions = vi.fn().mockResolvedValue(linkedPersons),
 }: CtxOverrides) {
@@ -126,10 +154,14 @@ function buildCtx({
     identifiedUserRef: isAnonymous ? null : { id: "u1" },
     isMember: false,
     openCheckout,
-    openCheckoutLoading: false,
+    checkoutId: openCheckout?.id ?? null,
+    openCheckoutLoading,
+    items,
+    itemsLoading,
     tagAuthLoading: false,
     tagAuthError: null,
     startOver: vi.fn().mockResolvedValue(undefined),
+    resetWizard: vi.fn().mockResolvedValue(undefined),
     persistPersons,
     saveCompanions,
     savedPersons: [],
@@ -162,6 +194,7 @@ afterEach(() => {
   mockNavigate.mockReset()
   mockToastSuccess.mockReset()
   mockToastError.mockReset()
+  mockCancelVisit.mockReset()
   mockSearch.current = {}
   mockBridge.available = false
   mockProfile.current = COMPLETE_PROFILE
@@ -189,6 +222,32 @@ describe("CheckinRoute — kiosk 'Besuch starten' gating (issue #467)", () => {
     renderCheckin({ isAnonymous: true, kiosk: false })
     expect(screen.queryByRole("button", { name: /Besuch starten/ })).toBeNull()
     expect(screen.getByRole("button", { name: /^Weiter$/ })).toBeTruthy()
+  })
+})
+
+// A tap before the open checkout is known would create a second one.
+describe("CheckinRoute — while the open checkout is loading", () => {
+  const loading = { isAnonymous: false, openCheckoutLoading: true }
+
+  it("holds both kiosk start buttons", () => {
+    const { ctx } = renderCheckin({ ...loading, kiosk: true })
+    for (const name of [/Besuch starten/, /Material erfassen/]) {
+      const button = screen.getByRole("button", { name }) as HTMLButtonElement
+      expect(button.disabled).toBe(true)
+      fireEvent.click(button)
+    }
+    expect(ctx.saveCompanions).not.toHaveBeenCalled()
+  })
+
+  it("holds 'Weiter' on an own device", () => {
+    renderCheckin({ ...loading, kiosk: false })
+    const button = screen.getByRole("button", { name: /^Weiter$/ })
+    expect((button as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it("lets the person go ahead once it is known", () => {
+    renderCheckin({ ...loading, openCheckoutLoading: false, kiosk: true })
+    expect((startButton() as HTMLButtonElement).disabled).toBe(false)
   })
 })
 
@@ -399,5 +458,156 @@ describe("CheckinRoute — start-screen toast (issue #732)", () => {
     renderCheckin({ isAnonymous: true, kiosk: true })
     expect(mockToastSuccess).not.toHaveBeenCalled()
     expect(mockNavigate).not.toHaveBeenCalled()
+  })
+})
+
+describe("CheckinRoute — the running visit (#872)", () => {
+  const visit = {
+    id: "c1",
+    usageType: "regular",
+    created: { toDate: () => new Date() },
+  }
+  const badge = { isAnonymous: false, kiosk: true, openCheckout: visit }
+  const cancelButton = () =>
+    screen.queryByRole("button", { name: "Besuch stornieren" })
+  const toCheckOut = () => screen.queryByRole("button", { name: /Zum Check Out/ })
+
+  it.each([
+    ["nothing recorded", { items: [] }, { disabled: false, checkOut: false }],
+    ["something recorded", { items: [{}] }, { disabled: true, checkOut: true }],
+  ])("%s", (_name, over, expected) => {
+    renderCheckin({ ...badge, ...over })
+    expect(cancelButton()?.getAttribute("aria-disabled") === "true").toBe(
+      expected.disabled,
+    )
+    expect(toCheckOut() !== null).toBe(expected.checkOut)
+  })
+
+  it("can't be cancelled before its items are known", () => {
+    renderCheckin({ ...badge, itemsLoading: true })
+    expect(cancelButton()).toHaveProperty("disabled", true)
+    expect(toCheckOut()).toBeNull()
+  })
+
+  it("offers no cancelling without a visit, nor to a guest", () => {
+    renderCheckin({ isAnonymous: false, kiosk: true })
+    expect(cancelButton()).toBeNull()
+    cleanup()
+    renderCheckin({ isAnonymous: true, kiosk: false, openCheckout: visit })
+    expect(cancelButton()).toBeNull()
+  })
+
+  it("an empty purchase-only checkout can be cancelled too", () => {
+    renderCheckin({
+      ...badge,
+      openCheckout: { ...visit, usageType: "materialbezug" },
+    })
+    expect(cancelButton()).toBeTruthy()
+    expect(startButton()).toBeTruthy()
+  })
+
+  it("a guest who comes back sees their persons, not the sign-in", () => {
+    renderCheckin({ isAnonymous: true, kiosk: false, openCheckout: visit })
+    expect(
+      screen.getByTestId("checkin-seg-guest").getAttribute("aria-selected"),
+    ).toBe("true")
+  })
+
+  it("'Zum Check Out' saves the persons, then skips Material", async () => {
+    const { ctx } = renderCheckin({ ...badge, items: [{}] })
+    fireEvent.click(toCheckOut()!)
+    await waitFor(() =>
+      expect(mockNavigate).toHaveBeenCalledWith({
+        to: "/checkout",
+        search: { kiosk: "" },
+      }),
+    )
+    expect(ctx.persistPersons).toHaveBeenCalledTimes(1)
+  })
+
+  function confirmCancel() {
+    fireEvent.click(cancelButton()!)
+    const dialog = screen.getByRole("alertdialog")
+    fireEvent.click(within(dialog).getByRole("button", { name: "Besuch stornieren" }))
+  }
+
+  it("at the kiosk, cancelling resets it with the start screen's toast param", async () => {
+    mockCancelVisit.mockResolvedValue({ data: { cancelled: true } })
+    const { ctx } = renderCheckin(badge)
+    confirmCancel()
+    await waitFor(() =>
+      expect(ctx.startOver).toHaveBeenCalledWith({ cancelledHint: true }),
+    )
+    expect(mockCancelVisit).toHaveBeenCalledExactlyOnceWith(
+      "billingCall.cancelVisit",
+      { checkoutId: "c1" },
+    )
+    expect(ctx.resetWizard).not.toHaveBeenCalled()
+  })
+
+  it("survives the checkout leaving the open query before the answer", async () => {
+    let answer: (v: unknown) => void = () => {}
+    mockCancelVisit.mockReturnValue(new Promise((r) => (answer = r)))
+    const { ctx, rerender } = renderCheckin(badge)
+    confirmCancel()
+    mockUseWizardContext.mockReturnValue({
+      ...ctx,
+      openCheckout: null,
+      checkoutId: null,
+    })
+    const Comp = CapturedComponent!
+    rerender(<Comp />)
+    expect(screen.getByRole("alertdialog")).toBeTruthy()
+    answer({ data: { cancelled: true } })
+    await waitFor(() => expect(ctx.startOver).toHaveBeenCalledOnce())
+  })
+
+  it("on an own device, cancelling returns to a fresh check-in", async () => {
+    mockCancelVisit.mockResolvedValue({ data: { cancelled: true } })
+    const { ctx } = renderCheckin({ ...badge, kiosk: false })
+    confirmCancel()
+    await waitFor(() => expect(ctx.resetWizard).toHaveBeenCalledOnce())
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+    expect(ctx.startOver).not.toHaveBeenCalled()
+  })
+
+  it.each(["not-open", "has-costs", "machine-running", "payment-pending"])(
+    "a refusal (%s) is told in its own words and closes the dialog",
+    async (reason) => {
+      mockCancelVisit.mockRejectedValue(
+        Object.assign(new Error("server internals"), {
+          code: "functions/failed-precondition",
+          details: { reason },
+        }),
+      )
+      const { ctx } = renderCheckin(badge)
+      confirmCancel()
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+      expect(mockToastError).toHaveBeenCalledOnce()
+      const told = mockToastError.mock.calls[0][0]
+      expect(told).not.toContain("server internals")
+      expect(told).not.toContain("erneut versuchen")
+      expect(ctx.startOver).not.toHaveBeenCalled()
+    },
+  )
+
+  it("any other failure keeps the dialog for another try", async () => {
+    mockCancelVisit.mockRejectedValue(new Error("offline"))
+    const { ctx } = renderCheckin(badge)
+    confirmCancel()
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledOnce())
+    expect(screen.getByRole("alertdialog")).toBeTruthy()
+    expect(ctx.startOver).not.toHaveBeenCalled()
+  })
+
+  it("the start screen confirms a cancellation once", () => {
+    mockSearch.current = { kiosk: "", cancelled: "" }
+    renderCheckin({ isAnonymous: true, kiosk: true })
+    expect(mockToastSuccess).toHaveBeenCalledOnce()
+    expect(mockNavigate).toHaveBeenCalledWith({
+      to: "/checkin",
+      search: { kiosk: "" },
+      replace: true,
+    })
   })
 })

@@ -159,6 +159,8 @@
       // stays as the as-billed record; the corrected re-issue is a NEW
       // closed checkout linked via supersededByCheckoutRef. Legacy docs
       // lack the cancellation fields — never filter on `== null`.
+      // Or its own person cancelled it (#872) while it was open with nothing
+      // recorded: no bill, no closedAt, no statsFlushedAt.
       // awaiting_payment (#812, server-only): the Wallee terminal approved,
       // Wallee hasn't confirmed — no bill, no closedAt, not the open visit.
       "status": "open | awaiting_payment | closed | cancelled",
@@ -254,11 +256,12 @@
       "remindersSent": ["timestamp"],
 
       // --- Cancellation / corrected re-issue (ADR-0042). Server-only. ---
-      // Set by the admin `correctCheckouts` callable. A cancelled checkout
+      // Set by the admin `correctCheckouts` callable; `cancelVisit` (#872)
+      // sets only cancelledAt/By on an open one. A corrected checkout
       // keeps status "cancelled" and everything it had; the replacement is
       // a NEW closed checkout with `supersedesCheckoutRef` pointing back.
       "cancelledAt": "timestamp | null",
-      "cancelledBy": "string | null",          // admin uid
+      "cancelledBy": "string | null",          // uid of the admin, or of the visit's own person
       "cancellationReason": "string | null",
       "supersededByCheckoutRef": "DocumentReference | null",
       "supersedesCheckoutRef": "DocumentReference | null",

@@ -1,0 +1,922 @@
+{
+  "version": 4,
+  "about": "Greeting catalog for the kiosk greeting screen (#872). Shown big on a PUBLIC screen: title ~66px (max 2 lines, auto-fit), line ~24px.",
+  "rules": {
+    "selection": "Collect every entry whose `when` matches; keep only the highest tier. Order the kept entries per person by hash(userId + id) — entries with `weight: 2` appear twice in that order (as id and id#2). Pick position n mod k (n = presence day number incl. today, k = length of the ordered list): stable within a day, no repeat on consecutive presence days while the set stays the same, and mixed rather than walked in catalog order. A later tap the same day may match a different set (hour rules) — fine.",
+    "matching": "All keys in `when` must match (AND). A list means any of. {min,max} bounds are inclusive; either may be omitted. `date: [from, to]` is inclusive MM-DD and never wraps the year end. An empty `when` always matches.",
+    "time": "Every day boundary is Europe/Zurich: today, hour, weekday, date, presence days and the hash day. Functions run in UTC — convert.",
+    "name": "{name} = users.firstName, trimmed, as stored (no case changes; 'Hans Peter' stays). If empty: drop ', {name}' / ' {name}' from the title and keep the remaining punctuation ('Hoi!', 'Es Jahr derbii!'). Every title is written 'Text {name}!' or 'Text, {name}!' so this always works. Never use a genitive ({name}s).",
+    "length": "Fixed title text <= 22 characters plus the name; information never only in dialect (the how-to line and the first-badge screen are standard German). Test with a 25-character name ('Maximilian-Alexander Ann').",
+    "style": "Zurich written dialect, `ii` for long i (Ziit, wiiter, derbii, fiin), 'isch', 'gsi', 'hät', 'flüged'. Elision without apostrophe for articles (d Werkstatt, s erschte Mal); 's for the pronoun (gaht's, wird's). Jokes only in rare buckets, gentle statements in frequent ones. Never claim a machine is free or running, never presume a job or a mood, never mention how long someone was away.",
+    "screens": "The fixed firstBadge screen appears on a badge's first greeting screen only when presenceDays == 0; it is not a greeting screen for `event` purposes (a pending membership celebration waits for the next tap). A badge's first greeting screen for anyone with presenceDays > 0 raises event newBadge instead and runs the normal countdown."
+  },
+  "placeholders": {
+    "{name}": "first name (see rules.name)",
+    "{n}": "presence day number including today"
+  },
+  "context": {
+    "hour": "0–23",
+    "weekday": "1 = Monday … 7 = Sunday",
+    "date": "MM-DD",
+    "presenceDays": "days before today on which the person was on a checkout of their own account (any usage type, purchase-only included, cancelled not), each day once",
+    "n": "presenceDays + 1",
+    "topWorkshop": "most frequent workshop over the last 10 presence days (checkouts.workshopsVisited); ties → the most recently visited of the tied; absent with fewer than 3 presence days or no workshop recorded",
+    "milestone": "true when n is one of the listed numbers in the entry",
+    "event": "membership: the first greeting screen since a membership became active whose id was not celebrated yet (renewals keep the id; re-joining after a lapse is a new membership). newBadge: the first greeting screen of this badge (tokenId) for a person with presenceDays > 0.",
+    "courseToday": "OPTIONAL (#842 data): the person has an edoobox course Termin today, as participant or leader",
+    "worldDay": "id of the craft world day today, from worldDays",
+    "weather": "rain | heat | snow | frost for Wädenswil right now; absent without fresh data"
+  },
+  "countdown": "8 s and the how-to line while presenceDays < 5 (i.e. up to and including the 5th presence day); 5 s from the 6th. No greeting line may promise a speed change.",
+  "fixedScreens": {
+    "firstBadge": {
+      "when": "first greeting screen of this badge (tokenId) AND presenceDays == 0; the badge counts as greeted even when 'Nur ausprobiert' is pressed",
+      "title": "Dein Badge funktioniert, {name}!",
+      "line": "So geht's ab jetzt:",
+      "tiles": [
+        [
+          "Reinkommen",
+          "Badge an den Leser halten. Dein Besuch startet nach ein paar Sekunden von selbst."
+        ],
+        [
+          "Werken",
+          "Maschinen gibst du mit dem gleichen Badge frei."
+        ],
+        [
+          "Gehen",
+          "Nochmals badgen. Dann Material erfassen und bezahlen."
+        ]
+      ],
+      "buttons": [
+        "Nur ausprobiert",
+        "Besuch jetzt starten"
+      ],
+      "illustration": "first-badge"
+    },
+    "howtoLine": "So funktioniert's: Beim Reinkommen badgen startet deinen Besuch. Beim Gehen nochmals badgen, dann Material erfassen und bezahlen."
+  },
+  "tiers": {
+    "7": "membership",
+    "6": "new badge for an existing member",
+    "5": "milestones",
+    "4": "course today",
+    "3": "craft world days",
+    "2": "weather",
+    "1": "the everyday pool: default, time of day, weekday, season, workshop (workshop entries weight 2)"
+  },
+  "greetings": [
+    {
+      "id": "membership-1",
+      "tier": 7,
+      "when": {
+        "event": "membership"
+      },
+      "title": "Willkomme im Verein, {name}!",
+      "line": "Schön, dass du jetzt Mitglied bisch.",
+      "illustration": "membership"
+    },
+    {
+      "id": "membership-2",
+      "tier": 7,
+      "when": {
+        "event": "membership"
+      },
+      "title": "Neu im Verein, {name}!",
+      "line": "Mir freued eus, dass du derbii bisch.",
+      "illustration": "membership"
+    },
+    {
+      "id": "new-badge",
+      "tier": 6,
+      "when": {
+        "event": "newBadge"
+      },
+      "title": "Neue Badge, {name}!",
+      "line": "Funktioniert tipptopp.",
+      "illustration": "first-badge"
+    },
+    {
+      "id": "milestone-5",
+      "tier": 5,
+      "when": {
+        "milestone": [
+          5
+        ]
+      },
+      "title": "5. Bsuech, {name}!",
+      "line": "Schön, bisch scho fascht Stammgascht.",
+      "illustration": "milestone"
+    },
+    {
+      "id": "milestone-10",
+      "tier": 5,
+      "when": {
+        "milestone": [
+          10,
+          25
+        ]
+      },
+      "title": "{n}. Bsuech, {name}!",
+      "line": "Schön, bisch so oft da.",
+      "illustration": "milestone"
+    },
+    {
+      "id": "milestone-50",
+      "tier": 5,
+      "when": {
+        "milestone": [
+          50,
+          75
+        ]
+      },
+      "title": "{n}. Bsuech, {name}!",
+      "line": "Merci, dass du so oft da bisch.",
+      "illustration": "milestone"
+    },
+    {
+      "id": "milestone-100",
+      "tier": 5,
+      "when": {
+        "milestone": [
+          100,
+          150,
+          200,
+          250,
+          300,
+          400,
+          500
+        ]
+      },
+      "title": "{n}. Bsuech, {name}!",
+      "line": "Du ghörsch eifach dezue.",
+      "illustration": "milestone"
+    },
+    {
+      "id": "course-1",
+      "deferred": "#895",
+      "tier": 4,
+      "when": {
+        "courseToday": true
+      },
+      "title": "Schöne Kurs hüt, {name}!",
+      "line": "Schön, bisch hüt derbii.",
+      "illustration": "kurs",
+      "optional": true
+    },
+    {
+      "id": "day-keramik",
+      "tier": 3,
+      "when": {
+        "worldDay": "keramik"
+      },
+      "title": "Hoi {name}!",
+      "line": "Hüt isch Welttag vo de Keramik.",
+      "illustration": "tag-keramik"
+    },
+    {
+      "id": "day-holz",
+      "tier": 3,
+      "when": {
+        "worldDay": "holz"
+      },
+      "title": "Hoi {name}!",
+      "line": "Hüt isch Welttag vom Holz.",
+      "illustration": "tag-holz"
+    },
+    {
+      "id": "day-kunst",
+      "tier": 3,
+      "when": {
+        "worldDay": "kunst"
+      },
+      "title": "Sali {name}!",
+      "line": "Hüt isch Welttag vo de Kunscht.",
+      "illustration": "tag-kunst"
+    },
+    {
+      "id": "day-idee",
+      "tier": 3,
+      "when": {
+        "worldDay": "idee"
+      },
+      "title": "Hoi {name}!",
+      "line": "Tag vo de Kreativität. Häsch e Idee?",
+      "illustration": "tag-idee"
+    },
+    {
+      "id": "day-licht",
+      "tier": 3,
+      "when": {
+        "worldDay": "licht"
+      },
+      "title": "Sali {name}!",
+      "line": "Hüt isch Tag vom Liecht.",
+      "illustration": "tag-licht"
+    },
+    {
+      "id": "day-handwerk",
+      "active": false,
+      "tier": 3,
+      "when": {
+        "worldDay": "handwerk"
+      },
+      "title": "Hoi {name}!",
+      "line": "Hüt isch Welttag vom Handwerk.",
+      "illustration": "tag-handwerk"
+    },
+    {
+      "id": "day-stricken",
+      "tier": 3,
+      "when": {
+        "worldDay": "stricken"
+      },
+      "title": "Sali {name}!",
+      "line": "Hüt lismed all dusse. Oder bi eus.",
+      "illustration": "tag-stricken"
+    },
+    {
+      "id": "day-stein",
+      "tier": 3,
+      "when": {
+        "worldDay": "stein"
+      },
+      "title": "Hoi {name}!",
+      "line": "Was steckt hüt im Stei?",
+      "illustration": "tag-stein"
+    },
+    {
+      "id": "day-reparatur",
+      "tier": 3,
+      "when": {
+        "worldDay": "reparatur"
+      },
+      "title": "Hoi {name}!",
+      "line": "Flicke statt furtrüehre.",
+      "illustration": "tag-reparatur"
+    },
+    {
+      "id": "day-freiwillige",
+      "tier": 3,
+      "when": {
+        "worldDay": "freiwillige"
+      },
+      "title": "Hoi {name}!",
+      "line": "Merci allne, wo mithälfed.",
+      "illustration": "tag-freiwillige"
+    },
+    {
+      "id": "weather-rain",
+      "tier": 2,
+      "when": {
+        "weather": "rain"
+      },
+      "title": "Hoi {name}!",
+      "line": "Dusse rägnets, dinne isch es troche.",
+      "illustration": "regen"
+    },
+    {
+      "id": "weather-heat",
+      "tier": 2,
+      "when": {
+        "weather": "heat"
+      },
+      "title": "Sali {name}!",
+      "line": "Heiss hüt. Trink gnueg!",
+      "illustration": "hitze"
+    },
+    {
+      "id": "weather-snow",
+      "tier": 2,
+      "when": {
+        "weather": "snow"
+      },
+      "title": "Hoi {name}!",
+      "line": "Es schneit! Schön, bisch da.",
+      "illustration": "schnee"
+    },
+    {
+      "id": "weather-frost",
+      "tier": 2,
+      "when": {
+        "weather": "frost"
+      },
+      "title": "Sali {name}!",
+      "line": "Dusse gfrürts. Chum ine!",
+      "illustration": "frost"
+    },
+    {
+      "id": "default-1",
+      "tier": 1,
+      "when": {},
+      "title": "Hoi {name}!",
+      "line": "Schön, bisch da.",
+      "illustration": "default"
+    },
+    {
+      "id": "default-2",
+      "tier": 1,
+      "when": {},
+      "title": "Sali {name}!",
+      "line": "Viel Spass i de Werkstatt.",
+      "illustration": "default"
+    },
+    {
+      "id": "default-3",
+      "tier": 1,
+      "when": {},
+      "title": "Hallo {name}!",
+      "line": "Was entstaht hüt?",
+      "illustration": "default"
+    },
+    {
+      "id": "default-6",
+      "tier": 1,
+      "when": {},
+      "title": "Ciao {name}!",
+      "line": "Häsch e Idee mitbracht?",
+      "illustration": "default"
+    },
+    {
+      "id": "default-8",
+      "tier": 1,
+      "when": {},
+      "title": "Hoi {name}!",
+      "line": "Los gaht's!",
+      "illustration": "default"
+    },
+    {
+      "id": "early-1",
+      "tier": 1,
+      "when": {
+        "hour": {
+          "min": 5,
+          "max": 8
+        }
+      },
+      "title": "Guete Morge, {name}!",
+      "line": "Früeh dra hüt.",
+      "illustration": "default"
+    },
+    {
+      "id": "early-2",
+      "tier": 1,
+      "when": {
+        "hour": {
+          "min": 5,
+          "max": 8
+        }
+      },
+      "title": "Morge, {name}!",
+      "line": "Mit früschem Chopf a d Arbet.",
+      "illustration": "default"
+    },
+    {
+      "id": "morning-1",
+      "tier": 1,
+      "when": {
+        "hour": {
+          "min": 9,
+          "max": 10
+        }
+      },
+      "title": "Guete Morge, {name}!",
+      "line": "Uf en guete Werkstatt-Tag.",
+      "illustration": "default"
+    },
+    {
+      "id": "noon-1",
+      "tier": 1,
+      "when": {
+        "hour": {
+          "min": 12,
+          "max": 13
+        }
+      },
+      "title": "Mahlziit, {name}!",
+      "line": "Bereit für de Nomittag?",
+      "illustration": "default"
+    },
+    {
+      "id": "afternoon-1",
+      "tier": 1,
+      "when": {
+        "hour": {
+          "min": 14,
+          "max": 16
+        }
+      },
+      "title": "Hoi {name}!",
+      "line": "Schöne Nomittag i de Werkstatt.",
+      "illustration": "default"
+    },
+    {
+      "id": "evening-1",
+      "tier": 1,
+      "when": {
+        "hour": {
+          "min": 17,
+          "max": 20
+        },
+        "weekday": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ]
+      },
+      "title": "Guete Abig, {name}!",
+      "line": "Ziit fürs Abigprojekt.",
+      "illustration": "default"
+    },
+    {
+      "id": "evening-2",
+      "tier": 1,
+      "when": {
+        "hour": {
+          "min": 17,
+          "max": 20
+        }
+      },
+      "title": "Nabig, {name}!",
+      "line": "Schön, bisch am Abig no cho.",
+      "illustration": "default"
+    },
+    {
+      "id": "late-1",
+      "tier": 1,
+      "when": {
+        "hour": {
+          "min": 21,
+          "max": 23
+        }
+      },
+      "title": "Nabig, {name}!",
+      "line": "No es Stündli Werkstatt?",
+      "illustration": "default"
+    },
+    {
+      "id": "monday",
+      "tier": 1,
+      "when": {
+        "weekday": [
+          1
+        ]
+      },
+      "title": "Hoi {name}!",
+      "line": "En guete Start i d Wuche.",
+      "illustration": "default"
+    },
+    {
+      "id": "friday",
+      "tier": 1,
+      "when": {
+        "weekday": [
+          5
+        ],
+        "hour": {
+          "min": 15
+        }
+      },
+      "title": "Hoi {name}!",
+      "line": "En schöne Start is Wuchenänd!",
+      "illustration": "default"
+    },
+    {
+      "id": "saturday",
+      "tier": 1,
+      "when": {
+        "weekday": [
+          6
+        ]
+      },
+      "title": "Sali {name}!",
+      "line": "Samschtig isch Werkstatt-Tag.",
+      "illustration": "default"
+    },
+    {
+      "id": "sunday",
+      "tier": 1,
+      "when": {
+        "weekday": [
+          7
+        ]
+      },
+      "title": "Schöne Sunntig, {name}!",
+      "line": "Ziit für es Sunntigsprojekt.",
+      "illustration": "default"
+    },
+    {
+      "id": "spring-1",
+      "tier": 1,
+      "when": {
+        "date": [
+          "03-20",
+          "05-31"
+        ]
+      },
+      "title": "Hoi {name}!",
+      "line": "Früehlig – Ziit für Neus.",
+      "illustration": "default"
+    },
+    {
+      "id": "spring-2",
+      "tier": 1,
+      "when": {
+        "date": [
+          "03-20",
+          "05-31"
+        ]
+      },
+      "title": "Sali {name}!",
+      "line": "Früehligsprojekt?",
+      "illustration": "default"
+    },
+    {
+      "id": "summer-1",
+      "tier": 1,
+      "when": {
+        "date": [
+          "06-21",
+          "08-31"
+        ]
+      },
+      "title": "Hoi {name}!",
+      "line": "Schöne Summer i de Werkstatt.",
+      "illustration": "default"
+    },
+    {
+      "id": "summer-2",
+      "tier": 1,
+      "when": {
+        "date": [
+          "06-21",
+          "08-31"
+        ]
+      },
+      "title": "Sali {name}!",
+      "line": "Summerprojekt?",
+      "illustration": "default"
+    },
+    {
+      "id": "autumn-1",
+      "tier": 1,
+      "when": {
+        "date": [
+          "09-22",
+          "11-30"
+        ]
+      },
+      "title": "Hoi {name}!",
+      "line": "Herbscht isch Werkstatt-Ziit.",
+      "illustration": "default"
+    },
+    {
+      "id": "autumn-2",
+      "tier": 1,
+      "when": {
+        "date": [
+          "09-22",
+          "11-30"
+        ]
+      },
+      "title": "Sali {name}!",
+      "line": "Schöne Herbscht.",
+      "illustration": "default"
+    },
+    {
+      "id": "holz-1",
+      "tier": 1,
+      "when": {
+        "topWorkshop": "holz"
+      },
+      "title": "Sali {name}!",
+      "line": "Es schmöckt scho nach Holz.",
+      "illustration": "holz",
+      "weight": 2
+    },
+    {
+      "id": "holz-2",
+      "tier": 1,
+      "when": {
+        "topWorkshop": "holz"
+      },
+      "title": "Hallo {name}!",
+      "line": "Hüt flüged wieder Spän.",
+      "illustration": "holz",
+      "weight": 2
+    },
+    {
+      "id": "holz-3",
+      "tier": 1,
+      "when": {
+        "topWorkshop": "holz"
+      },
+      "title": "Hoi {name}!",
+      "line": "Hoble, schliife, staune.",
+      "illustration": "holz",
+      "weight": 2
+    },
+    {
+      "id": "metall-1",
+      "tier": 1,
+      "when": {
+        "topWorkshop": "metall"
+      },
+      "title": "Hoi {name}!",
+      "line": "Hüt sprüehed Funke.",
+      "illustration": "metall",
+      "weight": 2
+    },
+    {
+      "id": "metall-2",
+      "tier": 1,
+      "when": {
+        "topWorkshop": "metall"
+      },
+      "title": "Sali {name}!",
+      "line": "Schwiisse, dräie, feile?",
+      "illustration": "metall",
+      "weight": 2
+    },
+    {
+      "id": "metall-3",
+      "tier": 1,
+      "when": {
+        "topWorkshop": "metall"
+      },
+      "title": "Hallo {name}!",
+      "line": "Was entstaht hüt us Metall?",
+      "illustration": "metall",
+      "weight": 2
+    },
+    {
+      "id": "keramik-1",
+      "tier": 1,
+      "when": {
+        "topWorkshop": "keramik"
+      },
+      "title": "Hoi {name}!",
+      "line": "De Ton isch parat.",
+      "illustration": "keramik",
+      "weight": 2
+    },
+    {
+      "id": "keramik-2",
+      "tier": 1,
+      "when": {
+        "topWorkshop": "keramik"
+      },
+      "title": "Sali {name}!",
+      "line": "Händ im Ton, Chopf frei.",
+      "illustration": "keramik",
+      "weight": 2
+    },
+    {
+      "id": "keramik-3",
+      "tier": 1,
+      "when": {
+        "topWorkshop": "keramik"
+      },
+      "title": "Hallo {name}!",
+      "line": "Was wird hüt gformt?",
+      "illustration": "keramik",
+      "weight": 2
+    },
+    {
+      "id": "textil-1",
+      "tier": 1,
+      "when": {
+        "topWorkshop": "textil"
+      },
+      "title": "Hoi {name}!",
+      "line": "Stoff, Fade, los gaht's!",
+      "illustration": "textil",
+      "weight": 2
+    },
+    {
+      "id": "textil-2",
+      "tier": 1,
+      "when": {
+        "topWorkshop": "textil"
+      },
+      "title": "Sali {name}!",
+      "line": "Stich für Stich.",
+      "illustration": "textil",
+      "weight": 2
+    },
+    {
+      "id": "textil-3",
+      "tier": 1,
+      "when": {
+        "topWorkshop": "textil"
+      },
+      "title": "Hallo {name}!",
+      "line": "Was entstaht hüt us Stoff?",
+      "illustration": "textil",
+      "weight": 2
+    },
+    {
+      "id": "glas-1",
+      "tier": 1,
+      "when": {
+        "topWorkshop": "glas"
+      },
+      "title": "Hoi {name}!",
+      "line": "S Glas wartet uf dini Idee.",
+      "illustration": "glas-perle",
+      "weight": 2
+    },
+    {
+      "id": "glas-2",
+      "tier": 1,
+      "when": {
+        "topWorkshop": "glas"
+      },
+      "title": "Sali {name}!",
+      "line": "Hüt wird's farbig.",
+      "illustration": "glas-perle",
+      "weight": 2
+    },
+    {
+      "id": "glas-3",
+      "tier": 1,
+      "when": {
+        "topWorkshop": "glas"
+      },
+      "title": "Hallo {name}!",
+      "line": "Glas, Liecht und Farb.",
+      "illustration": "glas-perle",
+      "weight": 2
+    },
+    {
+      "id": "stein-1",
+      "tier": 1,
+      "when": {
+        "topWorkshop": "stein"
+      },
+      "title": "Hoi {name}!",
+      "line": "Stei für Stei.",
+      "illustration": "stein-schleifen",
+      "weight": 2
+    },
+    {
+      "id": "stein-2",
+      "tier": 1,
+      "when": {
+        "topWorkshop": "stein"
+      },
+      "title": "Sali {name}!",
+      "line": "Was steckt im Stei?",
+      "illustration": "stein-schleifen",
+      "weight": 2
+    },
+    {
+      "id": "stein-3",
+      "tier": 1,
+      "when": {
+        "topWorkshop": "stein"
+      },
+      "title": "Hallo {name}!",
+      "line": "Schliife, strahle, forme.",
+      "illustration": "stein-schleifen",
+      "weight": 2
+    },
+    {
+      "id": "schmuck-1",
+      "tier": 1,
+      "when": {
+        "topWorkshop": "schmuck"
+      },
+      "title": "Hoi {name}!",
+      "line": "Mit ruehiger Hand.",
+      "illustration": "schmuck",
+      "weight": 2
+    },
+    {
+      "id": "schmuck-2",
+      "tier": 1,
+      "when": {
+        "topWorkshop": "schmuck"
+      },
+      "title": "Sali {name}!",
+      "line": "Chliini Teil, grossi Freud.",
+      "illustration": "schmuck",
+      "weight": 2
+    },
+    {
+      "id": "schmuck-3",
+      "tier": 1,
+      "when": {
+        "topWorkshop": "schmuck"
+      },
+      "title": "Hallo {name}!",
+      "line": "Hüt wird's fiin.",
+      "illustration": "schmuck",
+      "weight": 2
+    },
+    {
+      "id": "malen-1",
+      "tier": 1,
+      "when": {
+        "topWorkshop": "malen"
+      },
+      "title": "Hoi {name}!",
+      "line": "Pinsel parat?",
+      "illustration": "malen",
+      "weight": 2
+    },
+    {
+      "id": "malen-2",
+      "tier": 1,
+      "when": {
+        "topWorkshop": "malen"
+      },
+      "title": "Sali {name}!",
+      "line": "Farb uf d Liiwand.",
+      "illustration": "malen",
+      "weight": 2
+    },
+    {
+      "id": "malen-3",
+      "tier": 1,
+      "when": {
+        "topWorkshop": "malen"
+      },
+      "title": "Hallo {name}!",
+      "line": "Was malsch hüt?",
+      "illustration": "malen",
+      "weight": 2
+    },
+    {
+      "id": "maker-1",
+      "tier": 1,
+      "when": {
+        "topWorkshop": "makerspace"
+      },
+      "title": "Hoi {name}!",
+      "line": "Bereit zum Tüftle?",
+      "illustration": "makerspace",
+      "weight": 2
+    },
+    {
+      "id": "maker-2",
+      "tier": 1,
+      "when": {
+        "topWorkshop": "makerspace"
+      },
+      "title": "Sali {name}!",
+      "line": "Vom Pixel zum Ding.",
+      "illustration": "makerspace",
+      "weight": 2
+    },
+    {
+      "id": "maker-3",
+      "tier": 1,
+      "when": {
+        "topWorkshop": "makerspace"
+      },
+      "title": "Hallo {name}!",
+      "line": "Drucke, lasere, löte?",
+      "illustration": "makerspace",
+      "weight": 2
+    }
+  ],
+  "worldDays": {
+    "keramik": {
+      "date": "03-12"
+    },
+    "holz": {
+      "date": "03-21"
+    },
+    "kunst": {
+      "date": "04-15"
+    },
+    "idee": {
+      "date": "04-21"
+    },
+    "licht": {
+      "date": "05-16"
+    },
+    "handwerk": {
+      "date": "06-10",
+      "unconfirmed": "10 June (one calendar site) or 15 October (Mario)"
+    },
+    "stricken": {
+      "month": 6,
+      "weekday": 6,
+      "nth": 2
+    },
+    "stein": {
+      "date": "10-06"
+    },
+    "reparatur": {
+      "month": 10,
+      "weekday": 6,
+      "nth": 3
+    },
+    "freiwillige": {
+      "date": "12-05"
+    }
+  }
+}

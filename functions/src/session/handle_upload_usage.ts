@@ -323,71 +323,53 @@ async function accumulateForUser(
         : variantUnitPrice.default)
     : 0;
 
-  // Find or create open checkout
-  const checkoutsQuery = await db.collection("checkouts")
-    .where("userId", "==", userRef)
-    .where("status", "==", "open")
-    .limit(1)
-    .get();
-
-  let checkoutRef: DocumentReference;
-  if (checkoutsQuery.empty) {
-    checkoutRef = db.collection("checkouts").doc();
-    await checkoutRef.set({
-      userId: userRef,
-      status: "open",
-      usageType: ownerUsageType,
-      created: Timestamp.now(),
-      workshopsVisited: [workshop],
-      persons: [],
-      modifiedBy: null,
-      modifiedAt: Timestamp.now(),
-    });
-    logger.info("Created open checkout for user", { userId, checkoutId: checkoutRef.id });
-  } else {
-    checkoutRef = checkoutsQuery.docs[0].ref;
-    // Ensure workshop is in workshopsVisited
-    const checkoutData = checkoutsQuery.docs[0].data();
-    const visited: string[] = checkoutData.workshopsVisited || [];
-    if (!visited.includes(workshop)) {
-      await checkoutRef.update({
-        workshopsVisited: FieldValue.arrayUnion(workshop),
-        modifiedAt: Timestamp.now(),
-      });
-    }
-    if (ownerSwitchForMachineTime(checkoutData as CheckoutEntity, ownerUsageType)) {
-      await switchOwnerForMachineTime(db, checkoutRef, ownerUsageType);
-    }
-  }
-
-  // Find existing checkout item for this catalog entry
-  const itemsQuery = await checkoutRef.collection("items")
-    .where("catalogId", "==", catalogRef)
-    .limit(1)
-    .get();
-
-  // Sum all usage_machine hours for this user + catalog entry (across all machines that share this template)
-  // Find all machines that use this catalog template
+  // All machines sharing this catalog template: their sessions add up in one
+  // row.
   const machinesWithTemplate = await db.collection("machine")
     .where("checkoutTemplateId", "==", catalogRef)
     .get();
-
   const machineRefs = machinesWithTemplate.docs.map(d => d.ref);
 
-  // Query all unlinked usage for this user across machines sharing this catalog template
-  // Firestore 'in' operator supports max 30 values per query
-  const unlinkedDocs: QueryDocumentSnapshot[] = [];
-  let totalHours = 0;
-  for (let i = 0; i < machineRefs.length; i += 30) {
-    const chunk = machineRefs.slice(i, i + 30);
-    const usageQuery = await db.collection("usage_machine")
-      .where("userId", "==", userRef)
-      .where("machine", "in", chunk)
-      .where("checkoutItemRef", "==", null)
-      .get();
+  // One transaction from finding the open checkout to linking the sessions:
+  // the person can cancel (or close) the visit meanwhile, and machine time
+  // must not land on a checkout that is no longer open — the retry then finds
+  // none and opens a new one (CHK-44). It also re-reads `persons`, which the
+  // check-in screen writes too.
+  const result = await db.runTransaction(async (tx) => {
+    // --- reads (all before any write) ---
+    const checkoutsQuery = await tx.get(
+      db.collection("checkouts")
+        .where("userId", "==", userRef)
+        .where("status", "==", "open")
+        .limit(1),
+    );
+    const existing = checkoutsQuery.empty ? null : checkoutsQuery.docs[0];
+    const checkoutRef = existing?.ref ?? db.collection("checkouts").doc();
 
-    for (const usageDoc of usageQuery.docs) {
-      unlinkedDocs.push(usageDoc);
+    const itemsQuery = existing
+      ? await tx.get(
+        checkoutRef.collection("items").where("catalogId", "==", catalogRef).limit(1),
+      )
+      : null;
+    const existingItem = itemsQuery?.docs[0] ?? null;
+
+    // Firestore 'in' operator supports max 30 values per query
+    const unlinkedDocs: QueryDocumentSnapshot[] = [];
+    for (let i = 0; i < machineRefs.length; i += 30) {
+      const usageQuery = await tx.get(
+        db.collection("usage_machine")
+          .where("userId", "==", userRef)
+          .where("machine", "in", machineRefs.slice(i, i + 30))
+          .where("checkoutItemRef", "==", null),
+      );
+      unlinkedDocs.push(...usageQuery.docs);
+    }
+    // A concurrent upload for the same person already took these sessions
+    // along; opening a checkout for no time would bill a visit fee.
+    if (unlinkedDocs.length === 0) return null;
+
+    let totalHours = 0;
+    for (const usageDoc of unlinkedDocs) {
       const data = usageDoc.data();
       // Prefer the frozen billableSeconds (in-use time for activity-tracked
       // machines). Legacy docs predate the field → fall back to wall-clock.
@@ -401,55 +383,89 @@ async function accumulateForUser(
       }
       totalHours += billableSeconds / (60 * 60);
     }
-  }
+    // Round to 2 decimal places
+    totalHours = Math.round(totalHours * 100) / 100;
+    const totalPrice = Math.round(totalHours * unitPrice * 100) / 100;
 
-  // Round to 2 decimal places
-  totalHours = Math.round(totalHours * 100) / 100;
-  const totalPrice = Math.round(totalHours * unitPrice * 100) / 100;
+    // --- writes ---
+    const now = Timestamp.now();
+    let ownerSwitch: ReturnType<typeof ownerSwitchForMachineTime> = null;
+    if (!existing) {
+      tx.set(checkoutRef, {
+        userId: userRef,
+        status: "open",
+        usageType: ownerUsageType,
+        created: now,
+        workshopsVisited: [workshop],
+        persons: [],
+        modifiedBy: null,
+        modifiedAt: now,
+      });
+    } else {
+      ownerSwitch = ownerSwitchForMachineTime(
+        existing.data() as CheckoutEntity,
+        ownerUsageType,
+      );
+      // Written even when neither field changes: it makes the new time a
+      // change of the checkout itself, so a concurrent cancellation or close
+      // conflicts on the document and not only on its items.
+      tx.update(checkoutRef, {
+        workshopsVisited: FieldValue.arrayUnion(workshop),
+        ...(ownerSwitch ?? {}),
+        modifiedAt: now,
+      });
+    }
 
-  let itemRef: DocumentReference;
-  if (itemsQuery.empty) {
-    itemRef = await checkoutRef.collection("items").add({
-      workshop,
-      description: catalogData.name,
-      origin: "nfc",
-      // NFC usage is always machine usage (issue #105).
-      type: "machine",
-      catalogId: catalogRef,
-      variantId,
-      pricingModel,
-      created: Timestamp.now(),
-      quantity: totalHours,
-      unitPrice,
+    const itemRef = existingItem?.ref ?? checkoutRef.collection("items").doc();
+    if (existingItem) {
+      // Add previously linked hours to the new unlinked hours
+      const existingHours = existingItem.data().quantity ?? 0;
+      const combinedHours = Math.round((existingHours + totalHours) * 100) / 100;
+      tx.update(itemRef, {
+        quantity: combinedHours,
+        totalPrice: Math.round(combinedHours * unitPrice * 100) / 100,
+      });
+    } else {
+      tx.set(itemRef, {
+        workshop,
+        description: catalogData.name,
+        origin: "nfc",
+        // NFC usage is always machine usage (issue #105).
+        type: "machine",
+        catalogId: catalogRef,
+        variantId,
+        pricingModel,
+        created: now,
+        quantity: totalHours,
+        unitPrice,
+        totalPrice,
+      });
+    }
+
+    for (const usageDoc of unlinkedDocs) {
+      tx.update(usageDoc.ref, { checkoutItemRef: itemRef });
+    }
+    return {
+      checkoutId: checkoutRef.id,
+      createdCheckout: !existing,
+      switchedTo: ownerSwitch?.usageType ?? null,
+      itemId: itemRef.id,
+      totalHours,
       totalPrice,
-    });
-  } else {
-    itemRef = itemsQuery.docs[0].ref;
-    // Add previously linked hours to the new unlinked hours
-    const existingData = itemsQuery.docs[0].data();
-    const existingHours = existingData.quantity ?? 0;
-    const combinedHours = Math.round((existingHours + totalHours) * 100) / 100;
-    const combinedPrice = Math.round(combinedHours * unitPrice * 100) / 100;
-    await itemRef.update({
-      quantity: combinedHours,
-      totalPrice: combinedPrice,
-    });
-  }
-
-  // Link all unlinked usage_machine records to the checkout item
-  const linkBatch = db.batch();
-  for (const usageDoc of unlinkedDocs) {
-    linkBatch.update(usageDoc.ref, { checkoutItemRef: itemRef });
-  }
-  await linkBatch.commit();
-
-  logger.info("Accumulated usage into checkout", {
-    userId,
-    checkoutId: checkoutRef.id,
-    itemId: itemRef.id,
-    totalHours,
-    totalPrice,
+    };
   });
+
+  if (!result) {
+    logger.info("Usage already accumulated by a concurrent upload", { userId });
+    return;
+  }
+  if (result.switchedTo) {
+    logger.info("Machine time switched the owner off Begleitung", {
+      checkoutId: result.checkoutId,
+      usageType: result.switchedTo,
+    });
+  }
+  logger.info("Accumulated usage into checkout", { userId, ...result });
 }
 
 /**
@@ -486,28 +502,4 @@ export function ownerSwitchForMachineTime(
     next.map((p) => ({ usageType: p.usageType, isOwner: isOwner(p) })),
   );
   return { persons: next, usageType };
-}
-
-/**
- * Applies `ownerSwitchForMachineTime` in a transaction: the check-in screen
- * writes `persons` too, so the switch re-reads them instead of overwriting a
- * concurrent edit with the roster read earlier.
- */
-async function switchOwnerForMachineTime(
-  db: Firestore,
-  checkoutRef: DocumentReference,
-  ownerUsageType: UsageType,
-): Promise<void> {
-  await db.runTransaction(async (tx) => {
-    const snap = await tx.get(checkoutRef);
-    const checkout = snap.data() as CheckoutEntity | undefined;
-    if (!checkout || checkout.status !== "open") return;
-    const update = ownerSwitchForMachineTime(checkout, ownerUsageType);
-    if (!update) return;
-    tx.update(checkoutRef, { ...update, modifiedAt: Timestamp.now() });
-    logger.info("Machine time switched the owner off Begleitung", {
-      checkoutId: checkoutRef.id,
-      usageType: update.usageType,
-    });
-  });
 }

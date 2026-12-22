@@ -41,6 +41,7 @@ import { MembershipInlineSection } from "@/components/usage/membership-inline-se
 import { BadgeCtaHint } from "@/components/usage/badge-cta-hint"
 import { ScanFab } from "@/components/qr-scanner/scan-fab"
 import { useWizardContext } from "@/components/checkout/wizard-context"
+import { useStepForward } from "@/components/checkout/step-nav-context"
 import { CHECKOUT_FROM_VISIT_STATE } from "@/components/checkout/checkout-history-state"
 import { capturePickerScrollAnchor } from "@/components/usage/picker-scroll-anchor"
 
@@ -217,7 +218,7 @@ function VisitRoute() {
     })
 
   // Per-workshop "has an unparseable field" flags, reported up from each
-  // WorkshopInlineSection. Gates "Zum Checkout" so a half-typed unit (e.g.
+  // WorkshopInlineSection. Gates "Zum Check Out" so a half-typed unit (e.g.
   // "12.34sdfs" hours) can't be carried into the checkout. `reportWsValidity`
   // hands each section a *stable* callback so its report effect doesn't churn.
   const [wsErrors, setWsErrors] = useState<Record<string, boolean>>({})
@@ -418,6 +419,17 @@ function VisitRoute() {
     })
   }
 
+  // Block continue while any workshop field holds an unparseable value. Only
+  // current workshops count — a removed workshop's stale flag is ignored.
+  const hasInvalidEntry = orderedWorkshops.some((wsId) => wsErrors[wsId])
+  const goToCheckout = () =>
+    navigate({
+      to: "/checkout",
+      search: kiosk ? { kiosk: "" } : {},
+      state: CHECKOUT_FROM_VISIT_STATE,
+    })
+  useStepForward(!hasInvalidEntry, () => void goToCheckout())
+
   // No scroll-into-view on add: with the chips BELOW the sections
   // (Werkstatt-Auswahl handoff) a new section mounts exactly where the
   // tapped chip row was, so the auto-scroll the old top-of-page picker
@@ -578,25 +590,16 @@ function VisitRoute() {
           </button>
           <Button
             className="bg-cog-teal hover:bg-cog-teal-dark"
-            // Block continue while any workshop field holds an unparseable
-            // value. Only current workshops count — a removed workshop's stale
-            // flag is ignored.
-            disabled={orderedWorkshops.some((wsId) => wsErrors[wsId])}
+            disabled={hasInvalidEntry}
             title={
-              orderedWorkshops.some((wsId) => wsErrors[wsId])
+              hasInvalidEntry
                 ? "Bitte zuerst die rot markierten Eingaben korrigieren."
                 : undefined
             }
-            onClick={() =>
-              navigate({
-                to: "/checkout",
-                search: kiosk ? { kiosk: "" } : {},
-                state: CHECKOUT_FROM_VISIT_STATE,
-              })
-            }
+            onClick={goToCheckout}
           >
             <ShoppingCart className="h-4 w-4 mr-2" />
-            Zum Checkout
+            Zum Check Out
             <ArrowRight className="h-4 w-4 ml-1" />
           </Button>
         </div>

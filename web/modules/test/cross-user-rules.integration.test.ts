@@ -947,6 +947,51 @@ describe("cross-user: cancelled checkouts + bills (ADR-0042)", () => {
     )
   })
 
+  it("a visit its person cancelled (#872) stays readable to them and takes no writes", async () => {
+    // Never closed: no closedAt, no bill.
+    await getAdminFirestore()
+      .collection("checkouts")
+      .doc("co-self")
+      .set({
+        userId: getAdminFirestore().doc("users/alice"),
+        status: "cancelled",
+        usageType: "regular",
+        created: FieldValue.serverTimestamp(),
+        workshopsVisited: [],
+        persons: [],
+        cancelledAt: FieldValue.serverTimestamp(),
+        cancelledBy: "alice",
+        modifiedBy: "alice",
+      })
+    const alice = authedDb("alice")
+    await assertSucceeds(getDoc(doc(alice, "checkouts", "co-self")))
+    await assertSucceeds(getDocs(collection(alice, "checkouts", "co-self", "items")))
+    await assertCrossUserDenied(
+      "self-cancelled checkouts/{id} read leaked to non-owner",
+      "firestore.rules:checkouts read",
+      () => getDoc(doc(authedDb("bob"), "checkouts", "co-self")),
+    )
+    await assertFails(
+      updateDoc(doc(alice, "checkouts", "co-self"), { status: "open" }),
+    )
+    await assertFails(
+      updateDoc(doc(alice, "checkouts", "co-self"), { notes: "Holz" }),
+    )
+    await assertFails(deleteDoc(doc(alice, "checkouts", "co-self")))
+    await assertFails(
+      setDoc(doc(alice, "checkouts", "co-self", "items", "i1"), {
+        workshop: "holz",
+        description: "Leim",
+        origin: "manual",
+        catalogId: null,
+        created: serverTimestamp(),
+        quantity: 1,
+        unitPrice: 2,
+        totalPrice: 2,
+      }),
+    )
+  })
+
   it("keeps a cancelled bill readable by owner + admin, not by bob, and client-write-denied", async () => {
     await seedBill("b1", "alice")
     await getAdminFirestore().doc("bills/b1").update({

@@ -19,6 +19,10 @@ import { useBridge } from "@modules/lib/use-bridge"
 import { StepCheckin } from "@/components/checkout/step-checkin"
 import { useWizardContext } from "@/components/checkout/wizard-context"
 import { registerCheckinScreen } from "@/components/checkout/kiosk-session-guard"
+import {
+  CancelVisitDialog,
+  type VisitToCancel,
+} from "@/components/checkout/cancel-visit-dialog"
 import { isStartedVisit } from "@/components/checkout/visit-state"
 import { ACTIVITY_EVENTS } from "@/components/checkout/kiosk-idle-dialog"
 
@@ -28,8 +32,8 @@ export const Route = createFileRoute("/_wizard/checkin")({
 
 /** Kiosk badge tap: "Besuch starten" fills and fires after this long. */
 const AUTO_START_MS = 5_000
-/** How long the start screen confirms the visit that was just started. */
-const STARTED_TOAST_MS = 6_000
+/** How long the start screen confirms a visit just started or cancelled. */
+const START_SCREEN_TOAST_MS = 6_000
 /**
  * How long a second badge's tap waits for the pending visit's write. A write
  * that never settles (Firestore unreachable) must not swallow the tap: the
@@ -69,7 +73,7 @@ function CheckinRoute() {
     toast.success(startedToastMessage(started), {
       // A fixed id dedupes StrictMode's double effect run.
       id: "kiosk-visit-started",
-      duration: STARTED_TOAST_MS,
+      duration: START_SCREEN_TOAST_MS,
     })
     const rest = { ...search }
     delete rest.started
@@ -77,9 +81,39 @@ function CheckinRoute() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [started])
 
+  // Same way for a cancelled visit (KIO-40).
+  const cancelled = search.cancelled !== undefined
+  useEffect(() => {
+    if (!cancelled) return
+    toast.success("Besuch storniert, es entstehen keine Kosten. Bis bald!", {
+      id: "kiosk-visit-cancelled",
+      duration: START_SCREEN_TOAST_MS,
+    })
+    const rest = { ...search }
+    delete rest.cancelled
+    navigate({ to: "/checkin", search: rest, replace: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cancelled])
+
+  // ── Cancelling the running visit (CHK-57) ─────────────────────────────
+  const [cancelTarget, setCancelTarget] = useState<VisitToCancel | null>(null)
+  const [cancelOpen, setCancelOpen] = useState(false)
+  const openCancelDialog = () => {
+    if (!ctx.openCheckout || !ctx.checkoutId) return
+    const created = ctx.openCheckout.created as
+      | { toDate(): Date }
+      | null
+      | undefined
+    setCancelTarget({
+      checkoutId: ctx.checkoutId,
+      openedAt: created?.toDate() ?? null,
+    })
+    setCancelOpen(true)
+  }
+
   // ── Auto-start countdown (kiosk badge tap only) ───────────────────────
   // Not for a code sign-in (no badge), not in a browser (no bridge), not
-  // with an open checkout (TagVisitRedirect or "Material erfassen" own that)
+  // with an open checkout (that visit is already running)
   // and not while the welcome onboarding has to run first.
   const candidate = bridge.available && ctx.kiosk && ctx.identifiedByBadge
   // Profile completeness from the session payload: a badge tap alone may
@@ -282,6 +316,11 @@ function CheckinRoute() {
         // "Besuch starten" to "Material erfassen". A purchase-only
         // checkout keeps "Besuch starten".
         visitStarted={visitStarted}
+        visitLoading={ctx.openCheckoutLoading}
+        visitOpen={!!ctx.openCheckout}
+        recorded={ctx.itemsLoading ? null : ctx.items.length > 0}
+        // A guest has "Von vorne beginnen" instead.
+        onCancelVisit={ctx.isAnonymous ? undefined : openCancelDialog}
         autoStartMs={countdown === "running" ? AUTO_START_MS : undefined}
         onCountdownCancel={() => setCountdown("off")}
         // Kiosk: badge-tap progress/errors render inside the NFC affordance
@@ -289,7 +328,7 @@ function CheckinRoute() {
         tagAuthLoading={ctx.tagAuthLoading}
         tagAuthError={ctx.tagAuthError}
         picc={ctx.picc}
-        onAdvance={async () => {
+        onAdvance={async (to = "/visit") => {
           // Issue #151: eager anonymous sign-in so /visit can write items.
           if (ctx.isAnonymous) await ctx.signInAnonymouslyIfNeeded()
           // Issue #605: keep ticked companions first so the persisted lines
@@ -305,11 +344,16 @@ function CheckinRoute() {
             return
           }
           navigate({
-            to: "/visit",
+            to,
             search: ctx.kiosk ? { kiosk: "" } : {},
           })
         }}
         onStartVisit={onStartVisit}
+      />
+      <CancelVisitDialog
+        open={cancelOpen}
+        visit={cancelTarget}
+        onClose={() => setCancelOpen(false)}
       />
     </>
   )

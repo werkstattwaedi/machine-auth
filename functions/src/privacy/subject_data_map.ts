@@ -27,7 +27,7 @@
 export interface TrimSpec {
   ageField: string;
   retentionYears: number;
-  /** Age fallback when ageField is null (e.g. unpaid bills). */
+  /** Age fallback when ageField is null (e.g. unpaid bills, visits cancelled while open). */
   fallbackAgeField?: string;
 }
 
@@ -100,17 +100,23 @@ export const SUBJECT_DATA_MAP: SubjectDataEntry[] = [
   },
   {
     collection: "checkouts",
-    piiFields: ["persons[].name", "persons[].email", "persons[].billingAddress", "notes", "firebaseUid", "cancellationReason", "terminalAttempts.*.persons[] (open checkouts only)", "walleeTransactionId (processor reference)"],
+    piiFields: ["persons[].name", "persons[].email", "persons[].billingAddress", "notes", "firebaseUid", "cancellationReason", "cancelledBy", "terminalAttempts.*.persons[] (open checkouts only)", "walleeTransactionId (processor reference)"],
     legalBasis: "Contract (billing); DSG Art. 31(2)(e) for derived statistics",
-    retention: `${RETENTION_YEARS} years after closedAt`,
-    trim: { ageField: "closedAt", retentionYears: RETENTION_YEARS },
+    retention: `${RETENTION_YEARS} years after closedAt (cancelled by the person while open: created)`,
+    trim: {
+      ageField: "closedAt",
+      retentionYears: RETENTION_YEARS,
+      fallbackAgeField: "created",
+    },
     erasure: "special",
     notes:
       "Subject-owned checkouts (by userId ref OR firebaseUid): recursiveDelete " +
       "incl. items. Appearances in OTHER owners' checkouts (persons[] via " +
       "userRef or email — family roster picks, walk-ins): matching entry " +
       "redacted in place; checkout, items, and other persons retained. " +
-      "items.tokenId (tag UID) nulled where it references a deleted token.",
+      "items.tokenId (tag UID) nulled where it references a deleted token. " +
+      "A visit its person cancelled (#872) never closed: no bill, no " +
+      "statistics row, trimmed by created.",
   },
   {
     collection: "bills",
