@@ -18,7 +18,7 @@ import {
   illustrationIndex,
   ILLUSTRATIONS_DIR,
 } from "./compile-greeting-illustrations.ts";
-import { validateGreetingSvg } from "../functions/src/greetings/svg_validate.ts";
+import { cleanGreetingSvg } from "../functions/src/greetings/svg_clean.ts";
 import { loadGreetingSeed } from "./seed-greetings.ts";
 
 const { rules, illustrations } = loadGreetingSeed();
@@ -56,7 +56,8 @@ test("the editor would accept the settings and every picture", () => {
       { ok: true, value: { name, tint } },
       id
     );
-    assert.deepEqual(validateGreetingSvg(svg), { ok: true }, id);
+    // The editor cuts out editor notes; ours have none to lose.
+    assert.deepEqual(cleanGreetingSvg(svg), { ok: true, svg }, id);
   }
 });
 
@@ -97,6 +98,12 @@ test("the committed pictures are what motive.html compiles to", () => {
   );
   assert.equal(committed("index.json"), illustrationIndex(pictures), hint);
   for (const { id, svg } of pictures) assert.ok(committed(`${id}.svg`) === svg, `${id}: ${hint}`);
+});
+
+// An <img> can't load the app's fonts: any other text would show in a fallback.
+test("lettering is outlined, only the milestone's number stays text", () => {
+  const withText = [...illustrations].filter(([, { svg }]) => svg.includes("<text"));
+  assert.deepEqual(withText.map(([id]) => id), ["milestone"]);
 });
 
 test("only the milestone picture has a placeholder, inside its text", () => {

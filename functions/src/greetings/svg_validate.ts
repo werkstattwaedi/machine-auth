@@ -28,14 +28,20 @@ const MAX_WORK = 4000;
 const MAX_STOPS = 32;
 /** A stylesheet applies one value to any number of elements. */
 const MAX_CSS_VALUE = 500;
+const MAX_ROOT_PX = 10_000;
+const PX_PER_UNIT: Record<string, number> = { mm: 3.78, cm: 37.8, in: 96, pt: 1.34, pc: 16 };
 /** `animation: a 1s, b 1s, …` on every element adds up. */
 const MAX_ANIMATIONS = 4;
 const MAX_STYLE_DEMANDS = 500;
+/** Each is tried on every element. */
+const MAX_SELECTORS = 1000;
+/** A browser puts the variable's whole value in for each of them. */
+const MAX_VARS = 8;
 const MAX_RULE_REFS = 10;
 /** Above this a number is no drawing any more, but a way to stall a renderer. */
 const MAX_NUMBER = 100_000;
 
-const SVG_NS = "http://www.w3.org/2000/svg";
+export const SVG_NS = "http://www.w3.org/2000/svg";
 const XLINK_NS = "http://www.w3.org/1999/xlink";
 
 const words = (list: string) => new Set(list.trim().split(/\s+/));
@@ -55,6 +61,8 @@ const PRESENTATION = `
   font-stretch letter-spacing word-spacing text-anchor text-decoration
   dominant-baseline alignment-baseline baseline-shift`;
 
+const SHAPES = words("path rect circle ellipse line polyline polygon");
+
 /** Only as attributes: from a stylesheet their cost can't be told. */
 const GEOMETRY = words(`
   d points x y x1 y1 x2 y2 cx cy r rx ry width height dx dy`);
@@ -63,11 +71,11 @@ const ATTRIBUTES = words(`${PRESENTATION}
   ${[...GEOMETRY].join(" ")}
   id class style fx fy fr rotate pathLength
   textLength lengthAdjust gradientUnits gradientTransform spreadMethod offset
-  clipPathUnits maskUnits maskContentUnits viewBox version
-  preserveAspectRatio role aria-label aria-hidden focusable data-name`);
+  clipPathUnits maskUnits maskContentUnits viewBox
+  preserveAspectRatio`);
 
 /** Attributes that are only ever read as plain text, never as CSS or a URL. */
-const PLAIN_TEXT = words("id class aria-label data-name");
+const PLAIN_TEXT = words("id class");
 
 const PROPERTIES = words(`${PRESENTATION}
   translate scale rotate font line-height text-align white-space
@@ -75,20 +83,75 @@ const PROPERTIES = words(`${PRESENTATION}
   animation-delay animation-timing-function animation-iteration-count
   animation-direction animation-fill-mode animation-play-state
   animation-composition offset offset-path offset-distance offset-rotate
-  offset-anchor offset-position`);
+  offset-anchor offset-position
+  -inkscape-font-specification -inkscape-stroke`);
+
+/**
+ * What drawing programs write into every file, accepted with exactly these
+ * values: they switch an effect off, or change nothing in a picture.
+ * Notes and editor settings are cut out before (svg_clean.ts).
+ */
+const LEFTOVER_VALUES = new Map([
+  ["enable-background", /^\s*(accumulate|new|new(\s+\d{1,5}(\.\d{1,6})?(px)?){4})\s*$/],
+  ["baseProfile", /^(none|full|basic|tiny)$/],
+  ["filter", /^\s*none\s*$/],
+  ["marker", /^\s*none\s*$/],
+  ["marker-start", /^\s*none\s*$/],
+  ["marker-mid", /^\s*none\s*$/],
+  ["marker-end", /^\s*none\s*$/],
+  ["vector-effect", /^\s*none\s*$/],
+  ["mix-blend-mode", /^\s*normal\s*$/],
+  ["isolation", /^\s*auto\s*$/],
+  ["version", /^(1\.[012]|2(\.0)?)$/],
+  ["role", /^(img|presentation|none|graphics-(document|object|symbol))$/],
+  ["aria-hidden", /^(true|false)$/],
+  ["focusable", /^(true|false|auto)$/],
+  ["xml:space", /^(default|preserve)$/],
+]);
 
 /** `url` is handled on its own; anything else that could load is not here. */
 const FUNCTIONS = words(`
   var calc min max clamp cubic-bezier steps linear matrix matrix3d translate
   translatex translatey translatez translate3d rotate rotatex rotatey rotatez
   rotate3d scale scalex scaley scalez scale3d skew skewx skewy inset circle
-  ellipse polygon path rgb rgba hsl hsla not is where nth-child
-  nth-last-child nth-of-type nth-last-of-type`);
+  ellipse polygon path rgb rgba hsl hsla`);
+
+/**
+ * Values the count of the work reads numbers from. Only what a browser reads
+ * the same way: what it ignores or converts would cost more than we count.
+ */
+const NUMBER = "(?:\\d+(?:\\.\\d*)?|\\.\\d+)";
+const LENGTHS = new RegExp(`^\\s*([-+]?${NUMBER}(e[-+]?\\d+)?(px|%)?(\\s*,\\s*|\\s+|$))*$`, "i");
+const STRICT_VALUES = new Map([
+  ...[...GEOMETRY].map((name): [string, RegExp] => [name, LENGTHS]),
+  ["d", /^[\s,\d.+\-MZLHVCSQTAE]*$/i],
+  ["points", /^[\s,\d.+\-E]*$/i],
+  ["pathLength", /^(?=.*[1-9])(\d{1,6}(\.\d{1,6})?|\.\d{1,6})$/],
+  ["stroke-dasharray", new RegExp(`^\\s*(none\\s*|(${NUMBER}(px)?(\\s*,\\s*|\\s+|$))+)$`)],
+  ["font-size", new RegExp(`^\\s*${NUMBER}(px)?\\s*$`)],
+  [
+    "font",
+    new RegExp(
+      `^\\s*((normal|italic|oblique|small-caps|bold|bolder|lighter|\\d{1,4})\\s+)*${NUMBER}px(\\s*/\\s*${NUMBER}(px)?)?\\s+[\\w\\s",'-]+$`
+    ),
+  ],
+]);
+
+/**
+ * A pattern that tries every sibling or a whole tree per element (`~`, `+`,
+ * :is, :not, :has) stalls a browser with a few hundred elements.
+ */
+const COMPOUND = ((name) => {
+  const nth = "(?:odd|even|\\d{1,4}|[-+]?\\d{0,4}n(?: *[-+] *\\d{1,4})?)";
+  const pseudo = `:(?:root|(?:first|last)-(?:child|of-type)|nth-(?:child|of-type)\\( *${nth} *\\))`;
+  return `(?=[\\w*.#:])(?:\\*|${name})?(?:[.#]${name}|${pseudo})*`;
+})("[A-Za-z_-][\\w-]*");
+const SELECTOR = new RegExp(`^${COMPOUND}(?:(?:[ \\t\\r\\n]*>[ \\t\\r\\n]*|[ \\t\\r\\n]+)${COMPOUND}){0,4}$`);
 
 /** Carries the message for the admin out of the parser's callbacks. */
-class Refused extends Error {}
+export class Refused extends Error {}
 
-function refuse(message: string): never {
+export function refuse(message: string): never {
   throw new Refused(message);
 }
 
@@ -143,6 +206,12 @@ function checkValue(name: string, value: string, demand: Demand): void {
   if (value.includes("\\")) {
     refuse(`Ein Backslash ist nicht erlaubt (in ${quote(name)}).`);
   }
+  if (STRICT_VALUES.get(name)?.test(value) === false) {
+    refuse(`Der Wert ${quote(value)} ist bei ${quote(name)} nicht erlaubt, nur einfache Zahlen (px).`);
+  }
+  if (value.split(/var\(/i).length > MAX_VARS + 1) {
+    refuse(`${quote(name)} darf höchstens ${MAX_VARS} CSS-Variablen verwenden.`);
+  }
   // `inherit`, or a variable holding it, repeats a mask on every level without
   // naming it, and the count of the work would miss it.
   if (name === "mask" && !/^\s*(none|url\([^)]*\))\s*$/i.test(value)) {
@@ -181,21 +250,12 @@ function checkNumbers(name: string, value: string, demand: Demand): void {
   if (numbers.some((n) => n > MAX_NUMBER)) {
     refuse(`Eine Zahl in ${quote(name)} ist zu gross.`);
   }
-  const units = value.replace(/px|e(?=[-+]?\d)/gi, "");
-  if (GEOMETRY.has(name) && name !== "d" && /[a-z]/i.test(units)) {
-    refuse(`${quote(name)} darf nur Zahlen, px oder % enthalten.`);
-  }
-  if (name === "stroke-dasharray" && !/^\s*none\s*$/i.test(value)) {
+  if (name === "stroke-dasharray" && numbers.length > 0) {
     const sum = numbers.reduce((a, b) => a + b, 0);
-    if (!/^[\d\s.,+-]*$/.test(units) || sum === 0) {
-      refuse("«stroke-dasharray» darf nur Zahlen enthalten, nicht alle null.");
-    }
+    if (sum === 0) refuse("Bei «stroke-dasharray» dürfen nicht alle Zahlen null sein.");
     demand.dashes = Math.max(demand.dashes, numbers.length / sum);
   }
   if (name === "font-size" || name === "font") {
-    if (/\d(?:%|r?em|ex|ch|v\w+|cm|mm|in|pc|q|r?lh|ic|cap)/i.test(value) || value.includes("(")) {
-      refuse("Die Schriftgrösse darf nur eine Zahl in px sein.");
-    }
     demand.fontSize = Math.max(demand.fontSize, ...numbers.map((n) => n * 1.5));
   }
 }
@@ -212,6 +272,7 @@ function checkDeclarations(
     const name = declaration.slice(0, colon).trim();
     const value = declaration.slice(colon + 1);
     const custom = /^--[\w-]+$/.test(name);
+    if (LEFTOVER_VALUES.get(name)?.test(value)) continue;
     if (!custom && !PROPERTIES.has(name.toLowerCase())) {
       refuse(`Die CSS-Eigenschaft ${quote(name)} ist nicht erlaubt.`);
     }
@@ -245,17 +306,38 @@ function checkDeclarations(
 }
 
 /**
+ * A `;`, `{` or `}` inside brackets ends nothing for a browser: in
+ * `.a{z:is(;}.q){mask:url(#m)}` the mask belongs to `.a`. With every bracket
+ * closed before the next of them, splitting at them reads the same as it does.
+ */
+function checkBrackets(css: string): void {
+  let depth = 0;
+  for (const char of css) {
+    if (char === "(") depth++;
+    else if (char === ")") depth--;
+    if (depth < 0 || char === "[" || char === "]" || (depth > 0 && /[;{}]/.test(char))) {
+      refuse("CSS nicht lesbar: die Klammern gehen nicht auf.");
+    }
+  }
+  if (depth !== 0) refuse("CSS nicht lesbar: die Klammern gehen nicht auf.");
+}
+
+/**
  * Comments out, strings checked, in one left-to-right pass as a browser reads
  * them: in two passes `"/*"` could hide what stands between two strings.
  */
-function normalizeCss(css: string): string {
+export function normalizeCss(css: string): string {
   if (css.includes("\\")) refuse("Ein Backslash ist im CSS nicht erlaubt.");
   if (css.includes("<")) refuse("Ein «<» ist im CSS nicht erlaubt.");
   let clean = "";
   let at = 0;
   for (;;) {
     const length = css.slice(at).search(/["']|\/\*|url\(/i);
-    if (length < 0) return clean + css.slice(at);
+    if (length < 0) {
+      clean += css.slice(at);
+      checkBrackets(clean);
+      return clean;
+    }
     clean += css.slice(at, at + length);
     at += length;
     if (/[Uu]/.test(css[at])) {
@@ -288,7 +370,7 @@ function normalizeCss(css: string): string {
 
 const KEYFRAMES = /^@(?:-webkit-)?keyframes\s+[A-Za-z_-][\w-]*$/;
 
-function checkStylesheet(source: string): StyleDemand[] {
+function checkStylesheet(source: string, countSelectors: (n: number) => void): StyleDemand[] {
   const css = normalizeCss(source);
   const demands: StyleDemand[] = [];
   let at = 0;
@@ -323,25 +405,25 @@ function checkStylesheet(source: string): StyleDemand[] {
       until("}");
       continue;
     }
-    if (!/^[\w\s.#*>+~,:()-]+$/.test(prelude)) {
-      refuse(`Der CSS-Selektor ${quote(prelude)} ist nicht erlaubt.`);
+    const selectors = prelude.split(",").map((s) => s.trim());
+    countSelectors(selectors.length);
+    for (const selector of selectors) {
+      if (!SELECTOR.test(selector)) {
+        refuse(`Der CSS-Selektor ${quote(selector)} ist nicht erlaubt.`);
+      }
     }
     const demand = noDemand();
-    checkValue("CSS-Selektor", prelude, demand);
-    if (demand.refs.length > 0) {
-      refuse(`Der CSS-Selektor ${quote(prelude)} ist nicht erlaubt.`);
-    }
     checkDeclarations(until("}"), false, demand);
     if (demand.refs.length === 0 && demand.dashes === 0) {
       // The size of text only counts where it is dashed, and it inherits.
       if (demand.fontSize > noDemand().fontSize) demands.push({ classes: [], demand });
       continue;
     }
-    for (const selector of prelude.split(",")) {
-      const last = selector.trim().split(/[\s>+~]+/).pop() ?? "";
+    for (const selector of selectors) {
+      const last = selector.split(/[\s>]+/).pop() ?? "";
       const classes = last.match(/\.[\w-]+/g);
       // Matching more elements than the browser does only overestimates.
-      const any = !classes || classes.length > 10 || prelude.includes("(");
+      const any = !classes || classes.length > 10;
       if (demands.length >= MAX_STYLE_DEMANDS || demand.refs.length > MAX_RULE_REFS) {
         refuse("Das CSS hat zu viele Regeln mit url() oder stroke-dasharray.");
       }
@@ -358,7 +440,8 @@ function checkStylesheet(source: string): StyleDemand[] {
  */
 function weigh(node: Node, dashes: number, fontSize: number): number {
   const { attributes, text } = node;
-  if (node.name === "style") return 0;
+  // Its text is no drawing, but a <use> repeats the element all the same.
+  if (node.name === "style") return 1;
   let work = 1 + text.length / 5;
   let size = 0;
   for (const [name, value] of attributes) {
@@ -369,14 +452,16 @@ function weigh(node: Node, dashes: number, fontSize: number): number {
     let sum = numbers.reduce((a, b) => a + b, 0) * (value.includes("%") ? 4 : 1);
     // A smooth curve mirrors the last control point, which can be far away.
     if (/[st]/i.test(value)) sum *= 1 + numbers.length / 2;
+    // A `z` draws all the way back to the start without a number.
+    if (name === "d") sum *= value.split(/z/i).length;
     size += sum;
   }
   if (dashes > 0) {
     const pathLength = attributes.get("pathLength");
     // An arc is at most 2π times as long as the numbers that describe it.
     const length =
-      pathLength !== undefined && numbersIn(pathLength).length === 1
-        ? numbersIn(pathLength)[0]
+      pathLength !== undefined
+        ? Number(pathLength)
         : size * 7 + text.length * 10 * fontSize;
     work += (length * dashes) / 100;
   }
@@ -457,6 +542,9 @@ function checkWork(
   visit(root);
 }
 
+export const xmlError = (line: number) =>
+  `Die Datei ist kein gültiges SVG (XML-Fehler in Zeile ${line}).`;
+
 function check(svg: string): void {
   if (Buffer.byteLength(svg, "utf8") > MAX_SVG_BYTES) {
     refuse("Das Bild ist grösser als 100 KB.");
@@ -472,7 +560,7 @@ function check(svg: string): void {
   let root: Node | null = null;
 
   parser.on("error", () => {
-    refuse(`Die Datei ist kein gültiges SVG (XML-Fehler in Zeile ${parser.line}).`);
+    refuse(xmlError(parser.line));
   });
   parser.on("xmldecl", ({ version, encoding }) => {
     // Another encoding would make the browser read other characters than we did.
@@ -492,6 +580,7 @@ function check(svg: string): void {
 
   parser.on("opentag", (tag) => {
     const { name } = tag;
+    const inside = stack[stack.length - 1]?.name;
     if (tag.prefix !== "" || !ELEMENTS.has(name)) {
       const smil = /^(animate|set$)/i.test(tag.local);
       refuse(
@@ -507,9 +596,7 @@ function check(svg: string): void {
           : "Die Datei beginnt nicht mit <svg>."
       );
     }
-    if (stack[stack.length - 1]?.name === "style") {
-      refuse("In <style> darf nur CSS stehen.");
-    }
+    if (inside === "style") refuse("In <style> darf nur CSS stehen.");
     if (stack.length >= MAX_DEPTH) refuse("Das Bild ist zu tief verschachtelt.");
     if (all.length >= MAX_ELEMENTS) {
       refuse(`Das Bild hat mehr als ${MAX_ELEMENTS} Elemente.`);
@@ -518,7 +605,7 @@ function check(svg: string): void {
     const node: Node = {
       name,
       id: tag.attributes.id?.value ?? null,
-      classes: new Set(tag.attributes.class?.value.split(/\s+/)),
+      classes: new Set(tag.attributes.class?.value.split(/[ \t\r\n]+/)),
       children: [],
       demand: noDemand(),
       text: "",
@@ -551,9 +638,14 @@ function check(svg: string): void {
   if (!root) refuse("Die Datei ist kein SVG.");
 
   // Sheet by sheet: a browser never joins two <style> elements either.
+  let selectors = 0;
+  const countSelectors = (n: number) => {
+    selectors += n;
+    if (selectors > MAX_SELECTORS) refuse(`Das CSS hat mehr als ${MAX_SELECTORS} Selektoren.`);
+  };
   const styles = all
     .filter((n) => n.name === "style")
-    .flatMap((n) => checkStylesheet(n.text));
+    .flatMap((n) => checkStylesheet(n.text, countSelectors));
   checkWork(root, all, styles);
 }
 
@@ -573,7 +665,15 @@ function checkAttribute(
       `Der Namensraum ${quote(name)} ist nicht erlaubt. Tipp: als «einfaches SVG» exportieren.`
     );
   }
-  if (name === "xml:space") return;
+  if (LEFTOVER_VALUES.get(name)?.test(value)) return;
+  // How big the file opens on its own, in whatever unit; an <img> has its size.
+  if (element === "svg" && (name === "width" || name === "height")) {
+    const [, size, unit] = /^(\d{1,5}(?:\.\d{1,9})?)(px|mm|cm|in|pt|pc|%)?$/.exec(value) ?? [];
+    if (size === undefined || Number(size) * (PX_PER_UNIT[unit ?? "px"] ?? 1) > MAX_ROOT_PX) {
+      refuse(`${quote(name)} des Bildes muss eine Grösse bis ${MAX_ROOT_PX} px sein.`);
+    }
+    return;
+  }
   if (name === "href" || (name === "xlink:href" && uri === XLINK_NS)) {
     if (!["use", "linearGradient", "radialGradient"].includes(element)) {
       refuse(`${quote(name)} ist bei <${element}> nicht erlaubt.`);
@@ -593,6 +693,10 @@ function checkAttribute(
     refuse(`Das Attribut ${quote(name)} ist nicht erlaubt (bei <${element}>).`);
   }
   if (PLAIN_TEXT.has(name)) return;
+  // Elsewhere a browser ignores it, and the dashes are as many as without.
+  if (name === "pathLength" && !SHAPES.has(element)) {
+    refuse(`Das Attribut «pathLength» ist bei <${element}> nicht erlaubt.`);
+  }
   if (name === "style") {
     const css = normalizeCss(value);
     if (/[{}@]/.test(css)) refuse("CSS nicht lesbar in einem style-Attribut.");

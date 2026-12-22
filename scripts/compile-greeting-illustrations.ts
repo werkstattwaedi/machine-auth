@@ -9,8 +9,9 @@
  * is what `seed-greetings.ts` writes, and a diff of it shows what changed.
  *
  * An <img> loads nothing and sees no page, so each file carries its own
- * colours and the part of the CSS it uses. Text falls back to a system serif:
- * a web font can't load there.
+ * colours and the part of the CSS it uses. Web fonts can't load there either, so
+ * lettering is turned into outlines of the app's typeface. Only a text with a
+ * placeholder stays text, in the closest system font.
  *
  *   npx tsx scripts/compile-greeting-illustrations.ts
  */
@@ -18,11 +19,26 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import { runInNewContext } from "node:vm";
+import * as fontkit from "fontkit";
 import { validateGreetingSvg } from "../functions/src/greetings/svg_validate.ts";
 
 const SEED_DIR = join(dirname(fileURLToPath(import.meta.url)), "seed-data", "greetings");
 export const ILLUSTRATIONS_DIR = join(SEED_DIR, "illustrations");
+
+const BITTER = fontkit.openSync(
+  join(
+    dirname(fileURLToPath(import.meta.url)),
+    "../functions/assets/price_list/fonts/Bitter-ExtraBold.ttf"
+  )
+);
+
+/**
+ * For the number the server fills in. The kiosk runs Windows, which has no slab
+ * serif of its own; Cambria's digits all stand on the baseline, Georgia's don't.
+ */
+const PLACEHOLDER_FONTS = "Bitter, Rockwell, Cambria, 'DejaVu Serif', serif";
 
 /** Document id → name on the admin's «Bilder» page. */
 const PICTURES: Record<string, string> = {
@@ -105,6 +121,47 @@ function cssFor(markup: string, css: string): string {
   return [...rules, ...frames].join("\n").replace(/[ \t]*\n\s*/g, "\n");
 }
 
+const SVG_COMMANDS = {
+  moveTo: "M",
+  lineTo: "L",
+  quadraticCurveTo: "Q",
+  bezierCurveTo: "C",
+  closePath: "Z",
+} as const;
+
+/** Lettering as one path, set the way a browser sets the <text>. */
+function outline(id: string, attributes: string, text: string): string {
+  const { x, y, fill, "font-size": size, ...rest } = Object.fromEntries(
+    [...attributes.matchAll(/([\w-]+)="([^"]*)"/g)].map((m) => [m[1], m[2]])
+  );
+  const expected = {
+    "text-anchor": "middle",
+    "font-family": "Bitter, Georgia, serif",
+    "font-weight": "800",
+  };
+  // An attribute ignored here would silently move or restyle the lettering.
+  if (!x || !y || !fill || !size || !isDeepStrictEqual(rest, expected)) {
+    throw new Error(`${id}: can't outline <text ${attributes}>`);
+  }
+  const run = BITTER.layout(text);
+  const scale = Number(size) / BITTER.unitsPerEm;
+  let left = Number(x) - (run.advanceWidth * scale) / 2;
+  let d = "";
+  run.glyphs.forEach((glyph, i) => {
+    const { xOffset, yOffset, xAdvance } = run.positions[i];
+    for (const { command, args } of glyph.path.commands) {
+      const points = args.map((value, axis) =>
+        axis % 2 === 0
+          ? left + (value + xOffset) * scale
+          : Number(y) - (value + yOffset) * scale
+      );
+      d += SVG_COMMANDS[command] + points.map((n) => Number(n.toFixed(2))).join(" ");
+    }
+    left += xAdvance * scale;
+  });
+  return `<path d="${d}" fill="${fill}"/>`;
+}
+
 function inlineSvg(id: string, rendered: string, css: string): string {
   const [, attributes, body] = /^<svg ([^>]*)>([\s\S]*)<\/svg>$/.exec(rendered) ?? [];
   const colours = /style="([^"]*)"/.exec(attributes ?? "")?.[1];
@@ -116,9 +173,13 @@ function inlineSvg(id: string, rendered: string, css: string): string {
     markup = markup.replaceAll(`var(${name})`, value);
   }
   markup = markup
-    .replaceAll('"Bitter, Georgia, serif"', `"Georgia, 'Times New Roman', serif"`)
+    .replace(/<text ([^>]*)>([^<]*)<\/text>/g, (element, attributes: string, text: string) =>
+      /\{\w+\}/.test(text)
+        ? element.replace("Bitter, Georgia, serif", PLACEHOLDER_FONTS)
+        : outline(id, attributes, text)
+    )
     .replace(/\s*\n\s*/g, "\n");
-  if (/var\(|Bitter/.test(markup)) throw new Error(`${id}: something is not inlined`);
+  if (/var\(|Georgia/.test(markup)) throw new Error(`${id}: something is not inlined`);
   const head = markup.indexOf(">") + 1;
   return `${markup.slice(0, head)}\n<style>\n${cssFor(markup, css)}\n</style>${markup.slice(head)}\n`;
 }

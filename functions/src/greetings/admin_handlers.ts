@@ -33,7 +33,7 @@ import {
   greetingSettingsDoc,
   prepareGreetingsVersionBump,
 } from "./content";
-import { validateGreetingSvg } from "./svg_validate";
+import { cleanGreetingSvg } from "./svg_clean";
 
 function requireAdmin(request: CallableRequest<unknown>): string {
   if (!request.auth) {
@@ -158,13 +158,14 @@ export const saveGreetingIllustrationHandler = async (
   const meta = requireValid(
     validateGreetingIllustrationMeta({ name: data.name, tint: data.tint })
   );
-  const svg = data.svg;
+  let svg = data.svg;
   if (svg !== undefined) {
     if (typeof svg !== "string") {
       throw new HttpsError("invalid-argument", "Das Bild ist keine SVG-Datei.");
     }
-    const checked = validateGreetingSvg(svg);
-    if (!checked.ok) throw new HttpsError("invalid-argument", checked.message);
+    const cleaned = cleanGreetingSvg(svg);
+    if (!cleaned.ok) throw new HttpsError("invalid-argument", cleaned.message);
+    svg = cleaned.svg;
   } else if (!id) {
     throw new HttpsError("invalid-argument", "Ein neues Bild braucht eine SVG-Datei.");
   }
