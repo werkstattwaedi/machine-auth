@@ -1,0 +1,1046 @@
+// Copyright Offene Werkstatt Wädenswil
+// SPDX-License-Identifier: MIT
+
+/**
+ * The MCP tools and the pages behind them (ADR-0055), called the way Claude
+ * and the admin app call them: through the MCP client and the callables.
+ */
+
+import { expect } from "chai";
+import express from "express";
+import type { Server } from "http";
+import type { AddressInfo } from "net";
+import { getAuth } from "firebase-admin/auth";
+import { getFirestore, Timestamp, type Firestore } from "firebase-admin/firestore";
+import type { CallableRequest } from "firebase-functions/v2/https";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import type { McpQueryPage, McpScope, McpTextPart, McpView } from "@oww/shared";
+import { clearFirestore, setupEmulator, teardownEmulator } from "../emulator-helper";
+import { revokeGrant } from "../../src/mcp/cleanup";
+import { mcpCollections } from "../../src/mcp/entities";
+import type { McpPrincipal } from "../../src/mcp/types";
+import { COLLECTION_NAMES, COLLECTIONS } from "../../src/mcp/query/fields";
+import { mcpQueryHandlers } from "../../src/mcp/query/page_handlers";
+import { prepareQuery, runQuery, type QuerySpec } from "../../src/mcp/query/read";
+import { openOwnSession } from "../../src/mcp/query/sessions";
+
+const ADMIN_ORIGIN = "https://admin.example.test";
+const DAY = 86_400_000;
+const daysAgo = (n: number) => Timestamp.fromMillis(Date.now() - n * DAY);
+
+type Args = Record<string, unknown>;
+interface Result {
+  text: string;
+  isError: boolean;
+  data: any;
+}
+
+describe("MCP queries (integration)", function () {
+  this.timeout(30000);
+  let db: Firestore;
+  let server: Server;
+  let url: URL;
+  let principal: McpPrincipal;
+  const clients: Client[] = [];
+
+  before(async () => {
+    await setupEmulator();
+    db = getFirestore();
+    const { serveMcp } = await import("../../src/mcp/server.js");
+    const app = express();
+    app.use(express.json({ limit: "1mb" }));
+    app.all("/mcp", (req, res, next) => {
+      serveMcp(req, res, {
+        principal,
+        config: {
+          origin: "https://mcp.example.test",
+          resource: "https://mcp.example.test/mcp",
+          adminOrigin: ADMIN_ORIGIN,
+        },
+      }).catch(next);
+    });
+    await new Promise<void>((resolve) => {
+      server = app.listen(0, "127.0.0.1", resolve);
+    });
+    url = new URL(`http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`);
+  });
+  after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+    await teardownEmulator();
+  });
+
+  const person = (uid: string) => db.doc(`users/${uid}`);
+
+  async function account(uid: string, firstName: string, lastName: string, roles: string[] = []) {
+    await person(uid).set({
+      firstName,
+      lastName,
+      email: `${uid}@example.com`,
+      userType: "erwachsen",
+      permissions: {},
+      roles,
+      created: daysAgo(400),
+    });
+  }
+
+  async function grant(uid: string, grantId: string): Promise<McpPrincipal> {
+    const scopes: McpScope[] = ["read", "offline_access"];
+    await mcpCollections(db)
+      .grants.doc(grantId)
+      .set({
+        userId: person(uid),
+        clientId: "c",
+        redirectHost: "claude.ai",
+        scopes,
+        resource: "https://mcp.example.test/mcp",
+        created: Timestamp.now(),
+        lastUsedAt: null,
+        revokedAt: null,
+        expiresAt: Timestamp.fromMillis(Date.now() + 30 * DAY),
+      });
+    return { uid, clientId: "c", grantId, scopes };
+  }
+
+  async function bill(id: string, uid: string, number: number, data: Args = {}) {
+    await db.doc(`bills/${id}`).set({
+      userId: person(uid),
+      checkouts: [],
+      referenceNumber: number,
+      amount: 10,
+      currency: "CHF",
+      created: daysAgo(5),
+      paidAt: null,
+      paidVia: null,
+      paymentMethod: "rechnung",
+      document: "rechnung",
+      kind: "invoice",
+      ...data,
+    });
+  }
+
+  beforeEach(async () => {
+    await clearFirestore();
+    const { users } = await getAuth().listUsers();
+    await getAuth().deleteUsers(users.map((u) => u.uid));
+    await account("admin1", "Ada", "Admin", ["admin"]);
+    await account("admin2", "Otto", "Zweit", ["admin"]);
+    await account("member1", "Erika", "Muster");
+    await account("member2", "Hans", "Beispiel");
+    for (const uid of ["admin1", "admin2", "member1"]) await getAuth().createUser({ uid });
+    principal = await grant("admin1", "grant1");
+  });
+  afterEach(async () => {
+    for (const client of clients.splice(0)) await client.close();
+  });
+
+  /** `onLink` = the client opens links; it answers after its work is done. */
+  async function connect(
+    onLink?: (url: string) => Promise<"accept" | "decline" | "cancel">,
+    mode: "legacy" | { pin: "2026-07-28" } = { pin: "2026-07-28" }
+  ): Promise<Client> {
+    const client = new Client(
+      { name: "test", version: "1" },
+      {
+        versionNegotiation: { mode },
+        capabilities: onLink ? { elicitation: { url: {} } } : {},
+      }
+    );
+    if (onLink) {
+      client.setRequestHandler("elicitation/create", async (request) => {
+        const params = request.params as { mode?: string; url: string };
+        expect(params.mode).to.equal("url");
+        return { action: await onLink(params.url) };
+      });
+    }
+    await client.connect(new StreamableHTTPClientTransport(url));
+    clients.push(client);
+    return client;
+  }
+
+  async function call(name: string, args: Args = {}, client?: Client): Promise<Result> {
+    const result = (await (client ?? (await connect())).callTool({ name, arguments: args })) as {
+      content: { type: string; text: string }[];
+      isError?: boolean;
+    };
+    const text = result.content.map((c) => c.text).join("\n");
+    let data = null;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      // An error text.
+    }
+    return { text, isError: result.isError === true, data };
+  }
+
+  /** Rows as objects, which reads better in a test. */
+  const records = (r: Result): Args[] =>
+    r.data.rows.map((row: unknown[]) =>
+      Object.fromEntries(row.map((value, i) => [r.data.columns[i], value]))
+    );
+
+  function page<T>(uid: string, data: T): CallableRequest<T> {
+    return { data, auth: { uid, token: {} } } as unknown as CallableRequest<T>;
+  }
+  async function refusal(p: Promise<unknown>): Promise<string> {
+    try {
+      await p;
+    } catch (err) {
+      const { code, details } = err as { code: string; details?: { reason?: string } };
+      return details?.reason ?? code;
+    }
+    return "allowed";
+  }
+  const plain = (parts: McpTextPart[]) => parts.map((p) => p.text).join("");
+  const cells = (p: McpQueryPage) => p.result!.table.rows.map((row) => row.map(plain));
+
+  it("lists its tools with their rules, in both protocol versions", async () => {
+    for (const mode of [{ pin: "2026-07-28" }, "legacy"] as const) {
+      const client = await connect(undefined, mode);
+      expect(client.getInstructions()).to.contain("never ask for a person's name");
+      const { tools } = await client.listTools();
+      expect(tools.map((t) => t.name).sort()).to.deep.equal([
+        "ask_for_person",
+        "describe_data",
+        "get_person_query",
+        "overdue_bills",
+        "query_data",
+        "save_view",
+        "search_catalog",
+      ]);
+    }
+  });
+
+  describe("describe_data", () => {
+    it("lists the collections with shown and hidden fields", async () => {
+      const { data } = await call("describe_data");
+      expect(Object.keys(data)).to.have.members(COLLECTION_NAMES);
+      expect(data.people.hidden).to.include.members(["firstName", "lastName", "email", "phone"]);
+      expect(data.bills.fields.status).to.equal("paid | open | overdue | beleg | cancelled");
+    });
+  });
+
+  describe("access", () => {
+    it("refuses every tool as soon as the role is gone", async () => {
+      const first = await call("query_data", { collection: "bills" });
+      const { session } = first.data;
+      await person("admin1").update({ roles: [] });
+      for (const [name, args] of [
+        ["describe_data", {}],
+        ["query_data", { collection: "bills", session }],
+        ["search_catalog", { session }],
+        ["overdue_bills", { session }],
+        ["ask_for_person", { session, title: "t", collection: "bills", person_field: "userId" }],
+        ["save_view", { session, title: "t", blocks: [{ kind: "paragraph", text: "x" }] }],
+      ] as [string, Args][]) {
+        const result = await call(name, args);
+        expect(result.isError, name).to.equal(true);
+        expect(result.text, name).to.equal("This account has no access.");
+      }
+      expect((await mcpCollections(db).sessions.get()).size).to.equal(1);
+      expect((await mcpCollections(db).queries.get()).size).to.equal(0);
+    });
+
+    it("needs the read scope", async () => {
+      principal = { ...principal, scopes: ["offline_access"] };
+      expect((await call("query_data", { collection: "bills" })).isError).to.equal(true);
+      expect((await call("describe_data")).isError).to.equal(true);
+    });
+  });
+
+  describe("sessions", () => {
+    beforeEach(() => bill("billA", "member1", 42000010));
+
+    it("last 7 days and are checked without waiting for the TTL", async () => {
+      const { session } = (await call("query_data", { collection: "bills" })).data;
+      const ref = mcpCollections(db).sessions.doc(session);
+      const { expiresAt } = (await ref.get()).data()!;
+      expect(expiresAt.toMillis()).to.be.closeTo(Date.now() + 7 * DAY, 60_000);
+      await ref.update({ expiresAt: daysAgo(1) });
+      const again = await call("query_data", { collection: "bills", session });
+      expect(again.isError).to.equal(true);
+      expect(again.text).to.contain("has ended");
+    });
+
+    it("give the same handles within, other ones outside", async () => {
+      const first = await call("query_data", { collection: "bills" });
+      const same = await call("query_data", { collection: "bills", session: first.data.session });
+      const other = await call("query_data", { collection: "bills" });
+      expect(same.data.rows).to.deep.equal(first.data.rows);
+      expect(records(other)[0].userId).not.to.equal(records(first)[0].userId);
+      const foreign = await call("query_data", {
+        collection: "bills",
+        session: other.data.session,
+        filters: [{ field: "userId", op: "==", value: records(first)[0].userId }],
+      });
+      expect(foreign.isError).to.equal(true);
+    });
+
+    it("belong to one account", async () => {
+      const { session } = (await call("query_data", { collection: "bills" })).data;
+      principal = await grant("admin2", "grant2");
+      expect((await call("query_data", { collection: "bills", session })).text).to.contain(
+        "has ended"
+      );
+    });
+
+    it("end when the app is disconnected, even half-way", async () => {
+      const { session } = (await call("query_data", { collection: "bills" })).data;
+      await mcpCollections(db).grants.doc("grant1").update({ revokedAt: Timestamp.now() });
+      expect((await call("query_data", { collection: "bills", session })).isError).to.equal(true);
+      // Nor does a call that is still running start a new one.
+      expect((await call("query_data", { collection: "bills" })).isError).to.equal(true);
+      await revokeGrant(db, mcpCollections(db).grants.doc("grant1"));
+      expect((await mcpCollections(db).sessions.get()).size).to.equal(0);
+    });
+  });
+
+  describe("query_data", () => {
+    it("follows a person handle to their bills", async () => {
+      await bill("billA", "member1", 42000010, { amount: 12.5 });
+      await bill("billB", "member2", 42000020);
+      const people = await call("query_data", { collection: "people", limit: 10 });
+      const bills = await call("query_data", {
+        collection: "bills",
+        session: people.data.session,
+        filters: [{ field: "number", op: "==", value: "RE-4200001" }],
+      });
+      const [found] = records(bills);
+      expect(found).to.include({
+        number: "RE-4200001",
+        status: "open",
+        amount: 12.5,
+        paidAt: null,
+      });
+      const handle = found.userId;
+      expect(records(people).map((p) => p.id)).to.include(handle);
+      const back = await call("query_data", {
+        collection: "bills",
+        session: people.data.session,
+        filters: [{ field: "userId", op: "==", value: handle }],
+      });
+      expect(records(back).map((b) => b.number)).to.deep.equal(["RE-4200001"]);
+      const one = await call("query_data", {
+        collection: "people",
+        session: people.data.session,
+        filters: [{ field: "id", op: "in", value: [handle] }],
+        fields: ["userType"],
+      });
+      expect(one.data.rows).to.deep.equal([[handle, "erwachsen"]]);
+    });
+
+    it("filters by status, list, emptiness and date, and sorts", async () => {
+      await bill("a", "member1", 42000010, { created: daysAgo(40), amount: 3 });
+      await bill("b", "member1", 42000020, { created: daysAgo(3), amount: 2 });
+      await bill("c", "member1", 42000030, { paidAt: daysAgo(1), amount: 1 });
+      await bill("d", "member1", 42000040, { cancelledAt: daysAgo(1), amount: 4 });
+      const amounts = async (query: Args) =>
+        records(await call("query_data", { collection: "bills", ...query })).map((r) => r.amount);
+      const byAmount = { sort: { field: "amount" } };
+      expect(
+        await amounts({
+          ...byAmount,
+          filters: [{ field: "status", op: "in", value: ["open", "overdue"] }],
+        })
+      ).to.deep.equal([2, 3]);
+      expect(
+        await amounts({ ...byAmount, filters: [{ field: "cancelledAt", op: "empty" }] })
+      ).to.deep.equal([1, 2, 3]);
+      const since = new Date(Date.now() - 10 * DAY).toISOString().slice(0, 10);
+      expect(
+        await amounts({
+          sort: { field: "amount", direction: "desc" },
+          filters: [{ field: "created", op: ">=", value: since }],
+        })
+      ).to.deep.equal([4, 2, 1]);
+
+      await db.doc("memberships/m1").set({
+        type: "family",
+        status: "active",
+        validUntil: daysAgo(-10),
+        ownerUserId: person("member1"),
+        members: [person("member1"), person("member2")],
+      });
+      const all = await call("query_data", { collection: "memberships" });
+      const [membership] = records(all);
+      const [, second] = membership.members as string[];
+      const found = await call("query_data", {
+        collection: "memberships",
+        session: all.data.session,
+        filters: [{ field: "members", op: "contains", value: second }],
+      });
+      expect(records(found)[0].id).to.equal(membership.id);
+    });
+
+    it("reads the lines of a visit, and only with that visit", async () => {
+      for (const id of ["visit1", "visit2"]) {
+        await db.doc(`checkouts/${id}`).set({
+          userId: person("member1"),
+          status: "closed",
+          created: daysAgo(id === "visit1" ? 1 : 2),
+          persons: [],
+        });
+        await db
+          .doc(`checkouts/${id}/items/line1`)
+          .set({ workshop: "holz", quantity: 2, totalPrice: 8, description: "Für Erika" });
+      }
+      const visits = await call("query_data", { collection: "visits", sort: { field: "created" } });
+      const [older, newer] = records(visits);
+      const query = { collection: "visit_items", session: visits.data.session };
+      const lines = await call("query_data", {
+        ...query,
+        visit: newer.id,
+        fields: ["totalPrice", "description"],
+      });
+      const [line] = records(lines);
+      expect(line.totalPrice).to.equal(8);
+      expect(line.description).to.match(/^value_/);
+      expect((await call("query_data", query)).isError).to.equal(true);
+      const wrong = await call("query_data", {
+        ...query,
+        visit: older.id,
+        filters: [{ field: "id", op: "==", value: line.id }],
+      });
+      expect(wrong.text).to.contain("another visit");
+    });
+
+    it("refuses hidden fields in filters and sorting, and names or ids for handles", async () => {
+      const filter = (field: string, op: string, value?: unknown) => ({
+        filters: [{ field, op, value }],
+      });
+      for (const [query, message] of [
+        [filter("lastName", "==", "Muster"), "hidden"],
+        [filter("email", "not_empty"), "hidden"],
+        [filter("permissions.laser.source", "==", "admin"), "part of a list"],
+        [{ sort: { field: "lastName" } }, "hidden"],
+        [{ sort: { field: "activeMembership" } }, "single shown value"],
+        [filter("id", "==", "member1"), "handle"],
+        [filter("userType", "==", "Erika"), "one of"],
+        [filter("created", ">", "gestern"), "wrong type"],
+        [{ fields: ["../tokens"] }, "not valid"],
+      ] as [Args, string][]) {
+        const result = await call("query_data", { collection: "people", ...query });
+        expect(result.isError, message).to.equal(true);
+        expect(result.text).to.contain(message);
+      }
+      for (const collection of ["audit_log", "tokens", "users", "mcpSessions", "constructor"]) {
+        expect((await call("query_data", { collection })).isError, collection).to.equal(true);
+      }
+    });
+
+    it("says when rows are cut off, and reads no more than it needs", async () => {
+      for (let i = 0; i < 6; i++) await bill(`b${i}`, "member1", 42000000 + i * 10, { amount: i });
+      const cut = await call("query_data", { collection: "bills", limit: 5 });
+      expect(cut.data.rows).to.have.length(5);
+      expect(cut.data.notice).to.match(/^CUT OFF/);
+      const whole = await call("query_data", { collection: "bills", limit: 6 });
+      expect(whole.data).not.to.have.property("notice");
+
+      const session = (await openOwnSession("admin1", cut.data.session))!;
+      const spec: QuerySpec = {
+        collection: "bills",
+        filters: [{ field: "amount", op: ">=", value: 5 }],
+        sort: { field: "created" },
+      };
+      // One match, but it is only found by reading past the limit.
+      const capped = await runQuery(prepareQuery(spec, session.codec), {
+        readLimit: 3,
+        withoutIndex: true,
+      });
+      expect(capped.incomplete).to.equal(true);
+      expect(capped.docs.length).to.be.lessThan(2);
+    });
+
+    it("answers the same without a composite index", async () => {
+      for (let i = 0; i < 8; i++) {
+        await bill(`b${i}`, i % 2 ? "member1" : "member2", 42000000 + i * 10, {
+          amount: i,
+          created: daysAgo(i * 10 + 1),
+          paidAt: i === 3 ? daysAgo(1) : null,
+        });
+      }
+      const { data } = await call("query_data", { collection: "people" });
+      const { codec } = (await openOwnSession("admin1", data.session))!;
+      const erika = codec.record("users/member1")!;
+      const specs: QuerySpec[] = [
+        {
+          collection: "bills",
+          filters: [
+            { field: "userId", op: "==", value: erika },
+            { field: "status", op: "==", value: "overdue" },
+          ],
+          sort: { field: "created", direction: "desc" },
+        },
+        {
+          collection: "bills",
+          filters: [
+            { field: "paymentMethod", op: "==", value: "rechnung" },
+            { field: "amount", op: ">", value: 2 },
+          ],
+          sort: { field: "created" },
+          limit: 3,
+        },
+        {
+          collection: "bills",
+          filters: [{ field: "status", op: "==", value: "open" }],
+          sort: { field: "amount", direction: "desc" },
+        },
+      ];
+      for (const spec of specs) {
+        const ids = async (withoutIndex: boolean) =>
+          (await runQuery(prepareQuery(spec, codec), { withoutIndex })).docs.map((d) => d.id);
+        const expected = await ids(false);
+        expect(expected).not.to.have.length(0);
+        expect(await ids(true)).to.deep.equal(expected);
+      }
+    });
+  });
+
+  describe("search_catalog", () => {
+    beforeEach(async () => {
+      const item = (id: string, data: Args) =>
+        db.doc(`catalog/${id}`).set({
+          code: "3000",
+          workshops: ["holz"],
+          category: ["Holzplatten"],
+          active: true,
+          userCanAdd: true,
+          variants: [
+            { id: "default", pricingModel: "area", unitPrice: { default: 20, member: 16 } },
+          ],
+          ...data,
+        });
+      await item("i1", { name: "Sperrholz Pappel 3mm", category: ["Holzplatten", "Sperrholz"] });
+      await item("i2", { name: "Ahorn 30mm" });
+      await item("i3", { name: "Sperrholz alt", active: false });
+      await item("i4", { name: "Stahl", workshops: ["metall"], category: ["Bleche"] });
+    });
+
+    it("finds items by words, workshop and category", async () => {
+      const names = async (args: Args) =>
+        records(await call("search_catalog", args))
+          .map((r) => r.name)
+          .sort();
+      expect(await names({ text: "pappel SPERR" })).to.deep.equal(["Sperrholz Pappel 3mm"]);
+      expect(await names({ workshop: "holz" })).to.deep.equal([
+        "Ahorn 30mm",
+        "Sperrholz Pappel 3mm",
+      ]);
+      expect(await names({ category: "Sperrholz", workshop: "holz" })).to.have.length(1);
+      expect(await names({ include_inactive: true })).to.have.length(4);
+      const [found] = records(await call("search_catalog", { text: "ahorn" }));
+      expect(found.variants).to.deep.equal([
+        { id: "default", pricingModel: "area", unitPrice: { default: 20, member: 16 } },
+      ]);
+    });
+  });
+
+  describe("overdue_bills", () => {
+    it("uses the shared rule and adds up", async () => {
+      await bill("old", "member1", 42000010, { created: daysAgo(60), amount: 10.1 });
+      await bill("older", "member2", 42000020, { created: daysAgo(90), amount: 20.2 });
+      await bill("young", "member1", 42000030, { created: daysAgo(29) });
+      await bill("paid", "member1", 42000040, { created: daysAgo(60), paidAt: daysAgo(2) });
+      await bill("void", "member1", 42000050, { created: daysAgo(60), cancelledAt: daysAgo(2) });
+      await bill("beleg", "member1", 42000060, {
+        created: daysAgo(60),
+        paymentMethod: "monthly",
+        document: "beleg",
+        kind: "beleg",
+      });
+      const result = await call("overdue_bills");
+      expect(result.data).to.include({ count: 2, total_chf: 30.3 });
+      expect(result.data).not.to.have.property("notice");
+      expect(records(result).map((r) => [r.number, r.days_since_issue])).to.deep.equal([
+        ["RE-4200002", 90],
+        ["RE-4200001", 60],
+      ]);
+      const after = new Date(Date.now() - 70 * DAY).toISOString().slice(0, 10);
+      expect((await call("overdue_bills", { created_after: after })).data.count).to.equal(1);
+    });
+  });
+
+  describe("asking about a person", () => {
+    const question = {
+      title: "Was ist noch offen?",
+      collection: "bills",
+      person_field: "userId",
+      filters: [{ field: "status", op: "in", value: ["open", "overdue"] }],
+      sort: { field: "created", direction: "asc" },
+      fields: ["number", "amount", "userId"],
+    };
+    const idOf = (link: string) => link.split("/").pop()!;
+    const fill = (queryId: string, userId: string, uid = "admin1") =>
+      mcpQueryHandlers.mcpFillQuery(page(uid, { queryId, userId }));
+
+    beforeEach(async () => {
+      await bill("billA", "member1", 42000010, { amount: 12.5, created: daysAgo(50) });
+      await bill("billB", "member1", 42000020, { amount: 7 });
+      await bill("billC", "member2", 42000030, { amount: 99 });
+    });
+
+    it("opens the page during the call and returns the result with handles", async () => {
+      let shown: McpQueryPage | undefined;
+      const client = await connect(async (link) => {
+        expect(link).to.match(new RegExp(`^${ADMIN_ORIGIN}/mcp/queries/[A-Za-z0-9]+$`));
+        const open = await mcpQueryHandlers.mcpGetQuery(page("admin1", { queryId: idOf(link) }));
+        expect(open).to.include({ title: question.title });
+        expect(open.result).to.equal(null);
+        expect(open.description).to.equal(
+          "Rechnungen: Person ist die gewählte Person; Status ist eines von offen, überfällig. " +
+            "Angezeigt: Nummer, Betrag, Person. Höchstens 50 Zeilen."
+        );
+        shown = await fill(idOf(link), "member1");
+        return "accept";
+      });
+      const result = await call("ask_for_person", question, client);
+      expect(result.isError).to.equal(false);
+      expect(records(result).map((r) => [r.number, r.amount])).to.deep.equal([
+        ["RE-4200001", 12.5],
+        ["RE-4200002", 7],
+      ]);
+      expect(records(result)[0].userId).to.equal(result.data.person);
+      expect(result.text).not.to.match(/Erika|Muster|member1/);
+
+      expect(shown!.result!.filledWith).to.equal("Erika Muster");
+      // The record's own column is left out: it would repeat the number.
+      expect(cells(shown!)).to.deep.equal([
+        ["RE-4200001", "12.50", "Erika Muster"],
+        ["RE-4200002", "7.00", "Erika Muster"],
+      ]);
+      expect(shown!.result!.table.rows[0][2]).to.deep.equal([{ text: "Erika Muster", real: true }]);
+      expect(shown!.result!.table.columns[1]).to.deep.equal({ label: "Betrag", align: "right" });
+    });
+
+    it("reports an unfinished page as an error and doesn't ask again", async () => {
+      let asked = 0;
+      const client = await connect(async () => {
+        asked++;
+        return "accept";
+      });
+      const result = await call("ask_for_person", question, client);
+      expect(asked).to.equal(1);
+      expect(result.isError).to.equal(true);
+      expect(result.text).to.contain("Nobody has been picked");
+      expect(result.text).not.to.contain("http");
+    });
+
+    it("returns the link when the person declined or nobody answered", async () => {
+      for (const action of ["decline", "cancel"] as const) {
+        const client = await connect(async () => action);
+        const { data, isError } = await call("ask_for_person", question, client);
+        expect(isError).to.equal(false);
+        expect(data.status).to.equal("not_answered");
+        expect(data.link).to.equal(`${ADMIN_ORIGIN}/mcp/queries/${data.query}`);
+      }
+    });
+
+    for (const mode of [{ pin: "2026-07-28" }, "legacy"] as const) {
+      it(`gives a plain link where links can't be opened (${JSON.stringify(mode)})`, async () => {
+        const client = await connect(undefined, mode);
+        const asked = await call("ask_for_person", question, client);
+        expect(asked.data.status).to.equal("waiting");
+        const query = asked.data.query;
+        const open = await call("get_person_query", { query }, client);
+        expect(open.data.status).to.equal("waiting");
+        await fill(query, "member2");
+        const done = await call("get_person_query", { query }, client);
+        expect(records(done).map((r) => r.amount)).to.deep.equal([99]);
+        expect(done.data.session).to.equal(asked.data.session);
+        // A wrong pick can be corrected.
+        await fill(query, "member1");
+        expect((await call("get_person_query", { query }, client)).data.rows).to.have.length(2);
+      });
+    }
+
+    it("shows and fills in a query for nobody but the account that started it", async () => {
+      const { query } = (await call("ask_for_person", question)).data;
+      expect(
+        await refusal(mcpQueryHandlers.mcpGetQuery(page("admin2", { queryId: query })))
+      ).to.equal("expired");
+      expect(await refusal(fill(query, "member1", "admin2"))).to.equal("expired");
+      expect(await refusal(fill(query, "member1", "member1"))).to.equal("permission-denied");
+      expect((await mcpCollections(db).queries.doc(query).get()).data()!.filledWith).to.equal(null);
+      expect(await refusal(fill(query, "nobody"))).to.equal("not-found");
+      expect(await refusal(fill(query, "a/b"))).to.equal("invalid-argument");
+      expect(await refusal(fill("../users/x", "member1"))).to.equal("expired");
+
+      await fill(query, "member1");
+      principal = await grant("admin2", "grant2");
+      const other = await call("get_person_query", { query });
+      expect(other.isError).to.equal(true);
+      expect(other.text).to.contain("does not exist or has ended");
+    });
+
+    it("ends with its session and with the connection", async () => {
+      const { query, session } = (await call("ask_for_person", question)).data;
+      await mcpCollections(db)
+        .sessions.doc(session)
+        .update({ expiresAt: daysAgo(1) });
+      expect(await refusal(fill(query, "member1"))).to.equal("expired");
+      expect((await call("get_person_query", { query })).isError).to.equal(true);
+    });
+
+    it("wants a field that points at a person", async () => {
+      for (const person_field of ["amount", "checkouts", "email", "constructor"]) {
+        const result = await call("ask_for_person", { ...question, person_field });
+        expect(result.isError, person_field).to.equal(true);
+      }
+      expect((await mcpCollections(db).queries.get()).size).to.equal(0);
+      const own = await call("ask_for_person", {
+        title: "Tarif?",
+        collection: "people",
+        person_field: "id",
+      });
+      await fill(own.data.query, "member1");
+      expect((await call("get_person_query", { query: own.data.query })).data.rows).to.have.length(
+        1
+      );
+    });
+  });
+
+  describe("save_view", () => {
+    async function viewOf(text: string, session: string, uid = "admin1"): Promise<McpView> {
+      const { data } = await call("save_view", {
+        session,
+        title: "Überfällige Rechnungen",
+        blocks: [
+          { kind: "heading", text: "Offen" },
+          { kind: "paragraph", text },
+          { kind: "list", items: [text] },
+          {
+            kind: "table",
+            columns: [{ label: "Wer" }, { label: "CHF", align: "right" }],
+            rows: [[text, 12.5]],
+          },
+        ],
+      });
+      expect(data.link).to.match(new RegExp(`^${ADMIN_ORIGIN}/mcp/views/[A-Za-z0-9]+$`));
+      return mcpQueryHandlers.mcpGetView(page(uid, { viewId: data.link.split("/").pop() }));
+    }
+
+    it("shows current real values, and Claude's text as text", async () => {
+      await bill("billA", "member1", 42000010, { cancellationReason: "Doppelt erfasst" });
+      const bills = await call("query_data", {
+        collection: "bills",
+        fields: ["userId", "cancellationReason"],
+      });
+      const [row] = records(bills);
+      await person("member1").update({ lastName: "Neu" });
+      const view = await viewOf(
+        `<b>${row.userId}</b>: ${row.id}, ${row.cancellationReason}`,
+        bills.data.session
+      );
+      const line = [
+        { text: "<b>" },
+        { text: "Erika Neu", real: true },
+        { text: "</b>: " },
+        { text: "RE-4200001", real: true },
+        { text: ", " },
+        { text: "Doppelt erfasst", real: true },
+      ];
+      expect(view.title).to.deep.equal([{ text: "Überfällige Rechnungen" }]);
+      expect(view.blocks).to.deep.equal([
+        { kind: "heading", text: [{ text: "Offen" }] },
+        { kind: "paragraph", text: line },
+        { kind: "list", items: [line] },
+        {
+          kind: "table",
+          table: {
+            columns: [{ label: "Wer" }, { label: "CHF", align: "right" }],
+            rows: [[line, [{ text: "12.5" }]]],
+          },
+        },
+      ]);
+    });
+
+    it("is open to another admin, but to nobody without the rights", async () => {
+      const people = await call("query_data", { collection: "people", limit: 1 });
+      const { session } = people.data;
+      const [first] = records(people);
+      expect(plain((await viewOf(first.id as string, session, "admin2")).title)).to.contain("Über");
+      expect(await refusal(viewOf("x", session, "member1"))).to.equal("permission-denied");
+    });
+
+    it("refuses invented handles and disappears with the connection", async () => {
+      const { session } = (await call("query_data", { collection: "people" })).data;
+      const invented = await call("save_view", {
+        session,
+        title: "t",
+        blocks: [{ kind: "paragraph", text: `person_${"A".repeat(59)}` }],
+      });
+      expect(invented.isError).to.equal(true);
+
+      const { data } = await call("save_view", {
+        session,
+        title: "t",
+        blocks: [{ kind: "paragraph", text: "x" }],
+      });
+      const viewId = data.link.split("/").pop();
+      const get = () => refusal(mcpQueryHandlers.mcpGetView(page("admin1", { viewId })));
+      expect(await get()).to.equal("allowed");
+      await mcpCollections(db).grants.doc("grant1").update({ revokedAt: Timestamp.now() });
+      expect(await get()).to.equal("expired");
+    });
+  });
+
+  // The promise of the whole design: no hidden value, no document id.
+  describe("leaks", () => {
+    const MARK = "GeheimXq7";
+    /** Every value here must stay hidden, whatever shape it comes in. */
+    const secrets = (where: string): Args => ({
+      firstName: `${MARK}Vor${where}`,
+      lastName: `${MARK}Nach${where}`,
+      name2: `${MARK}Name${where}`,
+      email: `${MARK}@${where}.example`,
+      phone: `+41${MARK}`,
+      notes: `${MARK} Notiz`,
+      message: `${MARK} Text`,
+      reporterName: MARK,
+      cancellationReason: `Wegen ${MARK}`,
+      cancelledBy: `${MARK}uid`,
+      modifiedBy: `${MARK}uid`,
+      billingAddress: { company: MARK, street: MARK, zip: MARK, city: MARK },
+      // Unknown fields, in every nesting, with keys that are data themselves.
+      futureText: MARK,
+      futureNumber: 77345512,
+      futureList: [MARK, { deep: MARK }, 77345512],
+      futureMap: { [`${MARK}Key`]: { [`${MARK}Inner`]: MARK } },
+      futureDate: Timestamp.fromMillis(Date.UTC(1931, 3, 5)),
+      futureRef: db.doc(`tokens/${MARK}Token`),
+      futureRefs: [db.doc(`tokens/${MARK}Token`), db.doc(`users/${MARK}User`)],
+    });
+    const id = (kind: string) => `${MARK}Id${kind}`;
+
+    async function seed(): Promise<void> {
+      const user = db.doc(`users/${id("Person")}`);
+      const at = daysAgo(50);
+      // Approved fields hold a wrong type or an unknown value on purpose.
+      const docs: Record<string, Args> = {
+        [user.path]: {
+          ...secrets("p"),
+          created: at,
+          userType: MARK,
+          roles: [MARK, "admin"],
+          usageGroups: { [MARK]: MARK },
+          activeMembership: db.doc(`memberships/${id("Member")}`),
+          permissions: {
+            [id("Perm")]: {
+              permission: db.doc(`permission/${id("Perm")}`),
+              source: MARK,
+              grantedAt: at,
+              grantedBy: user,
+              course: { offerId: MARK },
+              [`${MARK}x`.toLowerCase().replace("geheimxq7", "extra")]: MARK,
+            },
+          },
+        },
+        [`memberships/${id("Member")}`]: {
+          ...secrets("m"),
+          type: "single",
+          status: MARK,
+          validUntil: at,
+          ownerUserId: user,
+          members: [user, MARK],
+          created: at,
+        },
+        [`bills/${id("Bill")}`]: {
+          ...secrets("b"),
+          userId: user,
+          checkouts: [db.doc(`checkouts/${id("Visit")}`)],
+          referenceNumber: 42000010,
+          amount: 5,
+          created: at,
+          paidAt: null,
+          paidVia: MARK,
+          source: MARK,
+          paymentMethod: "rechnung",
+          document: "rechnung",
+          storagePath: `invoices/${id("Bill")}.pdf`,
+          walleeReceiptText: MARK,
+        },
+        [`checkouts/${id("Visit")}`]: {
+          ...secrets("c"),
+          userId: user,
+          status: "closed",
+          created: at,
+          usageType: MARK,
+          workshopsVisited: ["holz", MARK],
+          summary: { totalPrice: MARK, tip: 1, future: MARK },
+          persons: [
+            {
+              name: MARK,
+              email: MARK,
+              userType: MARK,
+              userRef: user,
+              billingAddress: { city: MARK },
+            },
+          ],
+          terminalAttempts: { 1: { items: { [id("Line")]: { description: MARK } } } },
+          paymentMethod: MARK,
+        },
+        [`checkouts/${id("Visit")}/items/${id("Line")}`]: {
+          ...secrets("i"),
+          description: MARK,
+          workshop: MARK,
+          quantity: 1,
+          catalogId: db.doc(`catalog/${id("Item")}`),
+          tokenId: MARK,
+        },
+        [`usage_machine/${id("Usage")}`]: {
+          ...secrets("u"),
+          userId: user,
+          machine: db.doc(`machine/${id("Machine")}`),
+          authenticationId: db.doc(`authentications/${id("Auth")}`),
+          startTime: at,
+          endTime: at,
+          endReason: JSON.stringify({ by: MARK }),
+          notBilledReason: MARK,
+          checkoutItemRef: db.doc(`checkouts/${id("Visit")}/items/${id("Line")}`),
+        },
+        [`machine/${id("Machine")}`]: {
+          ...secrets("ma"),
+          name: "Laser",
+          workshop: MARK,
+          requiredPermission: [db.doc(`permission/${id("Perm")}`)],
+          maco: db.doc(`maco/${id("Maco")}`),
+          control: { type: "gateway_sensing", host: MARK },
+          blocked: { kind: "problem", note: MARK, byName: MARK, at },
+        },
+        [`machine_reports/${id("Report")}`]: {
+          ...secrets("r"),
+          machine: db.doc(`machine/${id("Machine")}`),
+          userId: user,
+          status: "open",
+          created: at,
+        },
+        [`permission/${id("Perm")}`]: { ...secrets("pe"), name: "Laser" },
+        [`catalog/${id("Item")}`]: {
+          ...secrets("k"),
+          code: "3000",
+          name: "Ahorn",
+          workshops: ["holz"],
+          category: ["Holz"],
+          active: true,
+          variants: [{ id: "default", unitPrice: { default: 1, future: MARK }, future: MARK }],
+        },
+        [`price_lists/${id("List")}`]: {
+          ...secrets("l"),
+          name: "Holz",
+          items: [id("Item")],
+          active: true,
+        },
+        // Not queryable at all.
+        [`tokens/${id("Token")}`]: { userId: user, label: MARK },
+        [`audit_log/${id("Log")}`]: { collection: "users", docId: user.id, after: secrets("a") },
+      };
+      for (const [path, data] of Object.entries(docs)) await db.doc(path).set(data);
+    }
+
+    it("shows no personal value and no document id in any result, error or log", async () => {
+      await seed();
+      const outputs: string[] = [];
+      const logs: string[] = [];
+      const streams = [process.stdout, process.stderr] as const;
+      const writes = streams.map((s) => s.write);
+      streams.forEach((s, i) => {
+        s.write = ((chunk: unknown, ...rest: never[]) => {
+          logs.push(String(chunk));
+          return (writes[i] as (...a: unknown[]) => boolean).call(s, chunk, ...rest);
+        }) as typeof s.write;
+      });
+      try {
+        const run = async (name: string, args: Args = {}) => {
+          const result = await call(name, args);
+          outputs.push(result.text);
+          return result;
+        };
+        const first = await run("query_data", { collection: "visits", fields: ["*"] });
+        const { session } = first.data;
+        const visit = records(first)[0].id;
+
+        await run("describe_data");
+        await run("overdue_bills", { session });
+        await run("search_catalog", { session, text: "ahorn", fields: ["*"] });
+        for (const collection of COLLECTION_NAMES) {
+          const base = {
+            collection,
+            session,
+            ...(collection === "visit_items" ? { visit } : {}),
+          };
+          const { fields, hidden } = COLLECTIONS[collection];
+          const all = await run("query_data", { ...base, fields: ["*"] });
+          expect(all.isError, collection).to.equal(false);
+          // Proof that there was something to leak.
+          expect(all.data.columns, collection).to.include("futureMap");
+          expect(records(all).some((r) => String(r.futureText).startsWith("value_"))).to.equal(
+            true
+          );
+
+          await run("query_data", base);
+          const named = [...Object.keys(fields), ...hidden, "billingAddress.city", "futureMap.x"];
+          await run("query_data", { ...base, fields: named });
+          for (const field of [...Object.keys(fields), ...hidden, "id", "futureText", `x${MARK}`]) {
+            const value = field === `x${MARK}` ? "x" : id("Person");
+            await run("query_data", { ...base, filters: [{ field, op: "==", value }] });
+            await run("query_data", { ...base, sort: { field } });
+          }
+        }
+
+        const question = { session, title: "Wer?", collection: "bills", person_field: "userId" };
+        const asked = await run("ask_for_person", question);
+        const { query } = asked.data;
+        await run("get_person_query", { query });
+        const filled = await mcpQueryHandlers.mcpFillQuery(
+          page("admin1", { queryId: query, userId: id("Person") })
+        );
+        expect(filled.result!.filledWith).to.contain(MARK);
+        const answered = await run("get_person_query", { query });
+        expect(answered.data.rows).to.have.length(1);
+
+        const client = await connect(async () => "accept");
+        outputs.push((await call("ask_for_person", { ...question, fields: ["*"] }, client)).text);
+
+        const text = records(first)
+          .flatMap((row) => Object.values(row))
+          .filter((v) => typeof v === "string")
+          .join(" ");
+        const saved = await run("save_view", {
+          session,
+          title: "t",
+          blocks: [{ kind: "paragraph", text }],
+        });
+        const view = await mcpQueryHandlers.mcpGetView(
+          page("admin1", { viewId: saved.data.link.split("/").pop() })
+        );
+        expect(JSON.stringify(view)).to.contain(MARK);
+        await run("save_view", {
+          session,
+          title: "t",
+          blocks: [{ kind: "paragraph", text: `person_${id("Person")}${id("Person")}` }],
+        });
+        await run("get_person_query", { query: id("Person") });
+        await run("query_data", { collection: "audit_log", session });
+        await run("query_data", { collection: "bills", session: id("Person") });
+      } finally {
+        streams.forEach((s, i) => (s.write = writes[i]));
+      }
+
+      expect(outputs.length).to.be.greaterThan(150);
+      for (const output of [...outputs, ...logs]) {
+        // Any case, and also the hidden numbers and dates.
+        expect(output.toLowerCase()).not.to.contain(MARK.toLowerCase());
+        expect(output).not.to.match(/77345512|1931-04-0|05\.04\.1931/);
+      }
+    });
+
+    it("hands on no database error", async () => {
+      await seed();
+      const { data } = await call("query_data", { collection: "bills" });
+      // A broken key makes the server fail inside, with the record in hand.
+      await mcpCollections(db).sessions.doc(data.session).update({ key: "a2V5" });
+      const result = await call("query_data", { collection: "bills", session: data.session });
+      expect(result.isError).to.equal(true);
+      expect(result.text).to.equal("Something went wrong on the server. Trying once more is fine.");
+    });
+  });
+});

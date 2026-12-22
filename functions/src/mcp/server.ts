@@ -15,7 +15,7 @@ import { toNodeHandler } from "@modelcontextprotocol/node";
 import { McpServer, createMcpHandler } from "@modelcontextprotocol/server";
 import * as logger from "firebase-functions/logger";
 import { BUILD_VERSION } from "../util/build_info";
-import { registerTools } from "./query/tools";
+import { INSTRUCTIONS, registerTools } from "./query/tools";
 import type { McpToolContext } from "./types";
 
 export async function serveMcp(
@@ -28,7 +28,10 @@ export async function serveMcp(
   const onerror = (error: Error) => logger.warn("MCP protocol error", { error: error.name });
   const handler = createMcpHandler(
     () => {
-      const server = new McpServer({ name: "oww-werkstatt", version: BUILD_VERSION });
+      const server = new McpServer(
+        { name: "oww-werkstatt", version: BUILD_VERSION },
+        { instructions: INSTRUCTIONS }
+      );
       registerTools(server, context);
       return server;
     },
