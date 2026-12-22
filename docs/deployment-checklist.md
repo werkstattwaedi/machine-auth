@@ -521,8 +521,11 @@ Verify: Visit both checkout and admin hosting URLs.
 ## 7. Full Deploy (all at once)
 
 ```bash
-firebase deploy
+scripts/deploy/deploy.sh <staging|prod>
 ```
+
+Not a plain `firebase deploy`: it wants every Hosting target, and stops with
+nothing deployed while the optional MCP site (ADR-0055) doesn't exist.
 
 ## 8. Smoke run
 

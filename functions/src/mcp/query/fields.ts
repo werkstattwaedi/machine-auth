@@ -20,14 +20,17 @@ import { Timestamp } from "firebase-admin/firestore";
 import {
   BILL_DOCUMENT_INFO,
   OVERDUE_AFTER_DAYS,
+  PAYMENT_METHODS,
   PAYMENT_METHOD_INFO,
   USAGE_TYPE_LABELS,
   USER_TYPE_LABELS,
   WORKSHOP_LABELS,
   billDocumentOf,
   billStatus,
+  isGrantActive,
   type BillDocumentType,
   type BillStatusFields,
+  type PermissionGrant,
 } from "@oww/shared";
 import { formatBillReference, type BillReferenceFields } from "../../invoice/types";
 import { formatFullName } from "../../util/username-utils";
@@ -67,11 +70,10 @@ interface Common {
 }
 
 /** A condition a derived field adds so Firestore reads less. */
-export interface NarrowClause {
-  path: string;
-  op: "==" | "<";
-  value: unknown;
-}
+export type NarrowClause = { path: string } & (
+  | { op: "==" | "<"; value: unknown }
+  | { op: "in or null"; value: readonly string[] }
+);
 
 export type FieldRule = Common &
   (
@@ -87,7 +89,7 @@ export type FieldRule = Common &
     /** The plain-string id of a record. */
     | { kind: "id"; to: RecordHandleType; list?: true }
     | { kind: "map"; fields: Readonly<Record<string, FieldRule>>; list?: true }
-    /** A map whose keys are record ids. */
+    /** A map whose keys are record ids; a derived field gets the entry. */
     | { kind: "idMap"; to: RecordHandleType; fields: Readonly<Record<string, FieldRule>> }
     /** Not stored; computed the way the apps do. */
     | {
@@ -170,13 +172,21 @@ export const BILL_STATUS_LABELS = {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+const PAYABLE_METHODS = PAYMENT_METHODS.filter((m) => !PAYMENT_METHOD_INFO[m].isAggregated);
+
 function narrowByStatus(wanted: readonly unknown[], nowMs: number): NarrowClause[] {
   if (!wanted.every((s) => s === "open" || s === "overdue")) return [];
-  const unpaid: NarrowClause = { path: "paidAt", op: "==", value: null };
-  if (wanted.includes("open")) return [unpaid];
+  const unpaid: NarrowClause[] = [
+    { path: "paidAt", op: "==", value: null },
+    // A Beleg on a Sammelrechnung never gets a `paidAt`: without this, years
+    // of them would use up the reads. Every bill has the field since the
+    // ADR-0052 backfill; null is a bill nobody committed.
+    { path: "paymentMethod", op: "in or null", value: PAYABLE_METHODS },
+  ];
+  if (wanted.includes("open")) return unpaid;
   // The rule itself decides; this only skips bills that are too young for it.
   const dueBefore = Timestamp.fromMillis(nowMs - OVERDUE_AFTER_DAYS * DAY_MS);
-  return [unpaid, { path: "created", op: "<", value: dueBefore }];
+  return [...unpaid, { path: "created", op: "<", value: dueBefore }];
 }
 
 /** `RE-4200001-1` → the stored number (base × 10 + digit, ADR-0042). */
@@ -365,7 +375,9 @@ export const COLLECTIONS: Readonly<Record<CollectionName, CollectionSpec>> = {
     collection: "users",
     handle: "person",
     capability: "people.read",
-    description: "Accounts. Names and contact data are hidden; use the id handle for a person.",
+    description:
+      "Accounts. Names and contact data are hidden; use the id handle for a person. A permission " +
+      "only counts while active is true: one from a course holds during its windows.",
     label: "Personen",
     fields: {
       created: date("Konto seit"),
@@ -386,6 +398,18 @@ export const COLLECTIONS: Readonly<Record<CollectionName, CollectionSpec>> = {
         label: "Berechtigungen",
         extra: true,
         fields: {
+          active: {
+            kind: "derived",
+            type: "flag",
+            label: "Gilt jetzt",
+            compute: (grant, nowMs) => isGrantActive(grant as unknown as PermissionGrant, nowMs),
+          },
+          windows: {
+            kind: "map",
+            list: true,
+            label: "Gilt nur",
+            fields: { from: date("von"), until: date("bis") },
+          },
           source: text("Herkunft", {
             values: { admin: "Admin", course: "Kurs", legacy: "von früher" },
           }),

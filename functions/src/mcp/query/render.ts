@@ -103,13 +103,37 @@ function encodeMap(
   map: FieldData,
   fields: Readonly<Record<string, FieldRule>>,
   at: Place
-): unknown {
+): FieldData {
   return Object.fromEntries(
     Object.entries(map).map(([key, value]) => {
       const rule = hasOwn(fields, key) ? fields[key] : undefined;
       const name = e.style === "page" ? (rule?.label ?? HIDDEN_LABELS[key] ?? key) : key;
       return [name, encode(e, value, rule, { ...at, field: [...at.field, key] })];
     })
+  );
+}
+
+function encodeDerived(
+  e: Encoder,
+  data: FieldData,
+  rule: Extract<FieldRule, { kind: "derived" }>
+): unknown {
+  const value = approvedScalar(rule.compute(data, e.nowMs), rule);
+  return value === undefined ? null : formatScalar(value, rule, e.style);
+}
+
+/** The computed fields of one entry of an `idMap`. */
+function derivedIn(
+  e: Encoder,
+  entry: FieldData,
+  fields: Readonly<Record<string, FieldRule>>
+): FieldData {
+  return Object.fromEntries(
+    Object.entries(fields).flatMap(([key, rule]) =>
+      rule.kind === "derived"
+        ? [[e.style === "page" ? rule.label : key, encodeDerived(e, entry, rule)]]
+        : []
+    )
   );
 }
 
@@ -128,10 +152,12 @@ function encode(e: Encoder, value: unknown, rule: FieldRule | undefined, at: Pla
       const handle =
         e.codec.record(`${specOfHandle(rule.to).collection}/${id}`) ??
         e.codec.value(place.path, place.field);
-      const rest = isPlainMap(entry) ? encodeMap(e, entry, rule.fields, place) : {};
+      const rest = isPlainMap(entry)
+        ? { ...encodeMap(e, entry, rule.fields, place), ...derivedIn(e, entry, rule.fields) }
+        : {};
       return {
         [e.style === "page" ? specOfHandle(rule.to).label : "id"]: handle,
-        ...(rest as object),
+        ...rest,
       };
     });
   }
@@ -156,8 +182,7 @@ function encodeField(
   }
   const rule = ruleAt(spec, field);
   if (typeof rule === "object" && rule.kind === "derived") {
-    const value = approvedScalar(rule.compute(data, e.nowMs), rule);
-    return value === undefined ? null : formatScalar(value, rule, e.style);
+    return encodeDerived(e, data, rule);
   }
   // Walks as far as maps go; a list or value on the way is shown as itself.
   let value: unknown = data;

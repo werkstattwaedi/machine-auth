@@ -282,7 +282,7 @@ export const SUBJECT_DATA_MAP: SubjectDataEntry[] = [
     collection: "mcpSessions",
     piiFields: ["userId", "key (turns the handles in a transcript back into record ids)"],
     legalBasis: "Legitimate interest (administration)",
-    retention: "TTL 7 days after the start (expiresAt), or until disconnected",
+    retention: "TTL 7 days after the start, at most until the connection ends (expiresAt), or until disconnected",
     erasure: "delete",
   },
   {

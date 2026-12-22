@@ -10,7 +10,7 @@
 #
 # After this completes, the following commands will succeed without any
 # additional preparation:
-#   firebase deploy                                       # functions, rules, hosting
+#   scripts/deploy/deploy.sh <staging|prod>               # functions, rules, hosting
 #   npx tsx scripts/deploy/deploy-gateway.ts --host <pi>         # gateway → Raspberry Pi
 #   (kiosk: rsync checkout-kiosk/ to kiosk box, npm install, npm start)
 #
@@ -82,7 +82,7 @@ cat <<EOF
 ${GREEN}[predeploy] OK — all artifacts built.${NC}
 
 Ready to deploy:
-  firebase deploy                                          # functions + rules + hosting
+  scripts/deploy/deploy.sh <staging|prod>                  # functions + rules + hosting
   npx tsx scripts/deploy/deploy-gateway.ts --host <user@host>     # gateway → Pi
   (kiosk: push checkout-kiosk/ to kiosk machine, run npm install + npm start there)
 

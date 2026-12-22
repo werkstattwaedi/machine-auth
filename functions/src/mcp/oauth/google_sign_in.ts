@@ -24,7 +24,9 @@ export function isRecentGoogleSignIn(
 /**
  * Approving needs more than the mailbox: a login code reaches whoever reads
  * the mail, and they could then link a Google account of their own. So the
- * sign-in must be Google's and its address the account's (ADR-0055).
+ * sign-in must be Google's and its address the account's. That holds for an
+ * address Google hosts; for others the mailbox is enough to open a Google
+ * account with the same address (ADR-0055, open before production).
  * Returns that address.
  */
 export async function requireRecentGoogleSignIn(

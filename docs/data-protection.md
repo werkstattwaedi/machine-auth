@@ -30,7 +30,7 @@ the map wins on conflict):
 | Invoice PDFs | Storage `invoices/`, then archive bucket | OR Art. 958f | 10 years (escrowed) |
 | Badge auth records | `authentications` | Contract | 3 years (in-progress: 5 min TTL) |
 | Login codes | `loginCodes` | Contract | 5 min TTL |
-| Claude connections of admins, their query sessions and saved views (ADR-0055) | `mcpGrants`, `mcpTokens`, `mcpAuthCodes`, `mcpSessions`, `mcpQueries`, `mcpViews` | Contract / legitimate interest | Connection 30 days, sessions and views 7 days (TTL), or until disconnected |
+| Claude connections of admins, their query sessions and saved views (ADR-0055) | `mcpGrants`, `mcpTokens`, `mcpAuthCodes`, `mcpSessions`, `mcpQueries`, `mcpViews` | Contract / legitimate interest | Connection 30 days, sessions and views 7 days but not past the connection (TTL), or until disconnected |
 | Membership invites | `memberships/invites` | Consent | 30 days TTL |
 | Audit copies | `audit_log` | Legitimate interest | 3 years |
 | Ops/error log | `operations_log` | Legitimate interest | 3 years |
@@ -57,8 +57,8 @@ erasure**. So:
   the transcript; it is **not anonymity**, since an amount and a date can
   still point to a person.
 - Handles can be turned back only with the session's key, which we hold and
-  never return. It is deleted 7 days after the start, or when the admin
-  disconnects Claude under «Verbundene Apps». The Firestore TTL can lag by a
+  never return. It is deleted 7 days after the start, or earlier when the
+  30-day connection ends or the admin disconnects Claude under «Verbundene Apps». The Firestore TTL can lag by a
   day, but an expired key is no longer used; backups keep it as long as any
   other deleted document (see Residuals).
 - Real names appear only on pages of the admin app, to a signed-in admin.

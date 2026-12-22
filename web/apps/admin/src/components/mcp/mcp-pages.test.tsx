@@ -40,7 +40,11 @@ vi.mock("@modules/lib/firestore", () => ({
     ],
   }),
 }))
-const connect = vi.hoisted(() => ({ confirmWithGoogle: vi.fn(), leaveTo: vi.fn() }))
+const connect = vi.hoisted(() => ({
+  confirmWithGoogle: vi.fn(),
+  linkGoogle: vi.fn(),
+  leaveTo: vi.fn(),
+}))
 vi.mock("@/lib/mcp-connect", () => connect)
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }))
 vi.mock("sonner", () => ({ toast }))
@@ -134,13 +138,37 @@ describe("ConnectPage", () => {
     expect(toast.error).not.toHaveBeenCalled()
 
     // Window closed: nothing is sent.
-    connect.confirmWithGoogle.mockResolvedValueOnce(false)
+    connect.confirmWithGoogle.mockResolvedValueOnce("cancelled")
     await userEvent.click(google)
     expect(count("mcpApproveAuthRequest")).toBe(1)
 
-    connect.confirmWithGoogle.mockImplementationOnce(async () => (confirmed = true))
+    connect.confirmWithGoogle.mockImplementationOnce(async () => {
+      confirmed = true
+      return "confirmed"
+    })
     await userEvent.click(google)
     await waitFor(() => expect(connect.leaveTo).toHaveBeenCalledWith("http://localhost:4711/ok"))
+  })
+
+  it("lets an account without a Google sign-in link it, then confirms", async () => {
+    server.handlers.mcpGetAuthRequest = () => REQUEST
+    server.handlers.mcpApproveAuthRequest = () => {
+      throw refusal("google-sign-in-required")
+    }
+    render(<ConnectPage requestId="r1" />)
+    await userEvent.click(await screen.findByRole("button", { name: "Verbinden" }))
+    connect.confirmWithGoogle.mockResolvedValueOnce("not-linked")
+    await userEvent.click(await screen.findByRole("button", { name: "Mit Google bestätigen" }))
+    const link = await screen.findByRole("button", { name: "Mit Google verknüpfen" })
+    expect(toast.error).not.toHaveBeenCalled()
+    expect(count("mcpApproveAuthRequest")).toBe(1)
+
+    connect.linkGoogle.mockResolvedValueOnce(false)
+    await userEvent.click(link)
+    expect(screen.getByRole("button", { name: "Mit Google verknüpfen" })).toBeTruthy()
+    connect.linkGoogle.mockResolvedValueOnce(true)
+    await userEvent.click(link)
+    expect(await screen.findByRole("button", { name: "Mit Google bestätigen" })).toBeTruthy()
   })
 
   it("stays and shows the reason when the server refuses", async () => {
@@ -298,6 +326,22 @@ describe("QueryPage", () => {
 })
 
 describe("ViewPage", () => {
+  it("marks our values in the title too, and only those", async () => {
+    server.handlers.mcpGetView = (): McpView => ({
+      viewId: "v1",
+      title: [{ text: "Rechnungen von Erika und " }, { text: "Hans Beispiel", real: true }],
+      blocks: [],
+      createdAtMs: 0,
+      expiresAtMs: 0,
+    })
+    render(<ViewPage viewId="v1" />)
+    const title = await screen.findByRole("heading", { level: 1 })
+    expect(title.textContent).toBe("Rechnungen von Erika und Hans Beispiel")
+    const [claude, real] = title.querySelectorAll("bdi")
+    expect(real.className).not.toBe("")
+    expect(claude.className).toBe("")
+  })
+
   it("writes markup, links and images as plain text", async () => {
     const hostile =
       '<img src="https://evil.example/x"><script>1</script> [x](https://evil.example) ![y](https://evil.example/y)'

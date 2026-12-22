@@ -7,7 +7,7 @@ import { formatDate, formatDateTime } from "@modules/lib/format"
 import { Card, CardContent } from "@modules/components/ui/card"
 import { PageHeader } from "@/components/admin/page-header"
 import { useMcpLoad } from "@/lib/mcp-call"
-import { McpBlocks } from "./mcp-content"
+import { McpBlocks, McpText } from "./mcp-content"
 import { McpExpired, McpPageState } from "./mcp-page-state"
 
 export function ViewPage({ viewId }: { viewId: string }) {
@@ -25,7 +25,7 @@ export function ViewPage({ viewId }: { viewId: string }) {
     >
       {(view) => (
         <div>
-          <PageHeader title={view.title.map((part) => part.text).join("")} />
+          <PageHeader title={<McpText parts={view.title} />} />
           <Card>
             <CardContent>
               <McpBlocks blocks={view.blocks} />

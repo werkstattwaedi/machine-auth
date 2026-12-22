@@ -95,7 +95,7 @@ export interface McpSessionEntity {
   /** Random AES-SIV key, base64. Never logged, never returned. */
   key: string;
   created: Timestamp;
-  /** Start + 7 days. */
+  /** Start + 7 days, but not past its grant. */
   expiresAt: Timestamp;
 }
 

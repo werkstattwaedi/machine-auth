@@ -32,7 +32,7 @@ test.describe("Connecting Claude", () => {
     await page.goto(await new ClaudeCode().signInUrl())
     await page.getByRole("button", { name: "Verbinden" }).click()
     await chooseGoogleAccount(page, "someone-else@example.ch")
-    await expect(page.getByText(`Adresse ${ADMIN_EMAIL}`)).toBeVisible()
+    await expect(page.getByText("Adresse deines OWW-Kontos")).toBeVisible()
     await expect(page).toHaveURL(/\/connect\//)
     expect((await getAdminFirestore().collection("mcpGrants").get()).size).toBe(0)
     const admin = await getAdminAuth().getUser(ADMIN_UID)

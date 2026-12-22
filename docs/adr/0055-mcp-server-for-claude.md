@@ -68,7 +68,9 @@ small OAuth authorization server for this one resource:
 - Approving with admin rights requires a recent Google sign-in, checked on
   the server, with the Google address equal to `users.email`. Otherwise
   someone with only the mailbox could sign in by e-mail code and link a
-  Google account of their own.
+  Google account of their own. This only helps for an address that Google
+  hosts (Gmail or Workspace): for any other, whoever reads the mailbox can
+  open a Google account with that very address and pass the check.
 - The admin app itself still accepts e-mail codes. A follow-up makes it
   Google-only, which also covers the pages below that show names and apply
   changes.
@@ -133,7 +135,8 @@ the admin app reads Firestore directly (ADR-0023); the field list is its gate.
   or filter hidden fields by a plain value; the person can, as below.
 - A query session belongs to the account that started it and is separate from
   the 30-day approval. Its key is deleted 7 days after the start, or as soon
-  as the person disconnects Claude; from then on nobody can decrypt the
+  as the connection it was started from ends: a session that outlived it
+  could no longer be ended by hand. From then on nobody can decrypt the
   handles left in a transcript. An older chat starts a new session and
   repeats the query.
 - Results are limited in size, to protect the transcript and the Firestore
@@ -230,6 +233,9 @@ rules goes into a Claude skill, which grants no access.
 **Checked on staging before production:**
 - claude.ai and Claude Code both connect and renew their tokens, also after a
   cold start.
+- Every admin's `users.email` is hosted by Google, or we have decided how to
+  protect the others.
+- An admin without a linked Google sign-in can link it on the approval page.
 - Removing the admin role blocks the next call, and a staging token is
   refused in production.
 - An approval link sent to another person does not connect the sender's

@@ -124,6 +124,8 @@ export async function chooseGoogleAccount(page: Page, email: string): Promise<vo
     page.waitForEvent("popup"),
     page.getByRole("button", { name: "Mit Google bestätigen" }).click(),
   ])
+  // Its buttons do nothing until a script from another server has loaded.
+  await popup.waitForLoadState("load")
   await popup.locator(".js-new-account").click()
   await popup.locator("#email-input").fill(email)
   await popup.locator("#sign-in").click()

@@ -13,6 +13,7 @@ import * as logger from "firebase-functions/logger";
 import {
   DocumentReference,
   FieldPath,
+  Filter,
   Timestamp,
   getFirestore,
   type Query,
@@ -101,6 +102,10 @@ export interface QueryResult {
 const RANGE_OPS: readonly FilterOp[] = ["<", "<=", ">", ">="];
 const MAX_IN = 30;
 
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** Firestore refuses dates far outside this, and none of ours are. */
+const YEARS = { from: 1900, to: 2100 };
+
 /** A date without a zone is meant as the workshop's clock shows it. */
 function parseDate(value: unknown): Timestamp | null {
   const match =
@@ -110,7 +115,41 @@ function parseDate(value: unknown): Timestamp | null {
   const at = match[3]
     ? new Date(value)
     : fromZonedTime(match[2] ? value : `${value}T00:00:00`, getWorkshopTimezone());
-  return Number.isNaN(at.getTime()) ? null : Timestamp.fromDate(at);
+  const year = at.getUTCFullYear();
+  // Also false for an invalid date, whose year is NaN.
+  return year >= YEARS.from && year <= YEARS.to ? Timestamp.fromDate(at) : null;
+}
+
+/** When the day after this one starts, or null for a day like 2026-02-31. */
+function nextDay(day: string): Timestamp | null {
+  const at = new Date(`${day}T00:00:00Z`);
+  if (Number.isNaN(at.getTime()) || at.toISOString().slice(0, 10) !== day) return null;
+  // By the calendar: a day is 23 or 25 hours long twice a year.
+  at.setUTCDate(at.getUTCDate() + 1);
+  return parseDate(at.toISOString().slice(0, 10));
+}
+
+/**
+ * A date without a time is the whole day, as people mean it: "until
+ * 2026-03-31" includes that day. Midnight would leave it out unnoticed.
+ */
+function wholeDay(clause: Clause, day: string): Clause[] {
+  const end = nextDay(day);
+  if (!end) throw new ToolInputError("A filter value is not a date that exists or can be used.");
+  const next = (op: FilterOp): Clause => ({ ...clause, op, wanted: [end] });
+  switch (clause.op) {
+    case "<":
+    case ">=":
+      return [clause];
+    case "<=":
+      return [next("<")];
+    case ">":
+      return [next(">=")];
+    case "==":
+      return [{ ...clause, op: ">=" }, next("<")];
+    default:
+      throw new ToolInputError('For days use a range (">=" and "<=") instead of a list.');
+  }
 }
 
 function toRef(value: unknown, to: RecordHandleType, codec: HandleCodec): DocumentReference {
@@ -141,7 +180,9 @@ function toStored(
   if (typeof value !== expected || stored === null) {
     throw new ToolInputError(
       `A filter value has the wrong type: this field takes a ${
-        rule.type === "date" ? "date such as 2026-03-01 or 2026-03-01T14:00" : expected
+        rule.type === "date"
+          ? `date such as 2026-03-01 or 2026-03-01T14:00, from ${YEARS.from} to ${YEARS.to}`
+          : expected
       }.`
     );
   }
@@ -165,10 +206,10 @@ function shownRule(spec: CollectionSpec, field: string, use: string): FieldRule 
   return rule;
 }
 
-function toClause(spec: CollectionSpec, filter: FilterSpec, codec: HandleCodec): Clause {
+function toClauses(spec: CollectionSpec, filter: FilterSpec, codec: HandleCodec): Clause[] {
   const { field, op } = filter;
   const rule = field === "id" ? "id" : shownRule(spec, field, "filter");
-  if (op === "empty" || op === "not_empty") return { field, op, rule, wanted: [] };
+  if (op === "empty" || op === "not_empty") return [{ field, op, rule, wanted: [] }];
 
   const values = Array.isArray(filter.value) ? filter.value : [filter.value];
   if (op === "in" ? values.length === 0 || values.length > MAX_IN : values.length !== 1) {
@@ -184,7 +225,10 @@ function toClause(spec: CollectionSpec, filter: FilterSpec, codec: HandleCodec):
   ) {
     throw new ToolInputError("Larger and smaller only work for numbers and dates.");
   }
-  return { field, op, rule, wanted };
+  const clause: Clause = { field, op, rule, wanted };
+  const day =
+    wanted[0] instanceof Timestamp && values.find((v) => typeof v === "string" && DAY.test(v));
+  return day ? wholeDay(clause, day as string) : [clause];
 }
 
 function checkFields(fields: string[] | undefined): PreparedQuery["fields"] {
@@ -224,7 +268,7 @@ export function prepareQuery(
     source = db.collection(spec.collection);
   }
 
-  const clauses = (query.filters ?? []).map((f) => toClause(spec, f, codec));
+  const clauses = (query.filters ?? []).flatMap((f) => toClauses(spec, f, codec));
   for (const clause of clauses) {
     const elsewhere = (ref: unknown) =>
       (ref as DocumentReference).parent.path !== `checkouts/${touched[0]?.ids[0]}/items`;
@@ -380,6 +424,8 @@ function planFor(q: PreparedQuery, clauses: Clause[], withSort: boolean, nowMs: 
   let rangeField: string | null = null;
   let hasContains = false;
   let hasIn = false;
+  // Lists multiply, and Firestore takes 30 alternatives in all.
+  const hasList = clauses.some((c) => c.op === "in" && (c.rule === "id" || c.rule.kind !== "derived"));
 
   const range = (field: string) => {
     if (rangeField !== null && rangeField !== field) return false;
@@ -392,7 +438,16 @@ function planFor(q: PreparedQuery, clauses: Clause[], withSort: boolean, nowMs: 
       if (op !== "==" && op !== "in") continue;
       for (const extra of rule.narrow?.(wanted, nowMs) ?? []) {
         if (extra.op === "<" && !range(extra.path)) continue;
-        query = query.where(extra.path, extra.op, extra.value);
+        if (extra.op === "in or null" && hasList) continue;
+        query =
+          extra.op === "in or null"
+            ? query.where(
+                Filter.or(
+                  Filter.where(extra.path, "==", null),
+                  Filter.where(extra.path, "in", extra.value)
+                )
+              )
+            : query.where(extra.path, extra.op, extra.value);
         conditions++;
       }
       continue;
@@ -433,14 +488,21 @@ function planFor(q: PreparedQuery, clauses: Clause[], withSort: boolean, nowMs: 
 }
 
 /**
+ * By the records a query names. Firestore refuses an id together with a
+ * range or an order on another field, and these few are quickly checked here.
+ */
+function planByIds(q: PreparedQuery, nowMs: number): Plan | null {
+  const byIds = q.clauses.find((c) => c.rule === "id" && (c.op === "==" || c.op === "in"));
+  return byIds ? planFor(q, [byIds], false, nowMs) : null;
+}
+
+/**
  * The same query with so few conditions that the automatic indexes serve
  * it: by one record if it names one, which leaves little to read, else in
  * the wanted order, so that the first matches are the right ones.
  */
 function planWithoutIndex(q: PreparedQuery, nowMs: number): Plan {
-  const byRecord = q.clauses.find(
-    (c) => c.op === "==" && (c.rule === "id" || c.rule.kind === "ref")
-  );
+  const byRecord = q.clauses.find((c) => c.op === "==" && c.rule !== "id" && c.rule.kind === "ref");
   if (byRecord) return planFor(q, [byRecord], false, nowMs);
   const sortField = q.sort?.rule.kind === "value" ? q.sort.field : null;
   const ranges = q.clauses.filter((c) => RANGE_OPS.includes(c.op));
@@ -531,20 +593,27 @@ function sortInMemory(q: PreparedQuery, docs: QueryDocumentSnapshot[], nowMs: nu
   docs.splice(0, docs.length, ...keyed.map(({ doc }) => doc));
 }
 
-/** gRPC FAILED_PRECONDITION: this combination has no composite index. */
-const MISSING_INDEX = 9;
+/**
+ * gRPC FAILED_PRECONDITION: this combination has no composite index, and
+ * INVALID_ARGUMENT: Firestore does not take such a combination at all.
+ */
+const NOT_SERVED: readonly unknown[] = [9, 3];
 
 export async function runQuery(q: PreparedQuery, options: RunOptions = {}): Promise<QueryResult> {
   const nowMs = options.nowMs ?? Date.now();
+  const byIds = planByIds(q, nowMs);
+  if (byIds) return execute(q, byIds, options, nowMs);
   if (options.withoutIndex) return execute(q, planWithoutIndex(q, nowMs), options, nowMs);
   const plan = planFor(q, q.clauses, true, nowMs);
   try {
     return await execute(q, plan, options, nowMs);
   } catch (err) {
-    if (!plan.mayNeedIndex || (err as { code?: unknown }).code !== MISSING_INDEX) throw err;
+    const { code } = err as { code?: unknown };
+    if (!plan.mayNeedIndex || !NOT_SERVED.includes(code)) throw err;
     // Claude combines conditions freely, so not every index can exist. The
     // fields say which one to add if this turns up often.
     logger.warn("MCP query without an index", {
+      code,
       collection: q.spec.collection,
       fields: q.clauses.map((c) => `${c.field} ${c.op}`),
       sort: q.sort && `${q.sort.field} ${q.sort.direction}`,

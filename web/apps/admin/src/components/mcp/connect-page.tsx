@@ -21,7 +21,7 @@ import { Card, CardContent } from "@modules/components/ui/card"
 import { HintText } from "@/components/admin/hint"
 import { PageHeader } from "@/components/admin/page-header"
 import { MCP_MESSAGE_CODES, mcpCall, mcpErrorReason, useMcpLoad } from "@/lib/mcp-call"
-import { confirmWithGoogle, leaveTo } from "@/lib/mcp-connect"
+import { confirmWithGoogle, leaveTo, linkGoogle } from "@/lib/mcp-connect"
 import { McpExpired, McpPageState } from "./mcp-page-state"
 
 const EXPIRED = (
@@ -46,17 +46,21 @@ type Outcome = { leave: string } | "google" | "expired"
 function Approval({ request }: { request: McpAuthRequestInfo }) {
   const functions = useFunctions()
   const { user } = useAuth()
-  const [step, setStep] = useState<"decide" | "google" | "expired" | "leaving">("decide")
+  const [step, setStep] = useState<"decide" | "google" | "link" | "expired" | "leaving">("decide")
   const answer = useAsyncMutation<Outcome>({
     context: "admin.mcpConnect",
     errorMessage: "Das hat nicht geklappt. Bitte erneut versuchen.",
     serverMessageCodes: MCP_MESSAGE_CODES,
   })
-  const google = useAsyncMutation<boolean>({
+  const google = useAsyncMutation<Awaited<ReturnType<typeof confirmWithGoogle>>>({
     context: "admin.mcpConnectGoogle",
     errorMessage: "Die Anmeldung bei Google hat nicht geklappt.",
   })
-  const busy = answer.loading || google.loading || step === "leaving"
+  const linking = useAsyncMutation<boolean>({
+    context: "admin.mcpLinkGoogle",
+    errorMessage: "Das Verknüpfen mit Google hat nicht geklappt.",
+  })
+  const busy = answer.loading || google.loading || linking.loading || step === "leaving"
 
   const send = async (method: "mcpApproveAuthRequest" | "mcpDenyAuthRequest") => {
     const outcome = await answer
@@ -85,8 +89,15 @@ function Approval({ request }: { request: McpAuthRequestInfo }) {
 
   const approveWithGoogle = async () => {
     if (!user) return
-    const confirmed = await google.mutate(() => confirmWithGoogle(user)).catch(() => false)
-    if (confirmed) await send("mcpApproveAuthRequest")
+    const confirmed = await google.mutate(() => confirmWithGoogle(user)).catch(() => null)
+    if (confirmed === "not-linked") setStep("link")
+    if (confirmed === "confirmed") await send("mcpApproveAuthRequest")
+  }
+
+  // Confirming stays a click of its own: it opens another window.
+  const link = async () => {
+    if (!user) return
+    if (await linking.mutate(() => linkGoogle(user)).catch(() => false)) setStep("google")
   }
 
   if (step === "expired") return EXPIRED
@@ -137,6 +148,12 @@ function Approval({ request }: { request: McpAuthRequestInfo }) {
             </div>
           </div>
 
+          {step === "link" && (
+            <p role="status" className="text-sm">
+              Dein OWW-Konto ist noch nicht mit Google verknüpft.
+            </p>
+          )}
+
           <div className="flex flex-wrap justify-end gap-2">
             <Button
               variant="outline"
@@ -145,10 +162,13 @@ function Approval({ request }: { request: McpAuthRequestInfo }) {
             >
               Ablehnen
             </Button>
-            {step === "google" ? (
-              <Button disabled={busy} onClick={() => void approveWithGoogle()}>
+            {step === "google" || step === "link" ? (
+              <Button
+                disabled={busy}
+                onClick={() => void (step === "link" ? link() : approveWithGoogle())}
+              >
                 {busy ? <Loader2 className="animate-spin" /> : <GoogleIcon className="size-4" />}
-                Mit Google bestätigen
+                {step === "link" ? "Mit Google verknüpfen" : "Mit Google bestätigen"}
               </Button>
             ) : (
               <Button disabled={busy} onClick={() => void send("mcpApproveAuthRequest")}>

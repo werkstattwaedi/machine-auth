@@ -283,6 +283,18 @@ describe("MCP queries (integration)", function () {
       );
     });
 
+    it("never outlast their connection, nor count without it", async () => {
+      const grantRef = mcpCollections(db).grants.doc("grant1");
+      const end = Timestamp.fromMillis(Date.now() + 2 * DAY);
+      await grantRef.update({ expiresAt: end });
+      const { session } = (await call("query_data", { collection: "bills" })).data;
+      const stored = (await mcpCollections(db).sessions.doc(session).get()).data()!;
+      expect(stored.expiresAt.toMillis()).to.equal(end.toMillis());
+      // As the TTL leaves it after a disconnect that stopped half-way.
+      await grantRef.delete();
+      expect(await openOwnSession("admin1", session)).to.equal(null);
+    });
+
     it("end when the app is disconnected, even half-way", async () => {
       const { session } = (await call("query_data", { collection: "bills" })).data;
       await mcpCollections(db).grants.doc("grant1").update({ revokedAt: Timestamp.now() });
@@ -369,6 +381,92 @@ describe("MCP queries (integration)", function () {
         filters: [{ field: "members", op: "contains", value: second }],
       });
       expect(records(found)[0].id).to.equal(membership.id);
+    });
+
+    it("takes an id together with a range and an order", async () => {
+      const people = await call("query_data", { collection: "people" });
+      const [first, second] = records(people).map((p) => p.id);
+      const created = { field: "created", op: ">", value: "2020-01-01" };
+      const sort = { field: "created" };
+      const base = { collection: "people", session: people.data.session, sort };
+      for (const [filter, size] of [
+        [{ field: "id", op: "==", value: first }, 1],
+        [{ field: "id", op: "in", value: [first, second] }, 2],
+      ] as const) {
+        const found = await call("query_data", { ...base, filters: [filter, created] });
+        expect(found.isError, found.text).to.equal(false);
+        expect(found.data.rows).to.have.length(size);
+      }
+      const none = await call("query_data", {
+        ...base,
+        filters: [
+          { field: "id", op: "==", value: first },
+          { field: "created", op: "<", value: "2020-01-01" },
+        ],
+      });
+      expect(none.data.rows).to.have.length(0);
+    });
+
+    it("means the whole day by a date without a time", async () => {
+      const at = (time: string) => Timestamp.fromDate(new Date(time));
+      await bill("before", "member1", 42000010, { created: at("2026-03-30T23:59:59+02:00") });
+      await bill("first", "member1", 42000020, { created: at("2026-03-31T00:00:00+02:00") });
+      await bill("noon", "member1", 42000030, { created: at("2026-03-31T12:00:00+02:00") });
+      await bill("after", "member1", 42000040, { created: at("2026-04-01T00:00:00+02:00") });
+      const numbers = async (op: string, value: string) =>
+        records(
+          await call("query_data", {
+            collection: "bills",
+            filters: [{ field: "created", op, value }],
+            sort: { field: "created" },
+          })
+        ).map((r) => Number(String(r.number).slice(-1)));
+      expect(await numbers("<=", "2026-03-31")).to.deep.equal([1, 2, 3]);
+      expect(await numbers("<", "2026-03-31")).to.deep.equal([1]);
+      expect(await numbers("==", "2026-03-31")).to.deep.equal([2, 3]);
+      expect(await numbers(">=", "2026-03-31")).to.deep.equal([2, 3, 4]);
+      expect(await numbers(">", "2026-03-31")).to.deep.equal([4]);
+      // With a time it is that moment. The clocks changed two days before.
+      expect(await numbers("<=", "2026-03-31T12:00")).to.deep.equal([1, 2, 3]);
+      expect(await numbers("<", "2026-03-31T12:00")).to.deep.equal([1, 2]);
+    });
+
+    it("refuses dates that Firestore or the calendar don't have, as an input mistake", async () => {
+      for (const [op, value] of [
+        [">", "0000-01-01"],
+        ["<", "9999-12-31T23:59-12:00"],
+        ["<=", "9999-12-31"],
+        ["<=", "2026-02-31"],
+        ["<", "2026-13-01"],
+        ["in", ["2026-03-01", "2026-03-02"]],
+      ] as const) {
+        const filters = [{ field: "created", op, value }];
+        const result = await call("query_data", { collection: "bills", filters });
+        expect(result.isError, `${value}`).to.equal(true);
+        expect(result.text).not.to.contain("Something went wrong");
+      }
+      const overdue = await call("overdue_bills", { created_after: "0000-01-01" });
+      expect(overdue.text).to.contain("wrong type");
+    });
+
+    it("tells a permission that holds from one that ran out", async () => {
+      const window = (from: number, until: number) => [
+        { from: daysAgo(from), until: daysAgo(until) },
+      ];
+      const course = { source: "course", grantedAt: daysAgo(30), grantedBy: person("admin1") };
+      await person("member1").update({
+        permissions: {
+          always: { source: "admin", grantedAt: daysAgo(9), grantedBy: person("admin1") },
+          over: { ...course, windows: window(3, 2) },
+          running: { ...course, windows: window(1, -1) },
+        },
+      });
+      const people = await call("query_data", { collection: "people", fields: ["permissions"] });
+      const grants = records(people).flatMap((p) => (p.permissions ?? []) as Args[]);
+      expect(grants.map((g) => g.active)).to.have.members([true, false, true]);
+      const over = grants.find((g) => !g.active)!;
+      const [shown] = over.windows as { from: string; until: string }[];
+      expect(new Date(shown.until).getTime()).to.be.closeTo(Date.now() - 2 * DAY, 60_000);
     });
 
     it("reads the lines of a visit, and only with that visit", async () => {
@@ -559,6 +657,45 @@ describe("MCP queries (integration)", function () {
     });
   });
 
+  it("does not spend the reads for overdue bills on collected Belege", async () => {
+    for (let i = 0; i < 5; i++) {
+      await bill(`beleg${i}`, "member1", 42000100 + i * 10, {
+        created: daysAgo(200),
+        paymentMethod: "monthly",
+        document: "beleg",
+        kind: "beleg",
+      });
+    }
+    await bill("owed", "member1", 42000010, { created: daysAgo(60) });
+    // Belongs in: paid by paylink on the customer's word, never seen booked.
+    await bill("paylink", "member1", 42000020, {
+      created: daysAgo(50),
+      paymentMethod: "raisenow",
+      document: "beleg",
+    });
+    await bill("uncommitted", "member1", 42000030, { created: daysAgo(40), paymentMethod: null });
+    const { data } = await call("query_data", { collection: "bills", limit: 1 });
+    const { codec } = (await openOwnSession("admin1", data.session))!;
+    const spec: QuerySpec = {
+      collection: "bills",
+      filters: [{ field: "status", op: "==", value: "overdue" }],
+      sort: { field: "created" },
+    };
+    const result = await runQuery(prepareQuery(spec, codec), { all: true, readLimit: 3 });
+    expect(result.docs.map((d) => d.id)).to.deep.equal(["owed", "paylink", "uncommitted"]);
+    expect(result.incomplete).to.equal(false);
+
+    // A long list of people is as much as Firestore takes in one query.
+    const people = [...Array(29)].map((_, i) => codec.record(`users/nobody${i}`)!);
+    const filters: QuerySpec["filters"] = [
+      { field: "status", op: "in", value: ["open", "overdue"] },
+      { field: "userId", op: "in", value: [...people, codec.record("users/member2")!] },
+    ];
+    const theirs = prepareQuery({ ...spec, filters }, codec);
+    const none = await runQuery(theirs, { readLimit: 3 });
+    expect(none).to.deep.include({ docs: [], incomplete: false });
+  });
+
   describe("asking about a person", () => {
     const question = {
       title: "Was ist noch offen?",
@@ -690,6 +827,8 @@ describe("MCP queries (integration)", function () {
         title: "Tarif?",
         collection: "people",
         person_field: "id",
+        filters: [{ field: "created", op: ">", value: "2020-01-01" }],
+        sort: { field: "created" },
       });
       await fill(own.data.query, "member1");
       expect((await call("get_person_query", { query: own.data.query })).data.rows).to.have.length(

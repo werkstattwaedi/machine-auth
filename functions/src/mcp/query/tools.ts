@@ -46,7 +46,7 @@ export const INSTRUCTIONS = `Read access to the data of a community workshop (Of
 
 Handles: names, contact data, free text about people and all record ids come back as handles such as person_7k2f…. A handle is an encrypted reference, not the value. The same record has the same handle throughout a session, so you can count, group and compare by it, and pass it where a filter takes a record. Copy handles whole and unchanged. In your answer, don't list raw handles; save a view instead.
 
-Sessions: the first query returns a session id. Pass it as \`session\` in every later call of this chat, or handles won't match. A session ends after ${SESSION_DAYS} days; then leave \`session\` out and repeat the query.
+Sessions: the first query returns a session id. Pass it as \`session\` in every later call of this chat, or handles won't match. A session ends after ${SESSION_DAYS} days or with the connection; then leave \`session\` out and repeat the query.
 
 People: never ask for a person's name, e-mail address or phone number in the chat, and never put one into a tool call. When a question is about a certain person, use ask_for_person: the person picks who is meant on our own page. To show results with real names, use save_view and give them the link. You can't see what those pages show.
 
@@ -77,7 +77,8 @@ const queryShape = {
           .optional()
           .describe(
             "Records are given as handles, dates as 2026-03-01 or 2026-03-01T14:00 in the " +
-              'workshop\'s time zone. "in" takes a list.'
+              "workshop's time zone. A date without a time is the whole day, so \"<=\" includes " +
+              'it and ">" starts the day after. "in" takes a list.'
           ),
       })
     )
@@ -154,7 +155,7 @@ const continueAt = (doc: DocumentSnapshot) =>
   );
 
 const ENDED =
-  `This session does not exist or has ended (they last ${SESSION_DAYS} days). ` +
+  `This session does not exist or has ended (they last up to ${SESSION_DAYS} days). ` +
   "Leave `session` out and repeat the query; the old handles no longer work.";
 
 /** Rows end where the text gets too long for a chat to take in. */
@@ -367,7 +368,7 @@ export function registerTools(server: McpServer, { principal, config }: McpToolC
           .string()
           .max(40)
           .optional()
-          .describe("Only bills issued after this date. To go on when a result was incomplete."),
+          .describe("Only bills issued after this day or time. To go on when a result was incomplete."),
       }),
       annotations: READ_ONLY,
     },

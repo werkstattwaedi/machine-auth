@@ -4,8 +4,8 @@
 /**
  * Query sessions (ADR-0055): the random key behind a set of handles. Without
  * the key a handle in an old transcript says nothing, so everything here is
- * about when the key stops working: after 7 days, or when the person
- * disconnects the app it was started from.
+ * about when the key stops working: after 7 days, or earlier when the
+ * connection it was started from ends.
  */
 
 import { randomBytes } from "crypto";
@@ -44,14 +44,14 @@ export interface QuerySession {
 /**
  * The key works until its time is up, checked here because the TTL policy
  * may be late, and until its grant is revoked: that mark is set first, so
- * it counts even if deleting the session failed. A grant that is gone was
- * not revoked but ran out after 30 days; a session outlives that.
+ * it counts even if deleting the session failed. So does a grant that is
+ * gone: once the TTL took it, nobody could tell that it had been revoked.
  */
 function usable(
   session: McpSessionEntity | undefined,
   grant: McpGrantEntity | undefined
 ): session is McpSessionEntity {
-  return !!session && isLive(session) && !grant?.revokedAt;
+  return !!session && isLive(session) && !!grant && !grant.revokedAt;
 }
 
 async function read(
@@ -104,21 +104,25 @@ export async function startSession(principal: McpPrincipal): Promise<QuerySessio
   const ref = c.sessions.doc();
   const grantRef = c.grants.doc(principal.grantId);
   const now = Date.now();
-  const data: McpSessionEntity = {
+  const base = {
     userId: db.collection("users").doc(principal.uid),
     grantRef,
     key: randomBytes(HANDLE_KEY_BYTES).toString("base64"),
     created: Timestamp.fromMillis(now),
-    expiresAt: Timestamp.fromMillis(now + SESSION_MS),
   };
-  await db.runTransaction(async (tx) => {
+  const data = await db.runTransaction(async (tx): Promise<McpSessionEntity> => {
     // Read in the transaction: a disconnect that runs at the same moment
     // would otherwise miss this key.
     const grant = (await tx.get(grantRef)).data();
     if (!grant || grant.revokedAt || !isLive(grant) || grant.userId.id !== principal.uid) {
       throw new AccessRefusedError("account", "This connection has ended.");
     }
-    tx.create(ref, data);
+    // Not past the connection: once that has left the list of connected apps,
+    // the person could no longer end the session.
+    const endMs = Math.min(now + SESSION_MS, grant.expiresAt.toMillis());
+    const session = { ...base, expiresAt: Timestamp.fromMillis(endMs) };
+    tx.create(ref, session);
+    return session;
   });
   return toSession(ref, data);
 }

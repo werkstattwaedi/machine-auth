@@ -42,7 +42,7 @@ teach `generate-env.ts` an **environment-overlay mode**: `--env <name>`.
   `npm run ${WEB_BUILD_SCRIPT:-build}` — unset (prod) they behave exactly as
   before; staging hosting deploys must set the override so the bundle is built
   against the staging env:
-  `WEB_BUILD_SCRIPT=build:staging firebase deploy --only hosting --project
+  `WEB_BUILD_SCRIPT=build:staging firebase deploy --only hosting:checkout,hosting:admin --project
   oww-maco-staging`. Without it, the predeploy would silently ship a
   prod-configured bundle to the staging sites.
 
@@ -56,7 +56,7 @@ The overlay covers every deployable/runnable component. The full matrix:
 | Component | dev (emulators) | staging | prod |
 |---|---|---|---|
 | Functions | `npm run serve` (`.env.local`) | `cd functions && npm run deploy -- --project oww-maco-staging` (`.env.oww-maco-staging`) | `cd functions && npm run deploy` |
-| Web apps | `npm run dev:checkout` / `dev:admin` | `WEB_BUILD_SCRIPT=build:staging firebase deploy --only hosting --project oww-maco-staging` | `firebase deploy --only hosting` |
+| Web apps | `npm run dev:checkout` / `dev:admin` | `WEB_BUILD_SCRIPT=build:staging firebase deploy --only hosting:checkout,hosting:admin --project oww-maco-staging` | `firebase deploy --only hosting:checkout,hosting:admin` |
 | Gateway | `npm run dev:gateway` (`.env.local`) | `npm run dev:gateway:staging` (**local** gateway reading `maco_gateway/.env.staging`), or `deploy-gateway.ts --env staging --host <test-pi>` for a Pi deploy | `npx tsx scripts/deploy/deploy-gateway.ts` (Pi) |
 | Kiosk | `npm run dev:kiosk` (localhost URL) | `npm run start:kiosk:staging` (local Electron) or `build:kiosk:staging` (packaged) | `npm run build:kiosk:prod` |
 

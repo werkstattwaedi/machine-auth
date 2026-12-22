@@ -1,37 +1,84 @@
 // Copyright Offene Werkstatt Wädenswil
 // SPDX-License-Identifier: MIT
 
-import { GoogleAuthProvider, reauthenticateWithPopup, type User } from "firebase/auth"
+import {
+  GoogleAuthProvider,
+  linkWithPopup,
+  reauthenticateWithPopup,
+  unlink,
+  type User,
+} from "firebase/auth"
 
-/** Thrown with a message for the person; `useAsyncMutation` shows it as is. */
+const GOOGLE = "google.com"
+
+/**
+ * Thrown with a message for the person; `useAsyncMutation` shows it as is.
+ * It also logs it, so the address stays out: the page shows it anyway.
+ */
 class GoogleAccountMismatchError extends Error {
   readonly code = "oww/google-account-mismatch"
+  constructor() {
+    super("Wähle das Google-Konto mit der Adresse deines OWW-Kontos.")
+  }
+}
+
+const codeOf = (err: unknown) => (err as { code?: unknown } | null)?.code
+const isClosedWindow = (err: unknown) =>
+  codeOf(err) === "auth/popup-closed-by-user" || codeOf(err) === "auth/cancelled-popup-request"
+
+function googleFor(user: User): GoogleAuthProvider {
+  const provider = new GoogleAuthProvider()
+  if (user.email) provider.setCustomParameters({ login_hint: user.email })
+  return provider
 }
 
 /**
  * Signs the same account in again, with Google. Not `signInWithGoogle`: that
- * would switch to whatever account is picked, and not a link either, which
- * would tie a wrong Google account to this one for good. False when the
- * person closed the window.
+ * would switch to whatever account is picked. "cancelled" when the person
+ * closed the window, "not-linked" when this account has no Google sign-in
+ * yet and Firebase won't add one by itself.
  */
-export async function confirmWithGoogle(user: User): Promise<boolean> {
-  const provider = new GoogleAuthProvider()
-  if (user.email) provider.setCustomParameters({ login_hint: user.email })
+export async function confirmWithGoogle(
+  user: User,
+): Promise<"confirmed" | "cancelled" | "not-linked"> {
   try {
-    await reauthenticateWithPopup(user, provider)
-    return true
+    await reauthenticateWithPopup(user, googleFor(user))
+    return "confirmed"
   } catch (err) {
-    const code = (err as { code?: unknown }).code
-    if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
-      return false
+    if (isClosedWindow(err)) return "cancelled"
+    switch (codeOf(err)) {
+      case "auth/account-exists-with-different-credential":
+        // With Google linked already, it was another member's address.
+        if (user.providerData.some((p) => p.providerId === GOOGLE)) break
+        return "not-linked"
+      case "auth/user-mismatch":
+      case "auth/user-not-found":
+        break
+      default:
+        throw err
     }
-    if (code === "auth/user-mismatch" || code === "auth/user-not-found") {
-      throw new GoogleAccountMismatchError(
-        `Wähle das Google-Konto mit der Adresse ${user.email ?? "deines Kontos"}.`,
-      )
-    }
-    throw err
+    throw new GoogleAccountMismatchError()
   }
+}
+
+/**
+ * Links Google to the account. A Google account with another address is
+ * unlinked again: it could sign in from then on, but never approve. False
+ * when the person closed the window.
+ */
+export async function linkGoogle(user: User): Promise<boolean> {
+  try {
+    const { user: linked } = await linkWithPopup(user, googleFor(user))
+    const google = linked.providerData.find((p) => p.providerId === GOOGLE)
+    if (google?.email?.toLowerCase() === user.email?.toLowerCase()) return true
+    await unlink(linked, GOOGLE)
+  } catch (err) {
+    if (isClosedWindow(err)) return false
+    // That Google account, or its address, belongs to another member.
+    const taken = ["auth/credential-already-in-use", "auth/email-already-in-use"]
+    if (!taken.includes(codeOf(err) as string)) throw err
+  }
+  throw new GoogleAccountMismatchError()
 }
 
 /** Hands the browser back to the app that asked. */

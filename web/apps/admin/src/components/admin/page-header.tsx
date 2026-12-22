@@ -6,7 +6,7 @@ import { Link } from "@tanstack/react-router"
 import { ArrowLeft } from "lucide-react"
 
 interface PageHeaderProps {
-  title: string
+  title: ReactNode
   backTo?: string
   backLabel?: string
   action?: ReactNode
