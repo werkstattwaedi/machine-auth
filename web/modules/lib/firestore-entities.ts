@@ -304,6 +304,12 @@ export interface PriceListDoc extends AuditFields {
 // ── checkouts ────────────────────────────────────────────────────────────
 
 export interface CheckoutPersonDoc {
+  /**
+   * Which line this is, on every device (#872): written by the checkout app
+   * while the checkout is open. Not on lines the server or an older app
+   * wrote, nor on closed checkouts.
+   */
+  lineId?: string
   name: string
   email: string
   userType: "erwachsen" | "kind" | "firma"

@@ -4,11 +4,11 @@
 import { act, cleanup, renderHook } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
-  mergeRoster,
-  rosterSignature,
+  lineIdOf,
   TYPING_SAVE_DELAY_MS,
   useRosterSync,
 } from "./roster-sync"
+import { useState } from "react"
 import { VisitClosedError } from "./visit-closed"
 import {
   usePersonsState,
@@ -33,13 +33,15 @@ const owner = (over: Partial<CheckoutPerson> = {}) =>
 const guest = (firstName: string, over: Partial<CheckoutPerson> = {}) =>
   person({ firstName, ...over })
 
-/** As a checkout's document gives a line back: without its id, and with the
- * name in one piece. */
-const reread = (p: CheckoutPerson): CheckoutPerson => {
+/** As a checkout's document gives a line back: with the name in one piece.
+ * `legacy` = written by an app that knows no line ids. */
+const reread = (p: CheckoutPerson, legacy = false): CheckoutPerson => {
   const [firstName, ...rest] = `${p.firstName} ${p.lastName}`.trim().split(" ")
+  const lineId = legacy ? undefined : lineIdOf(p)
   return {
     ...p,
-    id: `stored${++ids}`,
+    id: lineId ?? `stored${++ids}`,
+    lineId,
     firstName,
     lastName: rest.join(" ").trim(),
     isPreFilled: true,
@@ -56,6 +58,10 @@ class Store {
   refused: Error | null = null
   writes: CheckoutPerson[][] = []
   running = true
+  /** An older app wrote last. */
+  legacy = false
+  /** The next save arrives, but its answer doesn't. */
+  loseAnswer = false
   clients: Client[] = []
   answer: Promise<void> = Promise.resolve()
   constructor(persons: CheckoutPerson[]) {
@@ -73,18 +79,26 @@ class Store {
       checkoutId: "co1",
       version: this.version,
       running: this.running,
-      persons: this.persons.map(reread),
+      persons: this.persons.map((p) => reread(p, this.legacy)),
     }
   }
   async save(
     merge: (persons: CheckoutPerson[], version: number) => CheckoutPerson[] | null,
   ) {
     if (this.refused) throw this.refused
-    const saved = merge(this.persons.map(reread), this.version)
+    const saved = merge(
+      this.persons.map((p) => reread(p, this.legacy)),
+      this.version,
+    )
     if (saved) {
       this.writes.push(saved)
       this.persons = saved
+      this.legacy = false
       this.version++
+    }
+    if (this.loseAnswer) {
+      this.loseAnswer = false
+      throw new Error("no answer")
     }
     await this.answer
   }
@@ -96,12 +110,14 @@ class Client {
   stored
   hook
   store: Store
-  constructor(store: Store) {
+  constructor(store: Store, before: CheckoutPerson[] = []) {
     this.store = store
     this.stored = store.snapshot()
     store.clients.push(this)
     this.hook = renderHook(() => {
       const { persons, dispatch } = usePersonsState()
+      // What the page had filled in before it knew of the checkout.
+      useState(() => before.length && dispatch({ type: "REPLACE_PERSONS", persons: before }))
       const sync = useRosterSync({
         persons,
         dispatch,
@@ -441,9 +457,150 @@ describe("the same visit on two devices", () => {
   })
 })
 
-it("keeps the lines apart when two share a name", () => {
-  const synced = [guest("Kim"), guest("Kim", { userType: "kind" })]
-  const stored = [guest("Kim", { userType: "kind", usageType: "materialbezug" })]
-  const { persons } = mergeRoster(synced, synced, stored, new Map())
-  expect(rosterSignature(persons)).toBe(rosterSignature(stored))
+describe("who is who", () => {
+  const cy = { id: "s1", firstName: "Cy", lastName: "M", userType: "kind" } as const
+
+  it("an account's own line filled in on both is there once", async () => {
+    // Opened by the machine terminal: nobody is on it yet.
+    const store = new Store([])
+    const phone = new Client(store, [owner()])
+    const laptop = new Client(store, [owner()])
+    await act(() => phone.hook.result.current.save("co1", phone.persons))
+    await act(() => laptop.hook.result.current.save("co1", laptop.persons))
+    store.publish()
+    for (const names of [phone.names, laptop.names, store.persons.map((p) => p.firstName)]) {
+      expect(names).toEqual(["Ada"])
+    }
+  })
+
+  it("a saved person added on both is there once", async () => {
+    const store = new Store([owner()])
+    const [phone, laptop] = [new Client(store), new Client(store)]
+    await phone.do({ type: "ADD_SAVED_PERSON", saved: cy })
+    await laptop.do({ type: "ADD_SAVED_PERSON", saved: cy })
+    store.publish()
+    for (const names of [phone.names, laptop.names, store.persons.map((p) => p.firstName)]) {
+      expect(names).toEqual(["Ada", "Cy"])
+    }
+  })
+
+  it("two typed people of one name, one on each, stay two", async () => {
+    const store = new Store([owner()])
+    const [phone, laptop] = [new Client(store), new Client(store)]
+    for (const c of [phone, laptop]) {
+      await c.edit(await c.add(), { firstName: "Kim", lastName: "M" })
+    }
+    await pause()
+    store.publish()
+    for (const names of [phone.names, laptop.names, store.persons.map((p) => p.firstName)]) {
+      expect(names).toEqual(["Ada", "Kim", "Kim"])
+    }
+  })
+
+  it.each(["saved", "typed"])(
+    "a save that arrived without its answer adds nobody twice (%s)",
+    async (kind) => {
+      const store = new Store([owner()])
+      const phone = new Client(store)
+      store.loseAnswer = true
+      if (kind === "saved") await phone.do({ type: "ADD_SAVED_PERSON", saved: cy })
+      else await phone.edit(await phone.add(), { firstName: "Cy", lastName: "M" })
+      await pause()
+      expect(store.writes).toHaveLength(1)
+      expect(phone.hook.result.current.unsaved()).toBe(true)
+      await act(async () => window.dispatchEvent(new Event("online")))
+      store.publish()
+      expect(phone.names).toEqual(["Ada", "Cy"])
+      expect(store.persons.map((p) => p.firstName)).toEqual(["Ada", "Cy"])
+      expect(phone.hook.result.current.unsaved()).toBe(false)
+    },
+  )
+
+  describe("one replaced elsewhere", () => {
+    const replaced = async () => {
+      const store = new Store([owner(), guest("Bo")])
+      const [kiosk, phone] = [new Client(store), new Client(store)]
+      await kiosk.remove(kiosk.line("Bo").id)
+      await kiosk.edit(await kiosk.add(), { firstName: "Cy", lastName: "M" })
+      await pause()
+      return { store, phone }
+    }
+    const after = ({ store, phone }: Awaited<ReturnType<typeof replaced>>) => {
+      store.publish()
+      expect(store.persons.map((p) => [p.firstName, p.usageType])).toEqual([
+        ["Ada", "regular"],
+        ["Cy", "regular"],
+      ])
+      expect(phone.names).toEqual(["Ada", "Cy"])
+    }
+
+    it("changed here: the new one is left alone", async () => {
+      const both = await replaced()
+      await both.phone.edit(both.phone.line("Bo").id, { usageType: "materialbezug" })
+      after(both)
+    })
+    it("removed here: the new one stays", async () => {
+      const both = await replaced()
+      await both.phone.remove(both.phone.line("Bo").id)
+      after(both)
+    })
+  })
+
+  it("of two with one name, the edit stays with its own", async () => {
+    const [first, second] = [guest("Kim"), guest("Kim")]
+    const store = new Store([owner(), first, second])
+    const [phone, laptop] = [new Client(store), new Client(store)]
+    const release = store.hold()
+    await phone.remove(first.id)
+    await laptop.edit(second.id, { usageType: "ermaessigt" })
+    await release()
+    store.publish()
+    for (const list of [phone.persons, laptop.persons, store.persons]) {
+      expect(list.map((p) => [lineIdOf(p), p.usageType]).slice(1)).toEqual([
+        [second.id, "ermaessigt"],
+      ])
+    }
+  })
+
+  it("removed there while edited here: it goes", async () => {
+    const store = new Store([owner(), guest("Bo")])
+    const [phone, laptop] = [new Client(store), new Client(store)]
+    await phone.remove(phone.line("Bo").id)
+    await laptop.edit(laptop.line("Bo").id, { usageType: "ermaessigt" })
+    expect(store.persons.map((p) => p.firstName)).toEqual(["Ada"])
+    expect(laptop.names).toEqual(["Ada"])
+  })
+
+  it("an older app beside it drops the ids: nobody doubles or disappears", async () => {
+    const store = new Store([owner(), guest("Kim"), guest("Kim")])
+    const phone = new Client(store)
+    const id = phone.persons[2].id
+    store.persons = store.persons.map((p, i) => (i ? p : { ...p, usageType: "ermaessigt" }))
+    store.legacy = true
+    store.version++
+    store.publish()
+    expect(phone.persons[2].id).toBe(id)
+    await phone.edit(id, { usageType: "materialbezug" })
+    store.publish()
+    expect(store.persons.map((p) => p.usageType)).toEqual([
+      "ermaessigt",
+      "regular",
+      "materialbezug",
+    ])
+    expect(lineIdOf(store.persons[2])).toBe(id)
+    expect(phone.persons).toHaveLength(3)
+  })
+
+  it("an edit made while the visit is being created is kept", async () => {
+    const cards = [owner(), guest("Bo", { isPreFilled: false, saveForLater: true })]
+    const store = new Store(cards)
+    store.open = false
+    const phone = new Client(store, cards)
+    await phone.edit(phone.line("Bo").id, { usageType: "ermaessigt" })
+    store.open = true
+    store.publish()
+    await pause()
+    expect(store.persons[1].usageType).toBe("ermaessigt")
+    expect(phone.persons[1]).toMatchObject({ id: cards[1].id, saveForLater: true })
+  })
 })

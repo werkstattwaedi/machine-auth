@@ -301,3 +301,38 @@ describe("the persons of a running visit", () => {
     expect(result.current.rosterIncomplete).toBe(true)
   })
 })
+
+it("an edit made while the visit is being created waits for it", async () => {
+  const { result, rerender } = wizard()
+  let arrive = () => {}
+  mutation.add.mockImplementationOnce(
+    () => new Promise((r) => (arrive = () => r({ id: "one" }))),
+  )
+  let created: Promise<void>
+  act(() => void (created = result.current.persistPersons()))
+  // The query shows it before the server has it.
+  const [persons] = mutation.add.mock.calls.map(
+    ([, data]) => (data as { persons: object[] }).persons,
+  )
+  open = {
+    data: [{ id: "one", status: "open", persons, usageType: "regular", workshopsVisited: [] }],
+    loading: false,
+  }
+  rerender()
+  await act(async () =>
+    result.current.editPersons({
+      type: "UPDATE_PERSON",
+      id: result.current.persons[0].id,
+      updates: { usageType: "ermaessigt" },
+    }),
+  )
+  expect(mutation.transact).not.toHaveBeenCalled()
+  stored = { status: "open", persons }
+  await act(async () => {
+    arrive()
+    await created
+  })
+  expect(written).toEqual([
+    { id: "one", persons: [expect.objectContaining({ usageType: "ermaessigt" })] },
+  ])
+})
