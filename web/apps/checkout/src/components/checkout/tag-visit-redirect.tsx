@@ -28,8 +28,6 @@ export function TagVisitRedirect(): null {
     identifiedUserRef,
     openCheckout,
     openCheckoutLoading,
-    picc,
-    cmac,
     kiosk,
   } = useWizardContext()
   const { pathname } = useLocation()
@@ -49,21 +47,13 @@ export function TagVisitRedirect(): null {
     const to = openCheckoutLanding(openCheckout)
     if (to === "/checkin") return
 
-    // Preserve the tag/kiosk params like the RootDispatcher does on its
-    // redirects, so the wizard layer keeps the same search contract.
-    const search: { picc?: string; cmac?: string; kiosk?: string } = {}
-    if (picc) search.picc = picc
-    if (cmac) search.cmac = cmac
-    if (kiosk) search.kiosk = ""
-
-    navigate({ to, search, replace: true })
+    // Without the tap: it is used up by now.
+    navigate({ to, search: kiosk ? { kiosk: "" } : {}, replace: true })
   }, [
     identifiedUserRef,
     openCheckout,
     openCheckoutLoading,
     pathname,
-    picc,
-    cmac,
     kiosk,
     navigate,
   ])

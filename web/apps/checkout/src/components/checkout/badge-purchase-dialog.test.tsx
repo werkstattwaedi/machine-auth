@@ -51,9 +51,18 @@ vi.mock("@modules/hooks/use-async-mutation", () => ({
 const mutationError: { error: unknown } = { error: null }
 
 // Default: an elevated kiosk session (code sign-in) — no step-up.
-const authState = { sessionKind: "tag" as string, isKioskElevated: true }
+const authState = {
+  user: { uid: "u1" },
+  sessionKind: "tag" as string,
+  isKioskElevated: true,
+}
 vi.mock("@modules/lib/auth", () => ({
   useAuth: () => authState,
+}))
+
+const expectServerCheckout = vi.fn()
+vi.mock("./server-checkout", () => ({
+  expectServerCheckout: (...args: unknown[]) => expectServerCheckout(...args),
 }))
 
 const ensureElevated = vi.fn()
@@ -111,9 +120,15 @@ describe("BadgePurchaseDialog", () => {
     render(<BadgePurchaseDialog offer={OFFER} onClose={onClose} />)
 
     await screen.findByText(/Gratis/)
+    expect(expectServerCheckout).not.toHaveBeenCalled()
     await user.click(screen.getByTestId("badge-purchase-confirm"))
 
     await waitFor(() => expect(onClose).toHaveBeenCalled())
+    // Before the page behind can be used again.
+    expect(expectServerCheckout).toHaveBeenCalledWith("co1", "u1")
+    expect(expectServerCheckout.mock.invocationCallOrder[0]).toBeLessThan(
+      onClose.mock.invocationCallOrder[0],
+    )
     expect(addBadge).toHaveBeenLastCalledWith({ badgeVoucher: "voucher-1" })
   })
 

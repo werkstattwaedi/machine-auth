@@ -37,6 +37,7 @@ import {
   AlertDialogTitle,
 } from "@modules/components/ui/alert-dialog"
 import { useKioskElevation } from "./kiosk-elevation-dialog"
+import { expectServerCheckout } from "./server-checkout"
 
 export interface BadgePurchaseOffer {
   tokenId: string
@@ -72,7 +73,7 @@ export function BadgePurchaseDialog({
   onClose: () => void
 }) {
   const functions = useFunctions()
-  const { sessionKind, isKioskElevated } = useAuth()
+  const { user, sessionKind, isKioskElevated } = useAuth()
   const { ensureElevated } = useKioskElevation()
   const needsStepUp = sessionKind === "tag" && !isKioskElevated
   // The step-up dialog is open: hide this one rather than stack two modals;
@@ -140,6 +141,9 @@ export function BadgePurchaseDialog({
           "addBadgeToCheckout"
         )
         const { data } = await addBadge({ badgeVoucher: voucher })
+        if (data.checkoutId) {
+          expectServerCheckout(data.checkoutId, user?.uid ?? null)
+        }
         return data
       })
       onClose()

@@ -1,7 +1,7 @@
 // Copyright Offene Werkstatt Wädenswil
 // SPDX-License-Identifier: MIT
 
-import { useState, useMemo, useCallback, useEffect, type Ref } from "react"
+import { useState, useMemo, useCallback, useEffect, useRef, type Ref } from "react"
 import { Checkbox } from "@modules/components/ui/checkbox"
 import {
   PersonCard,
@@ -86,6 +86,10 @@ interface StepCheckinProps {
   visitOpen?: boolean
   /** Something is recorded on it; null while that is still loading. */
   recorded?: boolean | null
+  /** Why the visit can't be cancelled then (CHK-58). */
+  cancelBlockedReason?: string
+  /** A typed-in person's card was left: keep them for next time if ticked. */
+  onPersonDone?: () => void
   /** Opens the cancel dialog (CHK-57); undefined for a guest. */
   onCancelVisit?: () => void
   /**
@@ -143,7 +147,7 @@ const FOOTER_SECONDARY =
 const FOOTER_COMPACT =
   "whitespace-nowrap max-sm:px-2 max-sm:text-xs max-sm:[&>svg]:hidden"
 
-export function StepCheckin({ persons, personsDispatch, isAnonymous: anonymous, kiosk, isAccountLoggedIn, signedInUserId, isMember, onAdvance, onStartVisit: startVisit, visitStarted, visitLoading = false, visitOpen = false, recorded = null, onCancelVisit, startScreen = false, badgeFieldRef, personCardRef, tagAuthLoading, tagAuthError, picc, ownerUserId, ownerUsageGroups = [], config = null, feePersons = [], savedPersons = [], onDeleteSavedPerson }: StepCheckinProps) {
+export function StepCheckin({ persons, personsDispatch, isAnonymous: anonymous, kiosk, isAccountLoggedIn, signedInUserId, isMember, onAdvance, onStartVisit: startVisit, visitStarted, visitLoading = false, visitOpen = false, recorded = null, cancelBlockedReason, onPersonDone, onCancelVisit, startScreen = false, badgeFieldRef, personCardRef, tagAuthLoading, tagAuthError, picc, ownerUserId, ownerUsageGroups = [], config = null, feePersons = [], savedPersons = [], onDeleteSavedPerson }: StepCheckinProps) {
   const isAnonymous = anonymous || startScreen
   const onStartVisit = startScreen ? undefined : startVisit
   // touched: personId → field → true
@@ -152,6 +156,23 @@ export function StepCheckin({ persons, personsDispatch, isAnonymous: anonymous, 
   // Disables the Weiter button while signing in anonymously so a double-tap
   // can't enqueue two anon sessions.
   const [advancing, setAdvancing] = useState(false)
+  // The state is too late for a second click in the same tick.
+  const advancingRef = useRef(false)
+
+  // What was just asked for must not stay hidden under the footer.
+  const root = useRef<HTMLDivElement>(null)
+  const [reveal, setReveal] = useState<"added" | "error" | null>(null)
+  useEffect(() => {
+    if (!reveal) return
+    const found = root.current?.querySelectorAll(
+      reveal === "added"
+        ? "[data-person-card], [data-testid=identity-strip]"
+        : "[role=alert]",
+    )
+    const target = reveal === "added" ? found?.[found.length - 1] : found?.[0]
+    target?.scrollIntoView?.({ block: "nearest", behavior: "smooth" })
+    setReveal(null)
+  }, [reveal])
 
   // Which side of the "Mit Konto anmelden / Als Gast" switcher is active
   // while the visitor is anonymous. Account is the default (design handoff
@@ -231,12 +252,17 @@ export function StepCheckin({ persons, personsDispatch, isAnonymous: anonymous, 
   // (check-in + terminal reset) behind the exact same form validation.
   const handleAction = async (action?: () => Promise<void>) => {
     setSubmitted(true)
-    if (!allValid) return
-    if (advancing) return
+    if (!allValid) {
+      setReveal("error")
+      return
+    }
+    if (advancingRef.current) return
+    advancingRef.current = true
     setAdvancing(true)
     try {
       if (action) await action()
     } finally {
+      advancingRef.current = false
       setAdvancing(false)
     }
   }
@@ -265,10 +291,12 @@ export function StepCheckin({ persons, personsDispatch, isAnonymous: anonymous, 
   const handleAddPerson = () => {
     setSubmitted(false)
     personsDispatch({ type: "ADD_PERSON" })
+    setReveal("added")
   }
   const handleAddSaved = (saved: SavedPersonEntry) => {
     setSubmitted(false)
     personsDispatch({ type: "ADD_SAVED_PERSON", saved })
+    setReveal("added")
   }
 
   // Issue #605: every person picks their own Nutzungsart, and the fee
@@ -366,8 +394,15 @@ export function StepCheckin({ persons, personsDispatch, isAnonymous: anonymous, 
           )
         }
         return (
-          <PersonCard
+          <div
             key={person.id}
+            data-person-card
+            className="scroll-mb-24 scroll-mt-4"
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget)) onPersonDone?.()
+            }}
+          >
+          <PersonCard
             person={person}
             index={i}
             showTerms={false}
@@ -394,6 +429,7 @@ export function StepCheckin({ persons, personsDispatch, isAnonymous: anonymous, 
                 : undefined
             }
           />
+          </div>
         )
       })}
     </>
@@ -469,7 +505,7 @@ export function StepCheckin({ persons, personsDispatch, isAnonymous: anonymous, 
   )
 
   return (
-    <div className="flex flex-col flex-1 gap-6">
+    <div ref={root} className="flex flex-col flex-1 gap-6">
       {isAnonymous ? (
         <>
           {/* Explicit first-class choice between the two paths (design
@@ -568,6 +604,7 @@ export function StepCheckin({ persons, personsDispatch, isAnonymous: anonymous, 
         {visitRunning && onCancelVisit && (
           <CancelVisitButton
             recorded={recorded}
+            reason={cancelBlockedReason}
             onCancel={onCancelVisit}
             className={cn(FOOTER_SECONDARY, FOOTER_COMPACT)}
           />
@@ -660,7 +697,7 @@ function IdentityStrip({
       // stack on a phone, with the remove button staying top-right. The fee
       // is a short amount, so its column gets half the share of the others
       // (issue #797); as a 1fr track it never shrinks below its label.
-      className="relative grid grid-cols-1 gap-4 rounded-[10px] bg-[#f6f6f5] px-4 py-4 sm:grid-cols-[2fr_2fr_1fr_auto] sm:items-start sm:px-6 sm:py-5 animate-in fade-in duration-200"
+      className="relative scroll-mb-24 scroll-mt-4 grid grid-cols-1 gap-4 rounded-[10px] bg-[#f6f6f5] px-4 py-4 sm:grid-cols-[2fr_2fr_1fr_auto] sm:items-start sm:px-6 sm:py-5 animate-in fade-in duration-200"
     >
       <div className={cn("min-w-0", onRemove && "pr-10 sm:pr-0")}>
         <div className="truncate font-heading text-lg font-bold text-foreground">

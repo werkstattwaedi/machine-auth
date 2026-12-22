@@ -8,7 +8,7 @@
  *   - waits for the open-checkout query to resolve before deciding
  *   - decides once per identified user, so a later deliberate way back to
  *     /checkin isn't bounced
- *   - preserves picc/cmac/kiosk on the redirect
+ *   - keeps the kiosk flag on the redirect, not the used tap
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -67,7 +67,7 @@ describe("TagVisitRedirect", () => {
     render(<TagVisitRedirect />)
     expect(mockNavigate).toHaveBeenCalledWith({
       to: "/checkout",
-      search: { picc: "P1", cmac: "C1", kiosk: "" },
+      search: { kiosk: "" },
       replace: true,
     })
   })

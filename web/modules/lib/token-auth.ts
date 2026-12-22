@@ -80,6 +80,8 @@ interface UseTokenAuthResult {
   /** True while verifying the tag and signing in */
   loading: boolean
   error: string | null
+  /** The tap in the address has been used up: it can't be verified again. */
+  tapUsed: boolean
   /** True when the current Firebase Auth session is a kiosk actsAs session */
   isTagAuth: boolean
   /** Set when the tapped badge is genuine but not registered to anyone. */
@@ -138,6 +140,31 @@ export function getKioskTokenUser(): TokenUser | null {
 export function subscribeKioskSession(listener: () => void): () => void {
   kioskSessionListeners.add(listener)
   return () => kioskSessionListeners.delete(listener)
+}
+
+const codeOf = (err: unknown) =>
+  String((err as { code?: unknown } | null)?.code ?? "")
+
+/** The server saw this tap and won't have it: used before, or not genuine. */
+function isRefusedTap(err: unknown): boolean {
+  return codeOf(err) === "functions/invalid-argument"
+}
+
+const NO_CONNECTION = new Set([
+  "functions/internal",
+  "functions/unavailable",
+  "functions/deadline-exceeded",
+  "auth/network-request-failed",
+])
+
+/** What the person can do about a tap that failed. The server's own words are
+ * English and for the console. */
+export function tapErrorMessage(err: unknown): string {
+  if (NO_CONNECTION.has(codeOf(err))) {
+    return "Keine Verbindung zum Server. Halte deinen Badge gleich nochmals an den Leser."
+  }
+  if (isRefusedTap(err)) return "Halte deinen Badge nochmals an den Leser."
+  return "Halte deinen Badge nochmals an den Leser. Klappt es wieder nicht, hilft dir das Team vor Ort."
 }
 
 /**
@@ -218,6 +245,7 @@ export function useTokenAuth(
   const tokenUser = useSyncExternalStore(subscribeKioskSession, getKioskTokenUser)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [usedTap, setUsedTap] = useState<string | null>(null)
   const [unregisteredBadge, setUnregisteredBadge] =
     useState<UnregisteredBadge | null>(null)
 
@@ -294,6 +322,7 @@ export function useTokenAuth(
         }
         const data = await pending
         if (cancelled) return
+        setUsedTap(picc)
 
         // An authentic pre-personalized badge with no owner: no session to
         // establish — surface it so the wizard can offer the self-service
@@ -331,8 +360,9 @@ export function useTokenAuth(
         )
       } catch (err) {
         if (cancelled) return
-        const msg = err instanceof Error ? err.message : "Tag-Verifizierung fehlgeschlagen"
-        setError(msg)
+        console.error("badge tap failed:", err)
+        if (isRefusedTap(err)) setUsedTap(picc)
+        setError(tapErrorMessage(err))
       } finally {
         if (!cancelled && !reloading) setLoading(false)
       }
@@ -347,6 +377,7 @@ export function useTokenAuth(
     tokenUser,
     loading,
     error,
+    tapUsed: !!picc && usedTap === picc,
     isTagAuth: tokenUser !== null,
     unregisteredBadge,
     tagSignOut,

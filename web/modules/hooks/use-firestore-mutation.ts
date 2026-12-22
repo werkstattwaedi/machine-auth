@@ -32,6 +32,8 @@ import { useAsyncMutation, type MutationError } from "./use-async-mutation"
 interface MutationOptions {
   successMessage?: string
   errorMessage?: string
+  /** The error to tell instead, with an `oww/` code to have its message shown. */
+  mapError?: (err: unknown) => unknown
 }
 
 /** Best-effort `path` extractor for typed Firestore refs — used as the
@@ -66,10 +68,12 @@ export function useFirestoreMutation() {
     ): Promise<R> => {
       const path = pathOf(ref)
       const result = await inner.mutate(async () => {
-        const value = await fn()
+        const value = await fn().catch((err: unknown) => {
+          throw options?.mapError ? options.mapError(err) : err
+        })
         if (options?.successMessage) toast.success(options.successMessage)
         return value as unknown
-      }, path)
+      }, path, options?.errorMessage)
       return result as R
     },
     [inner],

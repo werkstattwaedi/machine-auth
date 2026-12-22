@@ -189,8 +189,13 @@ export interface UseAsyncMutationResult<T> {
    * re-throws the original error on failure (after toast + telemetry).
    * Optional `path` is forwarded as the `path` field in telemetry —
    * useful for Firestore writes; pass `""` (or omit) otherwise.
+   * `errorMessage` takes the place of the options' for this one call.
    */
-  mutate: (fn: () => Promise<T>, path?: string) => Promise<T>
+  mutate: (
+    fn: () => Promise<T>,
+    path?: string,
+    errorMessage?: string,
+  ) => Promise<T>
   loading: boolean
   error: MutationError | null
   /** Clear the `error` state (e.g. after the user dismisses a banner). */
@@ -211,7 +216,11 @@ export function useAsyncMutation<T = void>(
   }, [])
 
   const mutate = useCallback(
-    async (fn: () => Promise<T>, path: string = ""): Promise<T> => {
+    async (
+      fn: () => Promise<T>,
+      path: string = "",
+      errorMessage: string | undefined = options.errorMessage,
+    ): Promise<T> => {
       setState({ loading: true, error: null })
       try {
         const result = await fn()
@@ -222,7 +231,7 @@ export function useAsyncMutation<T = void>(
         const code = extractCode(err)
         const rawMessage = extractMessage(err)
         const fallback =
-          options.errorMessage ?? `Fehler: ${rawMessage}`
+          errorMessage ?? `Fehler: ${rawMessage}`
         // App-level refusals (code "oww/…", e.g. GoogleSignInRefusedError)
         // are thrown with a German message that tells the user what to do
         // next — a generic fallback would throw that guidance away.

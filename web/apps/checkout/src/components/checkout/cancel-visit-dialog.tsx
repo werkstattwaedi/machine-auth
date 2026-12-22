@@ -16,11 +16,7 @@ import {
 import { useAsyncMutation } from "@modules/hooks/use-async-mutation"
 import { useFunctions } from "@modules/lib/firebase-context"
 import { rpcCallable } from "@modules/lib/rpc"
-import {
-  asCancelRefusal,
-  cancelVisitDescription,
-  CancelVisitRefusedError,
-} from "./cancel-visit"
+import { asCancelRefusal, cancelVisitDescription } from "./cancel-visit"
 import { useWizardContext } from "./wizard-context"
 
 export interface VisitToCancel {
@@ -37,11 +33,14 @@ export function CancelVisitDialog({
   open,
   visit,
   onClose,
+  onBusyChange,
 }: {
   open: boolean
   /** Stays set while the dialog fades out. */
   visit: VisitToCancel | null
   onClose: () => void
+  /** From the click until the page is reset, or the cancelling failed. */
+  onBusyChange?: (busy: boolean) => void
 }) {
   const functions = useFunctions()
   const { kiosk, startOver, resetWizard } = useWizardContext()
@@ -55,6 +54,10 @@ export function CancelVisitDialog({
   const confirm = async () => {
     if (busy || !visit) return
     setBusy(true)
+    onBusyChange?.(true)
+    // First, or the page behind changes under it: the cancelled visit can be
+    // gone from there before the callable answers.
+    onClose()
     try {
       await cancel.mutate(async () => {
         try {
@@ -67,10 +70,10 @@ export function CancelVisitDialog({
           throw asCancelRefusal(err)
         }
       })
-    } catch (err) {
-      // Already toasted. Trying again only helps when it wasn't a refusal.
+    } catch {
+      // Already toasted.
       setBusy(false)
-      if (err instanceof CancelVisitRefusedError) onClose()
+      onBusyChange?.(false)
       return
     }
     // The callable's answer drives this, not the checkout: a badge session
@@ -81,7 +84,7 @@ export function CancelVisitDialog({
     }
     await resetWizard()
     setBusy(false)
-    onClose()
+    onBusyChange?.(false)
     toast.success("Besuch storniert, es entstehen keine Kosten.")
   }
 
@@ -107,11 +110,7 @@ export function CancelVisitDialog({
           <AlertDialogAction
             variant="destructive"
             disabled={busy}
-            onClick={(e) => {
-              // Stay open until the server answered.
-              e.preventDefault()
-              void confirm()
-            }}
+            onClick={() => void confirm()}
           >
             Besuch stornieren
           </AlertDialogAction>

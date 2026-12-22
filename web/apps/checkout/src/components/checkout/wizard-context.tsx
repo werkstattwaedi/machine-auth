@@ -78,6 +78,10 @@ import {
   type SavedPersonEntry,
 } from "./use-checkout-state"
 import { hasPreservableState } from "./kiosk-inactivity-watcher"
+import { useServerCheckout } from "./server-checkout"
+import { rosterSignature, useRosterSync } from "./roster-sync"
+import { asCloseRefusal, asVisitClosed } from "./visit-closed"
+import { isStartedVisit } from "./visit-state"
 import { registerKioskSessionGuard } from "./kiosk-session-guard"
 import type { PaymentMethod } from "@oww/shared"
 import type { PaymentChoice, PaymentData } from "./payment-methods"
@@ -107,6 +111,21 @@ import {
 const CLOSE_AND_PAY_SERVER_MESSAGE_CODES: readonly string[] = [
   "functions/failed-precondition",
 ]
+
+const STILL_LOADING_MESSAGE =
+  "Dein Besuch lädt noch. Versuche es gleich nochmals."
+const ADD_ITEM = {
+  errorMessage: "Eintrag konnte nicht hinzugefügt werden",
+  mapError: asVisitClosed,
+}
+const UPDATE_ITEM = {
+  errorMessage: "Eintrag konnte nicht aktualisiert werden",
+  mapError: asVisitClosed,
+}
+const REMOVE_ITEM = {
+  errorMessage: "Eintrag konnte nicht gelöscht werden",
+  mapError: asVisitClosed,
+}
 
 export interface WizardContextValue {
   // ----- identification -----
@@ -186,6 +205,9 @@ export interface WizardContextValue {
   // ----- mutable wizard state -----
   persons: CheckoutPerson[]
   personsDispatch: React.Dispatch<PersonsAction>
+  /** As `personsDispatch`, saved at once while a visit is running (#872): the
+   * Besuch step is often left without its forward button. */
+  editPersons: React.Dispatch<PersonsAction>
   /**
    * The visit's usage type, derived from the persons' own types (issue
    * #605, `deriveVisitUsageType`). Decides machine time and material.
@@ -210,6 +232,10 @@ export interface WizardContextValue {
    * block the check-in — that person then goes on unlinked.
    */
   saveCompanions: () => Promise<CheckoutPerson[]>
+  /** The visit is being cancelled: its items are let go of first, or the
+   * server would cut them off with an error. */
+  setCancelling: (cancelling: boolean) => void
+  cancelling: boolean
   /** Stop suggesting a saved person; rejects when the delete failed (already toasted). */
   deleteSavedPerson: (saved: SavedPersonEntry) => Promise<void>
   tip: number
@@ -322,6 +348,7 @@ export function kioskSessionSnapshot(
     holderName: string | null
     badgeTokenIds: string[]
     paymentInProgress: boolean
+    unsaved?: boolean
   },
 ) {
   return {
@@ -331,6 +358,7 @@ export function kioskSessionSnapshot(
     holderName: state.holderName,
     badgeTokenIds: state.badgeTokenIds,
     paymentInProgress: state.paymentInProgress,
+    unsaved: state.unsaved ?? false,
   }
 }
 
@@ -348,8 +376,8 @@ function joinName(
 }
 
 export function WizardProvider({
-  picc,
-  cmac,
+  picc: addressPicc,
+  cmac: addressCmac,
   kiosk,
   pricingConfig,
   children,
@@ -365,14 +393,39 @@ export function WizardProvider({
     signInAnonymouslyIfNeeded,
     isKioskElevated,
   } = useAuth()
+  // The address loses the tap once it is used up; the page goes on with it.
+  const [{ picc, cmac }, setTap] = useState({
+    picc: addressPicc,
+    cmac: addressCmac,
+  })
+  if (
+    addressPicc &&
+    addressCmac &&
+    (addressPicc !== picc || addressCmac !== cmac)
+  ) {
+    setTap({ picc: addressPicc, cmac: addressCmac })
+  }
   const {
     tokenUser,
     isTagAuth,
     tagSignOut,
     loading: tagAuthLoading,
     error: tagAuthError,
+    tapUsed,
     unregisteredBadge,
   } = useTokenAuth(picc ?? null, cmac ?? null)
+  // Loaded again (F5, back), a used tap could only be refused.
+  useEffect(() => {
+    if (!tapUsed || !addressPicc || addressPicc !== picc) return
+    void navigate({
+      to: ".",
+      search: ((now: Record<string, unknown>) =>
+        now.picc === picc
+          ? { ...now, picc: undefined, cmac: undefined }
+          : now) as never,
+      replace: true,
+    })
+  }, [tapUsed, addressPicc, picc, navigate])
   const bridge = useBridge()
 
   // The wizard's exit path hits billingCall (closeCheckoutAndGetPayment /
@@ -408,20 +461,6 @@ export function WizardProvider({
     serverMessageCodes: CLOSE_AND_PAY_SERVER_MESSAGE_CODES,
   })
 
-  // Per-item-callback wrappers so failures toast + telemeter.
-  const addItemMutation = useAsyncMutation({
-    context: "wizard.addItem",
-    errorMessage: "Eintrag konnte nicht hinzugefügt werden",
-  })
-  const updateItemMutation = useAsyncMutation({
-    context: "wizard.updateItem",
-    errorMessage: "Eintrag konnte nicht aktualisiert werden",
-  })
-  const removeItemMutation = useAsyncMutation({
-    context: "wizard.removeItem",
-    errorMessage: "Eintrag konnte nicht gelöscht werden",
-  })
-
   const isAccountLoggedIn = !!user && !!userDoc && !isTagAuth
   const isTagIdentified = isTagAuth && !!tokenUser
   const isAnonymous = !isAccountLoggedIn && !isTagIdentified
@@ -434,7 +473,7 @@ export function WizardProvider({
 
   // Find open checkout for the current principal.
   const anonUid = isAnonymous && user?.isAnonymous ? user.uid : null
-  const { data: openCheckouts, loading: openCheckoutLoading } = useCollection(
+  const { data: openCheckouts, loading: openCheckoutsLoading } = useCollection(
     identifiedUserRef
       ? checkoutsCollection(db)
       : anonUid
@@ -465,14 +504,21 @@ export function WizardProvider({
   )
   const openCheckout = openCheckouts[0] ?? null
   const checkoutId = openCheckout?.id ?? null
+  // One the server made that isn't in there yet: nobody goes on until it is.
+  const serverCheckout = useServerCheckout(
+    openCheckouts.map((c) => c.id),
+    user?.uid ?? null,
+  )
+  const openCheckoutLoading = openCheckoutsLoading || serverCheckout.waiting
 
   // Load checkout items. Held back while a checkout create is still in
   // flight — see useCheckoutCreateLatch for why opening the listener any
   // earlier gets it refused.
   const { inFlight: checkoutCreateInFlight, run: runCheckoutCreate } =
     useCheckoutCreateLatch()
+  const [cancelling, setCancelling] = useState(false)
   const { data: checkoutItems, loading: itemsSubscriptionLoading } = useCollection(
-    checkoutId && !checkoutCreateInFlight
+    checkoutId && !checkoutCreateInFlight && !cancelling
       ? checkoutItemsCollection(db, checkoutId)
       : null,
     orderBy("created"),
@@ -684,22 +730,36 @@ export function WizardProvider({
     persons,
   )
 
-  // Rehydrate persons from open Firestore checkout doc (issue #246).
-  const rehydratedRef = useRef<string | null>(null)
-  useEffect(() => {
-    if (!openCheckout) {
-      rehydratedRef.current = null
-      return
-    }
-    if (rehydratedRef.current === openCheckout.id) return
-    if (!openCheckout.persons || openCheckout.persons.length === 0) {
-      rehydratedRef.current = openCheckout.id
-      return
-    }
-    const rehydrated = rehydratePersons(openCheckout, ownerId)
-    personsDispatch({ type: "REPLACE_PERSONS", persons: rehydrated })
-    rehydratedRef.current = openCheckout.id
-  }, [openCheckout, personsDispatch, ownerId])
+  // The roster of the open checkout (issue #246), shown and kept in step.
+  const storedRoster = useMemo(
+    () =>
+      openCheckout
+        ? {
+            checkoutId: openCheckout.id,
+            persons: rehydratePersons(openCheckout, ownerId),
+            running: isStartedVisit(openCheckout),
+          }
+        : null,
+    [openCheckout, ownerId],
+  )
+  const roster = useRosterSync({
+    persons,
+    dispatch: personsDispatch,
+    isAnonymous,
+    stored: storedRoster,
+    save: (id, saved) => writeRoster(id, saved),
+  })
+  const writeRoster = (id: string, saved: CheckoutPerson[]) =>
+    update(
+      checkoutRef(db, id),
+      {
+        persons: saved.map((p) => personLocalToDoc(p, db)),
+        // The server re-derives it at close; kept current while open because
+        // it is what makes the checkout a visit or a purchase (CHK-9).
+        usageType: deriveVisitUsageType(usagePersons(saved, ownerId)),
+      },
+      { mapError: asVisitClosed },
+    )
 
   // CHK-51: the owner's line holds only a type their groups offer — a
   // volunteer lands on Freiwilligengruppe after the pre-fill (and on a
@@ -732,6 +792,7 @@ export function WizardProvider({
     holderName: null as string | null,
     badgeTokenIds: [] as string[],
     paymentInProgress: false,
+    unsaved: false,
   })
 
   // Bridge the "we just wrote a checkout, listener hasn't surfaced it
@@ -739,10 +800,11 @@ export function WizardProvider({
   // after persistPersons resolves, but the onSnapshot callback only
   // fires on a later microtask — without the latch /visit would render
   // its no-checkout gate for a beat and bounce the user back.
-  const [pendingCheckout, setPendingCheckout] = useState(false)
+  const [createdCheckout, setPendingCheckout] = useState(false)
+  const pendingCheckout = createdCheckout || serverCheckout.waiting
   useEffect(() => {
-    if (openCheckout && pendingCheckout) setPendingCheckout(false)
-  }, [openCheckout, pendingCheckout])
+    if (openCheckout && createdCheckout) setPendingCheckout(false)
+  }, [openCheckout, createdCheckout])
 
   // Keep the guard snapshot current on every render; register the getter
   // once per provider mount.
@@ -771,6 +833,7 @@ export function WizardProvider({
     badgeTokenIds,
     // Set below, once the terminal hook ran this render.
     paymentInProgress: guardStateRef.current.paymentInProgress,
+    unsaved: roster.unsaved(),
   }
   useEffect(
     () =>
@@ -780,44 +843,67 @@ export function WizardProvider({
     [],
   )
 
+  // A burst of adds on an empty cart (double-tap, a manual add racing a badge
+  // auto-add), or two presses in the same tick, must not mint one checkout per
+  // call. The first call owns the
+  // create; calls arriving before it resolves attach to the same write.
+  const checkoutCreateRef = useRef<{
+    promise: Promise<DocumentReference<CheckoutDoc>>
+    /** What the create stamped as visited. */
+    workshop: string | null
+  } | null>(null)
+
   // Persist the current persons array to the open checkout doc.
+  const latestOpen = useRef(openCheckout as (CheckoutDoc & { id: string }) | null)
+  latestOpen.current = openCheckout
   const persistPersons = useCallback(async (opts?: {
     persons?: CheckoutPerson[]
   }) => {
     // The buttons wait for this query; should a caller not, refuse rather
     // than open a second checkout beside one that hasn't arrived yet.
     if (openCheckoutLoading) {
-      toast.error("Dein Besuch lädt noch. Versuche es gleich nochmals.")
+      toast.error(STILL_LOADING_MESSAGE)
       throw new Error("open checkout still loading")
     }
-    const roster = opts?.persons ?? persons
-    const personDocs = roster.map((p) => personLocalToDoc(p, db))
-    // The server re-derives it at close; kept current while open because
-    // it is what makes the checkout a visit or a purchase (CHK-9).
-    const usageType = deriveVisitUsageType(usagePersons(roster, ownerId))
+    const people = opts?.persons ?? persons
     try {
-      if (openCheckout) {
-        await fsMutation.update(checkoutRef(db, openCheckout.id), {
-          persons: personDocs,
-          usageType,
-        })
+      // As of now: a second press may still carry the page before the first.
+      const openCheckout = latestOpen.current
+      const openId = openCheckout?.id ?? serverCheckout.id
+      if (openId) {
+        // Unchanged, it is left alone: another device may be ahead.
+        const unchanged =
+          !!openCheckout &&
+          rosterSignature(people) ===
+            rosterSignature(rehydratePersons(openCheckout, ownerId))
+        roster.written(openId, people)
+        if (!unchanged) await writeRoster(openId, people)
+      } else if (checkoutCreateRef.current) {
+        // Somebody pressed twice, or an item was quicker: the same visit.
+        await checkoutCreateRef.current.promise
       } else {
         setPendingCheckout(true)
         const callerUid = auth?.currentUser?.uid ?? null
-        await runCheckoutCreate(() =>
+        const promise = runCheckoutCreate(() =>
           fsMutation.add(checkoutsCollection(db), {
             userId: identifiedUserRef ?? null,
             status: "open",
-            usageType,
+            usageType: deriveVisitUsageType(usagePersons(people, ownerId)),
             created: serverTimestamp() as unknown as CheckoutDoc["created"],
             workshopsVisited: [],
-            persons: personDocs,
+            persons: people.map((p) => personLocalToDoc(p, db)),
             modifiedBy: callerUid,
             modifiedAt:
               serverTimestamp() as unknown as CheckoutDoc["modifiedAt"],
             firebaseUid: callerUid,
           } as unknown as CheckoutDoc),
         )
+        checkoutCreateRef.current = { promise, workshop: null }
+        try {
+          await promise
+        } finally {
+          checkoutCreateRef.current = null
+        }
       }
     } catch (err) {
       // Hook already toasted + telemetered. Clear the latch and re-throw so
@@ -829,37 +915,57 @@ export function WizardProvider({
   }, [
     persons,
     ownerId,
-    openCheckout,
     openCheckoutLoading,
+    serverCheckout.id,
     fsMutation,
     db,
     identifiedUserRef,
     auth,
     runCheckoutCreate,
+    roster,
+    writeRoster,
   ])
 
   // Issue #605: keep ticked companions for next time. Called BEFORE the
   // roster is persisted, so the open checkout already records each line's
   // saved person (CHK-11). Dedupes against the saved persons and within
   // the batch.
-  const saveCompanions = useCallback(async (): Promise<CheckoutPerson[]> => {
-    if (!ownerId) return persons
-    const links = await saveTickedCompanions(persons, savedPersons, async (data) => {
-      const ref = await add(savedPersonsCollection(db, ownerId), {
-        ...data,
-        createdAt: serverTimestamp(),
-      })
-      return ref.id
+  const latestPeople = useRef({ persons, savedPersons })
+  latestPeople.current = { persons, savedPersons }
+  // One after the other: leaving a person's card saves them, and so does the
+  // button that was pressed to leave it.
+  const companionsSaved = useRef<Promise<unknown>>(Promise.resolve())
+  const companionLinks = useRef<{ personId: string; savedPersonId: string }[]>([])
+  const editPersons = roster.editAndSave
+  const saveCompanions = useCallback((): Promise<CheckoutPerson[]> => {
+    const saving = companionsSaved.current.then(async () => {
+      const current = () =>
+        applySavedLinks(latestPeople.current.persons, companionLinks.current)
+      if (!ownerId) return current()
+      const links = await saveTickedCompanions(
+        current(),
+        latestPeople.current.savedPersons,
+        async (data) => {
+          const ref = await add(savedPersonsCollection(db, ownerId), {
+            ...data,
+            createdAt: serverTimestamp(),
+          })
+          return ref.id
+        },
+      )
+      companionLinks.current.push(...links)
+      for (const { personId, savedPersonId } of links) {
+        editPersons({
+          type: "UPDATE_PERSON",
+          id: personId,
+          updates: { savedPersonId, saveForLater: false },
+        })
+      }
+      return current()
     })
-    for (const { personId, savedPersonId } of links) {
-      personsDispatch({
-        type: "UPDATE_PERSON",
-        id: personId,
-        updates: { savedPersonId, saveForLater: false },
-      })
-    }
-    return applySavedLinks(persons, links)
-  }, [ownerId, savedPersons, persons, add, db, personsDispatch])
+    companionsSaved.current = saving.catch(() => {})
+    return saving
+  }, [ownerId, add, db, editPersons])
 
   const deleteSavedPerson = useCallback(
     async (saved: SavedPersonEntry) => {
@@ -896,69 +1002,68 @@ export function WizardProvider({
 
   // Item callbacks (shared with picker sub-routes).
   const workshopsVisitedKey = openCheckout?.workshopsVisited?.join(",") ?? ""
-  // A burst of adds on an empty cart (double-tap, a manual add racing a badge
-  // auto-add) must not mint one checkout per call. The first call owns the
-  // create; calls arriving before it resolves attach to the same write.
-  const checkoutCreateRef = useRef<{
-    promise: Promise<DocumentReference<CheckoutDoc>>
-    workshop: string
-  } | null>(null)
   const addItem = useCallback(
     async (item: CheckoutItemLocal) => {
       try {
-        await addItemMutation.mutate(async () => {
-          let coId = checkoutId
-          const visited = openCheckout?.workshopsVisited ?? []
-          const workshopIsNew = !visited.includes(item.workshop)
-          const callerUid = auth?.currentUser?.uid ?? null
-          if (!coId && checkoutCreateRef.current) {
-            const owner = checkoutCreateRef.current
-            coId = (await owner.promise).id
-            // The owner stamped only its own workshop at create time.
-            if (item.workshop !== owner.workshop) {
-              await update(checkoutRef(db, coId), {
-                workshopsVisited: arrayUnion(item.workshop),
-              })
-            }
-          } else if (!coId) {
-            const promise = runCheckoutCreate(() =>
-              add(checkoutsCollection(db), {
-                userId: identifiedUserRef ?? null,
-                status: "open",
-                usageType: visitUsageType,
-                created: serverTimestamp(),
-                workshopsVisited: [item.workshop],
-                persons: persons.map((p) => personLocalToDoc(p, db)),
-                modifiedBy: callerUid,
-                modifiedAt: serverTimestamp(),
-                firebaseUid: callerUid,
-              }),
+        let coId = checkoutId ?? serverCheckout.id
+        if (!coId && openCheckoutLoading) {
+          toast.error(STILL_LOADING_MESSAGE)
+          return
+        }
+        const visited = openCheckout?.workshopsVisited ?? []
+        const workshopIsNew = !visited.includes(item.workshop)
+        const callerUid = auth?.currentUser?.uid ?? null
+        if (!coId && checkoutCreateRef.current) {
+          const owner = checkoutCreateRef.current
+          coId = (await owner.promise).id
+          // The owner stamped only its own workshop at create time.
+          if (item.workshop !== owner.workshop) {
+            await update(
+              checkoutRef(db, coId),
+              { workshopsVisited: arrayUnion(item.workshop) },
+              ADD_ITEM,
             )
-            checkoutCreateRef.current = { promise, workshop: item.workshop }
-            try {
-              coId = (await promise).id
-            } finally {
-              checkoutCreateRef.current = null
-            }
-          } else if (workshopIsNew) {
-            await update(checkoutRef(db, coId), {
-              workshopsVisited: arrayUnion(item.workshop),
-            })
           }
-          await add(checkoutItemsCollection(db, coId), {
-            workshop: item.workshop,
-            description: item.description,
-            origin: item.origin,
-            ...(item.type ? { type: item.type } : {}),
-            catalogId: item.catalogId ? catalogRef(db, item.catalogId) : null,
-            pricingModel: item.pricingModel ?? null,
-            created: serverTimestamp(),
-            quantity: item.quantity,
-            unitPrice: item.unitPrice,
-            totalPrice: item.totalPrice,
-            formInputs: item.formInputs ?? null,
-          })
-        })
+        } else if (!coId) {
+          const promise = runCheckoutCreate(() =>
+            add(checkoutsCollection(db), {
+              userId: identifiedUserRef ?? null,
+              status: "open",
+              usageType: visitUsageType,
+              created: serverTimestamp(),
+              workshopsVisited: [item.workshop],
+              persons: persons.map((p) => personLocalToDoc(p, db)),
+              modifiedBy: callerUid,
+              modifiedAt: serverTimestamp(),
+              firebaseUid: callerUid,
+            }, ADD_ITEM),
+          )
+          checkoutCreateRef.current = { promise, workshop: item.workshop }
+          try {
+            coId = (await promise).id
+          } finally {
+            checkoutCreateRef.current = null
+          }
+        } else if (workshopIsNew) {
+          await update(
+            checkoutRef(db, coId),
+            { workshopsVisited: arrayUnion(item.workshop) },
+            ADD_ITEM,
+          )
+        }
+        await add(checkoutItemsCollection(db, coId), {
+          workshop: item.workshop,
+          description: item.description,
+          origin: item.origin,
+          ...(item.type ? { type: item.type } : {}),
+          catalogId: item.catalogId ? catalogRef(db, item.catalogId) : null,
+          pricingModel: item.pricingModel ?? null,
+          created: serverTimestamp(),
+          quantity: item.quantity,
+          unitPrice: item.unitPrice,
+          totalPrice: item.totalPrice,
+          formInputs: item.formInputs ?? null,
+        }, ADD_ITEM)
       } catch {
         // Hook already toasted; swallow at boundary.
       }
@@ -966,6 +1071,8 @@ export function WizardProvider({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
       checkoutId,
+      serverCheckout.id,
+      openCheckoutLoading,
       identifiedUserRef,
       visitUsageType,
       auth,
@@ -977,9 +1084,7 @@ export function WizardProvider({
   const updateItem = useCallback(
     (_id: string, item: CheckoutItemLocal) => {
       if (!checkoutId) return
-      void updateItemMutation
-        .mutate(() =>
-          update(checkoutItemRef(db, checkoutId, item.id), {
+      void update(checkoutItemRef(db, checkoutId, item.id), {
             description: item.description,
             quantity: item.quantity,
             unitPrice: item.unitPrice,
@@ -989,8 +1094,7 @@ export function WizardProvider({
             // #105). A partial update otherwise leaves a missing `type`
             // missing; spread-omit when absent so we never write a bare null.
             ...(item.type ? { type: item.type } : {}),
-          }),
-        )
+          }, UPDATE_ITEM)
         .catch(() => {})
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1000,8 +1104,7 @@ export function WizardProvider({
   const removeItem = useCallback(
     (id: string) => {
       if (!checkoutId) return
-      void removeItemMutation
-        .mutate(() => remove(checkoutItemRef(db, checkoutId, id)))
+      void remove(checkoutItemRef(db, checkoutId, id), REMOVE_ITEM)
         .catch(() => {})
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1019,6 +1122,8 @@ export function WizardProvider({
     // Re-run the logged-in pre-fill against the freshly RESET roster so the
     // user's identity shows on /checkin without a reload.
     setPrefillNonce((n) => n + 1)
+    setTap({ picc: undefined, cmac: undefined })
+    setCancelling(false)
     await tagSignOut()
     try {
       await bridge.resetSession()
@@ -1200,13 +1305,17 @@ export function WizardProvider({
       let data: PaymentData
       if (checkoutId) {
         data = await submit.mutate(async () => {
-          const res = await closeCheckoutAndGetPayment({
-            checkoutId,
-            persons: personsPayload,
-            summary,
-            ...(paymentMethod ? { paymentMethod } : {}),
-          })
-          return res.data
+          try {
+            const res = await closeCheckoutAndGetPayment({
+              checkoutId,
+              persons: personsPayload,
+              summary,
+              ...(paymentMethod ? { paymentMethod } : {}),
+            })
+            return res.data
+          } catch (err) {
+            throw asCloseRefusal(err)
+          }
         })
       } else {
         const newCheckout = {
@@ -1278,7 +1387,10 @@ export function WizardProvider({
     membershipCatalogId,
     badgeCatalogId,
     persons,
-    personsDispatch,
+    personsDispatch: roster.edit,
+    editPersons,
+    cancelling,
+    setCancelling,
     visitUsageType,
     feePersons,
     savedPersons,

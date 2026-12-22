@@ -20,6 +20,7 @@ import {
   CancelVisitDialog,
   type VisitToCancel,
 } from "@/components/checkout/cancel-visit-dialog"
+import { cancelBlockedReason } from "@/components/checkout/cancel-visit"
 import { isStartedVisit } from "@/components/checkout/visit-state"
 
 export const Route = createFileRoute("/_wizard/checkin")({
@@ -134,7 +135,12 @@ function CheckinRoute() {
       )}
       <StepCheckin
         persons={ctx.persons}
-        personsDispatch={ctx.personsDispatch}
+        personsDispatch={ctx.editPersons}
+        onPersonDone={
+          visitStarted && !ctx.isAnonymous
+            ? () => void ctx.saveCompanions()
+            : undefined
+        }
         isAnonymous={ctx.isAnonymous}
         kiosk={ctx.kiosk}
         isAccountLoggedIn={ctx.isAccountLoggedIn}
@@ -152,9 +158,13 @@ function CheckinRoute() {
         // "Besuch starten" to "Material erfassen". A purchase-only
         // checkout keeps "Besuch starten".
         visitStarted={visitStarted}
-        visitLoading={ctx.openCheckoutLoading}
+        visitLoading={ctx.openCheckoutLoading || ctx.cancelling}
         visitOpen={!!ctx.openCheckout}
         recorded={ctx.itemsLoading ? null : ctx.items.length > 0}
+        cancelBlockedReason={cancelBlockedReason(ctx.items, {
+          membershipId: ctx.membershipCatalogId,
+          badgeId: ctx.badgeCatalogId,
+        })}
         // A guest has "Von vorne beginnen" instead.
         onCancelVisit={ctx.isAnonymous ? undefined : openCancelDialog}
         startScreen={startScreen}
@@ -195,6 +205,7 @@ function CheckinRoute() {
         open={cancelOpen}
         visit={cancelTarget}
         onClose={() => setCancelOpen(false)}
+        onBusyChange={ctx.setCancelling}
       />
     </>
   )
