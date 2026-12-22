@@ -54,6 +54,68 @@ describe("validateGreetingSvg", () => {
     });
   });
 
+  const INKSCAPE =
+    'xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"';
+  const RDF =
+    'xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:cc="http://creativecommons.org/ns#" xmlns:dc="http://purl.org/dc/elements/1.1/"';
+
+  describe("accepts what drawing programs leave behind", () => {
+    expectAccepted({
+      "Illustrator": `<?xml version="1.0" encoding="utf-8"?>
+        <!-- Generator: Adobe Illustrator 27.0.0, SVG Export Plug-In . SVG Version: 6.00 Build 0)  -->
+        <svg version="1.1" baseProfile="tiny" id="Ebene_1" ${NS} ${XLINK} x="0px" y="0px" viewBox="0 0 320 240"
+          style="enable-background:new 0 0 320 240;" xml:space="preserve">
+        <style type="text/css"> .st0{fill:#FFDE80;} </style>
+        <g id="Ebene_2" data-name="Ebene 2"><rect class="st0" width="9" height="9"/></g></svg>`,
+      "enable-background as an attribute": wrap("", 'enable-background="new 0 0 320 240"'),
+      "Inkscape": `<svg width="84.67mm" height="63.5mm" viewBox="0 0 320 240" version="1.1" id="svg1"
+          inkscape:version="1.3 (0e150ed, 2023-07-21)" sodipodi:docname="bild.svg" ${INKSCAPE} ${NS}
+          xmlns:svg="http://www.w3.org/2000/svg" ${RDF}>
+        <title id="title1">Hobel</title>
+        <sodipodi:namedview id="n" pagecolor="#ffffff" borderopacity="0.25" showgrid="false" inkscape:zoom="0.7"/>
+        <metadata id="m"><rdf:RDF><cc:Work rdf:about=""><dc:format>image/svg+xml</dc:format>
+          <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/></cc:Work></rdf:RDF></metadata>
+        <g inkscape:label="Ebene 1" inkscape:groupmode="layer" id="layer1">
+          <path sodipodi:nodetypes="cc" d="M0 0H9" style="fill:none;marker:none;filter:none;vector-effect:none;mix-blend-mode:normal;isolation:auto;-inkscape-font-specification:'Bitter Bold'"/>
+        </g></svg>`,
+      "Affinity": wrap('<g id="a" serif:id="Ebene 1"/>', 'xmlns:serif="http://www.serif.com/"'),
+      "title and description": wrap("<title>Hobel</title><desc>Created with Sketch.</desc>"),
+    });
+
+    expectAll({
+      "enable-background with anything else": [wrap('<g style="enable-background:url(//evil.example)"/>'), /url\(\)/],
+      "enable-background, attribute with anything else": [wrap('<g enable-background="new x"/>'), /enable-background/],
+      "a filter that does something": [wrap('<g style="filter:blur(9px)"/>'), /filter/],
+      "a filter from elsewhere": [wrap('<g filter="url(//evil.example/#a)"/>'), /filter/],
+      "a blend mode": [css(".a{mix-blend-mode:multiply}"), /mix-blend-mode/],
+      "a url in an Inkscape property": [css(".a{-inkscape-x:url(//evil.example)}"), /url\(\)/],
+      "a known prefix for another namespace": [wrap("", 'xmlns:inkscape="http://www.w3.org/1999/xlink"'), /xmlns:inkscape/],
+      "a script by the svg prefix": [
+        wrap("<svg:script>alert(1)</svg:script>", 'xmlns:svg="http://www.w3.org/2000/svg"'),
+        /svg:script/,
+      ],
+      "an attribute by the svg prefix": [
+        wrap('<g svg:onload="x"/>', 'xmlns:svg="http://www.w3.org/2000/svg"'),
+        /svg:onload/,
+      ],
+      "an unknown Inkscape element": [wrap("<inkscape:script/>", INKSCAPE), /inkscape:script/],
+      "an event attribute on the editor settings": [wrap('<sodipodi:namedview onload="x"/>', INKSCAPE), /onload/],
+      "a drawing in the metadata": [wrap("<metadata><g/></metadata>"), /<metadata>/],
+      "a script in the metadata": [wrap("<metadata><script/></metadata>"), /<script>/],
+      "a script inside RDF": [wrap("<metadata><rdf:RDF><script/></rdf:RDF></metadata>", RDF), /<script>/],
+      "a style inside RDF": [wrap("<metadata><rdf:RDF><style/></rdf:RDF></metadata>", RDF), /<rdf:RDF>/],
+      "RDF outside the metadata": [wrap("<rdf:RDF/>", RDF), /rdf:RDF/],
+      "an event attribute in RDF": [wrap('<metadata><rdf:RDF onclick="x"/></metadata>', RDF), /onclick/],
+      "markup in a title": [wrap("<title><style>x</style></title>"), /<title>/],
+      "a title in a title": [wrap("<title><title/></title>"), /<title>/],
+      "metadata in the XHTML namespace": [
+        wrap('<metadata><title xmlns="http://www.w3.org/1999/xhtml"/></metadata>'),
+        /<title>/,
+      ],
+      "too much of it": [wrap("<title/>".repeat(2000)), /2000 Elemente/],
+    });
+  });
+
   describe("format and size", () => {
     expectAll({
       "an empty file": ["", /XML-Fehler|kein SVG/],

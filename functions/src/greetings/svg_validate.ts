@@ -77,6 +77,46 @@ const PROPERTIES = words(`${PRESENTATION}
   animation-composition offset offset-path offset-distance offset-rotate
   offset-anchor offset-position`);
 
+/**
+ * What drawing programs leave behind. The file is stored as it came, so these
+ * are accepted, not stripped: nothing here loads, runs or draws, and an admin
+ * couldn't do anything about the message.
+ */
+const LEFTOVER_NAMESPACES = new Map([
+  // Every Inkscape file declares it; an element that uses it is still refused.
+  ["svg", SVG_NS],
+  ["inkscape", "http://www.inkscape.org/namespaces/inkscape"],
+  ["sodipodi", "http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"],
+  ["rdf", "http://www.w3.org/1999/02/22-rdf-syntax-ns#"],
+  ["cc", "http://creativecommons.org/ns#"],
+  ["dc", "http://purl.org/dc/elements/1.1/"],
+  ["serif", "http://www.serif.com/"], // Affinity Designer
+]);
+
+/** The page and window settings of the Inkscape editor. */
+const NAMEDVIEW_ATTRIBUTES = words(`
+  id pagecolor bordercolor borderopacity borderlayer objecttolerance
+  gridtolerance guidetolerance showgrid showguides showborder units width
+  height fit-margin-top fit-margin-left fit-margin-right fit-margin-bottom
+  lock-margins`);
+
+/**
+ * Attributes and properties accepted with exactly these values: no browser
+ * implements the first two, the others are the values that switch an effect off.
+ */
+const LEFTOVER_VALUES = new Map([
+  ["enable-background", /^\s*(accumulate|new(\s+[\d.]+(px)?){0,4})\s*$/],
+  ["baseProfile", /^(none|full|basic|tiny)$/],
+  ["filter", /^\s*none\s*$/],
+  ["marker", /^\s*none\s*$/],
+  ["marker-start", /^\s*none\s*$/],
+  ["marker-mid", /^\s*none\s*$/],
+  ["marker-end", /^\s*none\s*$/],
+  ["vector-effect", /^\s*none\s*$/],
+  ["mix-blend-mode", /^\s*normal\s*$/],
+  ["isolation", /^\s*auto\s*$/],
+]);
+
 /** `url` is handled on its own; anything else that could load is not here. */
 const FUNCTIONS = words(`
   var calc min max clamp cubic-bezier steps linear matrix matrix3d translate
@@ -212,6 +252,10 @@ function checkDeclarations(
     const name = declaration.slice(0, colon).trim();
     const value = declaration.slice(colon + 1);
     const custom = /^--[\w-]+$/.test(name);
+    if (LEFTOVER_VALUES.get(name)?.test(value) || /^-inkscape-[a-z-]+$/.test(name)) {
+      checkValue(name, value, noDemand());
+      continue;
+    }
     if (!custom && !PROPERTIES.has(name.toLowerCase())) {
       refuse(`Die CSS-Eigenschaft ${quote(name)} ist nicht erlaubt.`);
     }
@@ -358,11 +402,11 @@ function checkStylesheet(source: string): StyleDemand[] {
  */
 function weigh(node: Node, dashes: number, fontSize: number): number {
   const { attributes, text } = node;
-  if (node.name === "style") return 0;
+  if (!ELEMENTS.has(node.name) || node.name === "style") return 0;
   let work = 1 + text.length / 5;
   let size = 0;
   for (const [name, value] of attributes) {
-    if (PLAIN_TEXT.has(name)) continue;
+    if (PLAIN_TEXT.has(name) || name.includes(":")) continue;
     work += value.length / 50;
     if (dashes === 0 || !GEOMETRY.has(name)) continue;
     const numbers = numbersIn(value);
@@ -492,14 +536,16 @@ function check(svg: string): void {
 
   parser.on("opentag", (tag) => {
     const { name } = tag;
-    if (tag.prefix !== "" || !ELEMENTS.has(name)) {
+    const inside = stack[stack.length - 1]?.name;
+    const leftover = isLeftoverElement(name, tag.uri, inside);
+    if (!leftover && (tag.prefix !== "" || !ELEMENTS.has(name))) {
       const smil = /^(animate|set$)/i.test(tag.local);
       refuse(
         `Das Element ${quote(`<${name}>`)} ist nicht erlaubt.` +
           (smil ? " Bewegung geht nur mit CSS (@keyframes)." : "")
       );
     }
-    if (tag.uri !== SVG_NS) refuse(`Dem Bild fehlt xmlns="${SVG_NS}".`);
+    if (!leftover && tag.uri !== SVG_NS) refuse(`Dem Bild fehlt xmlns="${SVG_NS}".`);
     if ((name === "svg") !== (stack.length === 0)) {
       refuse(
         name === "svg"
@@ -507,8 +553,9 @@ function check(svg: string): void {
           : "Die Datei beginnt nicht mit <svg>."
       );
     }
-    if (stack[stack.length - 1]?.name === "style") {
-      refuse("In <style> darf nur CSS stehen.");
+    if (inside === "style") refuse("In <style> darf nur CSS stehen.");
+    if (inside && !leftover && !ELEMENTS.has(inside)) {
+      refuse(`In ${quote(`<${inside}>`)} ist ${quote(`<${name}>`)} nicht erlaubt.`);
     }
     if (stack.length >= MAX_DEPTH) refuse("Das Bild ist zu tief verschachtelt.");
     if (all.length >= MAX_ELEMENTS) {
@@ -557,6 +604,23 @@ function check(svg: string): void {
   checkWork(root, all, styles);
 }
 
+/** Notes and editor settings, each only where the programs write it. */
+function isLeftoverElement(name: string, uri: string, inside: string | undefined): boolean {
+  const [prefix, local] = name.split(":");
+  if (local === undefined) {
+    return (
+      uri === SVG_NS &&
+      inside !== undefined &&
+      ELEMENTS.has(inside) &&
+      inside !== "style" &&
+      /^(title|desc|metadata)$/.test(name)
+    );
+  }
+  if (LEFTOVER_NAMESPACES.get(prefix) !== uri) return false;
+  if (name === "sodipodi:namedview") return inside === "svg";
+  return /^(rdf|cc|dc)$/.test(prefix) && (inside === "metadata" || /^(rdf|cc|dc):/.test(inside ?? ""));
+}
+
 function checkAttribute(
   element: string,
   attribute: { name: string; prefix: string; uri: string; value: string },
@@ -568,12 +632,23 @@ function checkAttribute(
     if (value !== XLINK_NS) refuse("xmlns:xlink zeigt auf den falschen Namensraum.");
     return;
   }
+  // Bound to exactly the known address, so that the names mean what they say.
+  if (prefix === "xmlns" && LEFTOVER_NAMESPACES.get(name.slice(6)) === value) return;
   if (prefix === "xmlns") {
     refuse(
       `Der Namensraum ${quote(name)} ist nicht erlaubt. Tipp: als «einfaches SVG» exportieren.`
     );
   }
   if (name === "xml:space") return;
+  // The declaration was checked, so these can only be the editor's own.
+  if (prefix !== "" && prefix !== "svg" && LEFTOVER_NAMESPACES.get(prefix) === uri) return;
+  if (LEFTOVER_VALUES.get(name)?.test(value)) return;
+  if (element === "sodipodi:namedview" && NAMEDVIEW_ATTRIBUTES.has(name)) return;
+  // How big the file opens on its own, in whatever unit; an <img> has its size.
+  if (element === "svg" && /^(width|height)$/.test(name) && /^[\d.]+(px|mm|cm|in|pt|pc|%)$/.test(value)) {
+    checkValue(name, value.replace(/[a-z%]+$/, ""), demand);
+    return;
+  }
   if (name === "href" || (name === "xlink:href" && uri === XLINK_NS)) {
     if (!["use", "linearGradient", "radialGradient"].includes(element)) {
       refuse(`${quote(name)} ist bei <${element}> nicht erlaubt.`);
