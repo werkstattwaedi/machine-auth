@@ -72,6 +72,28 @@ export function billPaymentReturnPath(billId: string): string {
   return `/account/bills?paid=${encodeURIComponent(billId)}`
 }
 
+// ── Attempts ─────────────────────────────────────────────────────────────
+
+/** The parts of a stored attempt that say when its page was handed out. */
+export interface OpenedWebAttempt {
+  createdAt: { toMillis(): number }
+  /** Set when the person was sent back to this attempt's page later. */
+  openedAt?: { toMillis(): number }
+}
+
+/**
+ * The attempt whose page was handed out last. Not always the newest: going
+ * back to what an earlier attempt priced continues that one.
+ */
+export function lastOpenedWebAttempt<T extends OpenedWebAttempt>(
+  attempts: Readonly<Record<string, T>> | undefined
+): [string, T] | undefined {
+  const openedMs = (a: T) => (a.openedAt ?? a.createdAt).toMillis()
+  return Object.entries(attempts ?? {}).sort(
+    ([n, a], [m, b]) => openedMs(b) - openedMs(a) || Number(m) - Number(n)
+  )[0]
+}
+
 // ── Callables (billingCall) ──────────────────────────────────────────────
 
 /** `prepareWebPayment`: the input of a close, priced on the server. */
@@ -104,7 +126,7 @@ export type WebPaymentStatus = "paid" | "pending" | "failed" | "none"
 
 export interface CheckWebPaymentResponse {
   status: WebPaymentStatus
-  /** CHF, what the latest attempt charges. */
+  /** CHF, what the attempt answered for charges. */
   amount?: number
   /** Visit only: where the Quittung goes. */
   payerEmail?: string
@@ -127,22 +149,37 @@ export interface OnlinePayableBillFields extends OpenBillFields {
  * - `payable`: can be paid online now.
  * - `not-reconciled`: due, but newer than the last imported bank statement —
  *   it may already be paid by bank transfer without us knowing.
+ * - `twint-not-reconciled`: due, but the person may have paid it by TWINT
+ *   through RaiseNow, which no bank statement shows.
  * - `not-due`: nothing to pay on this bill itself (paid, cancelled, free, or
  *   charged by a Sammelrechnung).
  */
-export type BillOnlinePayability = "payable" | "not-reconciled" | "not-due"
+export type BillOnlinePayability =
+  | "payable"
+  | "not-reconciled"
+  | "twint-not-reconciled"
+  | "not-due"
 
 /**
  * Whether an open bill can be paid online. `reconciledUntilMs` is
  * `config/paymentImport.reconciledUntil`; null when no statement was ever
  * imported, and then no bill is payable. Whose bill it is, is the caller's
  * check.
+ *
+ * A RaiseNow bill is never payable: only the RaiseNow import knows whether it
+ * was paid, and that file names no period it covers. It becomes payable when
+ * its method is changed to the invoice, after the last RaiseNow import
+ * (`docs/plans/wallee-online.md`). The same goes for a bill from before
+ * ADR-0052, whose method only its checkout knows, until the backfill.
  */
 export function billOnlinePayability(
   bill: OnlinePayableBillFields,
   reconciledUntilMs: number | null
 ): BillOnlinePayability {
   if (!isOpenBill(bill) || !(bill.amount > 0)) return "not-due"
+  if (bill.paymentMethod === "raisenow" || bill.paymentMethod === undefined) {
+    return "twint-not-reconciled"
+  }
   const createdMs = bill.created?.toMillis()
   if (createdMs === undefined || reconciledUntilMs === null) return "not-reconciled"
   return createdMs < reconciledUntilMs ? "payable" : "not-reconciled"

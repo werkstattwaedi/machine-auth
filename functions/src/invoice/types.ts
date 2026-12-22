@@ -46,6 +46,8 @@ export interface BillWebAttempt {
   /** The transaction we created; null until Wallee answered. */
   transactionId: number | null;
   createdAt: Timestamp;
+  /** When the person was last sent back to this attempt's page, if ever. */
+  openedAt?: Timestamp;
   /** The principal that prepared it. */
   preparedBy: string;
 }

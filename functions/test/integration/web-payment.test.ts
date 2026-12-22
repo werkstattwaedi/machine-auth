@@ -48,6 +48,7 @@ import {
   prepareBillPaymentHandler,
   prepareWebPaymentHandler,
 } from "../../src/invoice/web_payment";
+import { prepareTerminalPaymentHandler } from "../../src/invoice/terminal_payment";
 import { cancelVisitHandler } from "../../src/checkout/cancel_visit";
 import { closeCheckoutAndGetPaymentHandler } from "../../src/invoice/close_checkout_and_get_payment";
 import { adminMarkBillsPaidHandler } from "../../src/invoice/mark_bills_paid";
@@ -422,6 +423,56 @@ describe("Wallee online payment (Integration)", () => {
       expect(await alerts()).to.deep.equal(["9001_checkout-changed", "9004_double-charge"]);
     });
 
+    it("answers for the payment the person was sent to last", async () => {
+      await seedVisit();
+      await prepare("co1", 1);
+      await prepare("co1", 2);
+      wallee.move(9002, "FAILED");
+      expect(await prepare("co1", 1)).to.deep.equal(page(9001));
+      // Paid there, but not captured yet.
+      wallee.pay(9001, { state: "AUTHORIZED" });
+      expect(await check({ checkoutId: "co1" })).to.include({ status: "pending", amount: 26, tip: 1 });
+      wallee.move(9001, "FAILED");
+      expect(await check({ checkoutId: "co1" })).to.include({ status: "failed", amount: 26, tip: 1 });
+    });
+
+    it("answers for an approved payment even when another page was opened since", async () => {
+      await seedVisit();
+      await prepare("co1", 1);
+      await prepare("co1", 2);
+      wallee.pay(9001, { state: "AUTHORIZED" });
+      expect(await check({ checkoutId: "co1" })).to.include({ status: "pending", amount: 26, tip: 1 });
+    });
+
+    it("alerts the same day when machine time goes unbilled", async () => {
+      await seedVisit();
+      const machineRow = itemsCol("co1").doc("m0");
+      await prepare();
+      await machineRow.set({
+        workshop: "holz",
+        description: "Fräse",
+        type: "machine",
+        origin: "nfc",
+        catalogId: null,
+        created: Timestamp.now(),
+        quantity: 1,
+        unitPrice: 20,
+        totalPrice: 20,
+      });
+      const usage = getFirestore().doc("usage_machine/late");
+      await usage.set({ checkoutItemRef: machineRow });
+      wallee.pay(9001);
+      const logger = require("firebase-functions/logger") as { error: (...a: unknown[]) => void };
+      const error = sinon.stub(logger, "error");
+      try {
+        expect(await deliver(9001)).to.equal("settled");
+        expect(error.getCalls().map((c) => c.args[0])).to.deep.equal(["web_checkout_changed"]);
+      } finally {
+        error.restore();
+      }
+      expect((await usage.get()).get("notBilledReason")).to.equal("after_verified_payment");
+    });
+
     it("books an earlier payment instead of charging again", async () => {
       await seedVisit();
       await prepare();
@@ -487,7 +538,11 @@ describe("Wallee online payment (Integration)", () => {
       await expectRejects(checkWebPaymentHandler(kiosk({ checkoutId: "co1" })), "permission-denied");
       await expectRejects(prepareWebPaymentHandler(request(input, "someone-else")), "permission-denied");
       await expectRejects(check({ checkoutId: "co1" }, "someone-else"), "permission-denied");
-      await expectRejects(check({ checkoutId: "a/b" }), "invalid-argument");
+      // Ids a client can give its own checkout, but no reference can carry.
+      for (const id of ["a/b", "my-cart_1", "..", "x".repeat(41)]) {
+        await expectRejects(check({ checkoutId: id }), "invalid-argument");
+        await expectRejects(prepare(id), "invalid-argument");
+      }
       await expectRejects(prepareWebPaymentHandler(request({ ...input, persons: [] })), "invalid-argument");
       await seedVisit("closed", { status: "closed", paymentMethod: "rechnung" });
       await expectRejects(prepare("closed"), "failed-precondition", "checkout-closed");
@@ -643,12 +698,15 @@ describe("Wallee online payment (Integration)", () => {
       expect(await alerts()).to.deep.equal([]);
     });
 
-    it("may be an old RaiseNow bill", async () => {
+    it("isn't a RaiseNow bill until that is an invoice after the last import", async () => {
       await seedBill("b1", { paymentMethod: "raisenow", document: "beleg" });
+      await expectRejects(prepareBill(), "failed-precondition", "twint-not-reconciled");
+      expect(wallee.created).to.have.length(0);
+      await getFirestore().doc("bills/b1").update({ paymentMethod: "rechnung" });
       await prepareBill();
       wallee.pay(9001);
       expect(await deliver(9001)).to.equal("settled");
-      expect(await bill()).to.include({ paymentMethod: "raisenow", document: "beleg" });
+      expect(await bill()).to.include({ paymentMethod: "rechnung", document: "beleg" });
     });
 
     it("continues the same page and starts anew after a failure", async () => {
@@ -768,7 +826,7 @@ describe("Wallee online payment (Integration)", () => {
       await seedVisit();
       await itemsCol("co1").doc("i0").delete();
       await prepare();
-      await expectRejects(cancel(), "failed-precondition", "payment-pending");
+      await expectRejects(cancel(), "failed-precondition", "online-payment-pending");
       wallee.move(9001, "FAILED");
       await cancel();
       expect((await checkout()).status).to.equal("cancelled");
@@ -793,7 +851,49 @@ describe("Wallee online payment (Integration)", () => {
     });
   });
 
+  describe("the kiosk's terminal after an online payment", () => {
+    beforeEach(() => {
+      process.env.WALLEE_TERMINAL_ID = "300";
+      process.env.PAYMENT_METHODS_KIOSK = "wallee_terminal,rechnung";
+    });
+    const tap = () => prepareTerminalPaymentHandler(request(visitInput("co1")) as never);
+
+    it("doesn't charge again what was paid online", async () => {
+      await seedVisit();
+      await prepare();
+      wallee.pay(9001, { state: "AUTHORIZED" });
+      await expectRejects(tap(), "failed-precondition");
+      expect((await checkout()).status).to.equal("open");
+      wallee.pay(9001);
+      await expectRejects(tap(), "failed-precondition", "checkout-closed");
+      expect((await checkout()).paymentMethod).to.equal("wallee_web");
+      expect(await checkout()).to.not.have.property("terminalAttemptCount");
+    });
+
+    it("takes the visit when the online payment was left unfinished", async () => {
+      await seedVisit();
+      await prepare();
+      expect((await tap()).reference).to.equal("P-co1-1");
+      // Nor does Wallee being unreachable keep anyone from paying.
+      wallee.transactions.clear();
+      expect((await tap()).reference).to.equal("P-co1-2");
+    });
+  });
+
   describe("the nightly reconcile", () => {
+    it("settles online payments when the terminal's search fails, and still fails", async () => {
+      process.env.WALLEE_TERMINAL_ID = "300";
+      await seedVisit();
+      await prepare();
+      wallee.pay(9001);
+      const run = await runReconcileTerminalPayments().then(
+        () => "done",
+        () => "failed",
+      );
+      expect(run).to.equal("failed");
+      expect((await checkout()).status).to.equal("closed");
+    });
+
     it("settles visits and bills whose webhook was lost, without a terminal", async () => {
       await seedVisit();
       await seedBill();

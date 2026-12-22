@@ -196,6 +196,7 @@ export type WebAttemptState =
 export interface StoredWebAttempt {
   transactionId: number | null;
   createdAt: Timestamp;
+  openedAt?: Timestamp;
 }
 
 /** By attempt number. */

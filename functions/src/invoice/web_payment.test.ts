@@ -5,7 +5,7 @@ import { expect } from "chai";
 import { Timestamp } from "firebase-admin/firestore";
 import type { WalleeConfig, WalleeTransaction } from "../payments/wallee";
 import { isWalleeFakeActive } from "../payments/wallee_fake";
-import { resumableTransaction } from "./web_payment";
+import { resumableAttempt } from "./web_payment";
 import { classifyWebTransaction, type AskedAttempts, type WebAttemptState } from "./web_settlement";
 
 const PROD: WalleeConfig = { spaceId: 100, userId: 200, terminalId: null, referenceEnv: "P" };
@@ -57,7 +57,7 @@ describe("classifyWebTransaction", () => {
   });
 });
 
-describe("resumableTransaction", () => {
+describe("resumableAttempt", () => {
   const attempts = (states: Record<string, WebAttemptState>) => {
     const stored: Record<string, { transactionId: number; createdAt: Timestamp; same: boolean }> = {};
     const asked: AskedAttempts = new Map();
@@ -72,27 +72,27 @@ describe("resumableTransaction", () => {
   it("continues the newest unfinished one with the same content", () => {
     const { stored, asked } = attempts({ "1": "unfinished", "2": "unfinished", "10": "unfinished" });
     stored["10"].same = false;
-    expect(resumableTransaction(stored, asked, (a) => a.same)).to.equal(1002);
+    expect(resumableAttempt(stored, asked, (a) => a.same)).to.equal("2");
   });
 
   it("continues an approved one whatever its content", () => {
     const { stored, asked } = attempts({ "1": "authorized", "2": "unfinished" });
-    expect(resumableTransaction(stored, asked, () => false)).to.equal(1001);
+    expect(resumableAttempt(stored, asked, () => false)).to.equal("1");
   });
 
   it("starts anew after failed ones", () => {
     const { stored, asked } = attempts({ "1": "failed", "2": "not-created" });
-    expect(resumableTransaction(stored, asked, () => true)).to.equal(null);
+    expect(resumableAttempt(stored, asked, () => true)).to.equal(null);
   });
 
   it("refuses next to a preparation still running or money that couldn't be booked", () => {
     for (const state of ["creating", "refused"] as const) {
       const { stored, asked } = attempts({ "1": state });
-      expect(() => resumableTransaction(stored, asked, () => true), state).to.throw();
+      expect(() => resumableAttempt(stored, asked, () => true), state).to.throw();
     }
     // Stored after we asked.
     const { stored } = attempts({ "1": "unfinished" });
-    expect(() => resumableTransaction(stored, new Map(), () => true)).to.throw();
+    expect(() => resumableAttempt(stored, new Map(), () => true)).to.throw();
   });
 });
 

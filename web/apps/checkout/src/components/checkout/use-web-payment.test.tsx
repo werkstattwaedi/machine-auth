@@ -37,7 +37,7 @@ const visit = { id: "co1" }
 const paidVisit = {
   id: "co1",
   webAttemptCount: 2,
-  webAttempts: { "2": { amount: 25 } },
+  webAttempts: { "2": { amount: 25, createdAt: { toMillis: () => 0 } } },
 } as unknown as NonNullable<Args["openCheckout"]>
 
 function args(overrides: Partial<Args> = {}): Args {

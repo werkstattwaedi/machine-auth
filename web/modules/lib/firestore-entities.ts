@@ -395,7 +395,13 @@ export interface CheckoutDoc extends AuditFields {
    */
   webAttempts?: Record<
     string,
-    { amount: number; reference: string; transactionId: number | null; createdAt: Timestamp }
+    {
+      amount: number
+      reference: string
+      transactionId: number | null
+      createdAt: Timestamp
+      openedAt?: Timestamp
+    }
   >
   webAttemptCount?: number
   cancelledAt?: Timestamp | null
@@ -493,7 +499,13 @@ export interface BillDoc extends AuditFields {
   /** Attempts to pay this open bill online (ADR-0055), function-written. */
   webAttempts?: Record<
     string,
-    { amount: number; reference: string; transactionId: number | null; createdAt: Timestamp }
+    {
+      amount: number
+      reference: string
+      transactionId: number | null
+      createdAt: Timestamp
+      openedAt?: Timestamp
+    }
   >
   webAttemptCount?: number
   // The committed payment method and the document (ADR-0052). Missing on

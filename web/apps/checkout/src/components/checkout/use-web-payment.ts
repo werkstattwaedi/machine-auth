@@ -15,12 +15,13 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import type {
-  CheckoutSummary,
-  CheckWebPaymentResponse,
-  ClosePersonInput,
-  PrepareOnlinePaymentResponse,
-  PrepareWebPaymentRequest,
+import {
+  lastOpenedWebAttempt,
+  type CheckoutSummary,
+  type CheckWebPaymentResponse,
+  type ClosePersonInput,
+  type PrepareOnlinePaymentResponse,
+  type PrepareWebPaymentRequest,
 } from "@oww/shared"
 import { useFunctions } from "@modules/lib/firebase-context"
 import { rpcCallable } from "@modules/lib/rpc"
@@ -92,8 +93,7 @@ interface UseWebPaymentArgs {
 }
 
 function lastAttemptAmount(checkout: OpenCheckout | null): number | null {
-  const n = checkout?.webAttemptCount
-  return (n && checkout?.webAttempts?.[String(n)]?.amount) || null
+  return lastOpenedWebAttempt(checkout?.webAttempts)?.[1].amount ?? null
 }
 
 const visitIsClosed = (err: unknown): boolean =>

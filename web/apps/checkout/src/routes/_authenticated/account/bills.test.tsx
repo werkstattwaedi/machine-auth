@@ -179,6 +179,7 @@ describe("paying an open bill online (ADR-0055)", () => {
       created: Timestamp.fromDate(new Date(created)),
       paidAt: null,
       paidVia: null,
+      paymentMethod: "rechnung",
       ...more,
     })
   const answers = (status: string) => mockCallable.mockResolvedValue({ data: { status } })
@@ -223,8 +224,11 @@ describe("paying an open bill online (ADR-0055)", () => {
     expect(await payButton()).toBeEnabled()
   })
 
-  it("a bill newer than the last import can't be paid, and says why on a tap", async () => {
-    openBill("b1", "2026-12-15")
+  it.each([
+    ["newer than the last import", "2026-12-15", "rechnung"],
+    ["maybe already paid through RaiseNow", "2026-12-01", "raisenow"],
+  ])("a bill %s can't be paid, and says why on a tap", async (_name, created, paymentMethod) => {
+    openBill("b1", created, { paymentMethod })
     renderBillsPage()
     const button = await payButton()
     expect(button).toHaveAttribute("aria-disabled", "true")

@@ -315,7 +315,8 @@
       "webAttempts": {
         "{attempt}": {
           "...": "as terminalAttempts.{attempt}",
-          "transactionId": "number | null"
+          "transactionId": "number | null",
+          "openedAt": "timestamp | absent"     // sent back to this one's page later
         }
       },
       "webAttemptCount": "number",           // last online attempt number handed out
@@ -535,6 +536,7 @@
           "amount": "number",                // CHF
           "transactionId": "number | null",  // null until Wallee answered
           "createdAt": "timestamp",
+          "openedAt": "timestamp | absent",  // sent back to this one's page later
           "preparedBy": "string"             // principal
         }
       },

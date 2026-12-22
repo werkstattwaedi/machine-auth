@@ -458,10 +458,14 @@ const PAYMENT_NOTE: Partial<Record<BillPaymentPhase, PaymentNote>> = {
   unreachable: { text: "Zahlung konnte nicht geprüft werden" },
 }
 
-/** Why a bill the last bank import hasn't covered can't be paid online: it
- * may already be paid by bank transfer (ADR-0055). */
-const NOT_RECONCILED_REASON =
-  "Neue Rechnungen sind erst nach dem nächsten Zahlungsabgleich online bezahlbar."
+/** Why a due bill can't be paid online: it may already be paid without us
+ * knowing, by bank transfer or by TWINT through RaiseNow (ADR-0055). */
+const BLOCKED_REASON: Partial<Record<BillOnlinePayability, string>> = {
+  "not-reconciled":
+    "Neue Rechnungen sind erst nach dem nächsten Zahlungsabgleich online bezahlbar.",
+  "twint-not-reconciled":
+    "Noch nicht online bezahlbar: Vielleicht hast du schon mit TWINT bezahlt. Das müssen wir zuerst abgleichen.",
+}
 
 const PAY_BUTTON =
   "inline-flex h-10 items-center justify-center gap-2 rounded-[4px] bg-cog-teal px-3.5 text-sm font-bold text-white transition-colors hover:bg-cog-teal-dark disabled:opacity-50 disabled:cursor-not-allowed aria-disabled:cursor-not-allowed aria-disabled:bg-muted aria-disabled:text-muted-foreground"
@@ -512,7 +516,7 @@ function BillStatus({
     <ExplainedButton
       className={PAY_BUTTON}
       aria-label={`${reference} online bezahlen`}
-      blockedReason={payability === "not-reconciled" ? NOT_RECONCILED_REASON : null}
+      blockedReason={BLOCKED_REASON[payability] ?? null}
       align="end"
       disabled={busy}
       onClick={onPay}

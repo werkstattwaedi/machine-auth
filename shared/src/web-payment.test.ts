@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest"
 import { formatTerminalReference, parseTerminalReference } from "./terminal-payment"
 import {
   billOnlinePayability,
+  lastOpenedWebAttempt,
   billPaymentReturnPath,
   formatWebPaymentReference,
   parseWebPaymentReference,
@@ -77,6 +78,23 @@ describe("billPaymentReturnPath", () => {
   })
 })
 
+describe("lastOpenedWebAttempt", () => {
+  const at = (ms: number) => ({ toMillis: () => ms })
+
+  it("is the newest one, unless the person went back to an earlier one", () => {
+    expect(lastOpenedWebAttempt(undefined)).toBeUndefined()
+    const attempts = {
+      "2": { createdAt: at(2) },
+      "9": { createdAt: at(9) },
+      "10": { createdAt: at(9) },
+    }
+    expect(lastOpenedWebAttempt(attempts)?.[0]).toBe("10")
+    expect(
+      lastOpenedWebAttempt({ ...attempts, "2": { createdAt: at(2), openedAt: at(11) } })?.[0]
+    ).toBe("2")
+  })
+})
+
 describe("billOnlinePayability", () => {
   const UNTIL = Date.UTC(2026, 11, 10)
   const at = (ms: number) => ({ toMillis: () => ms })
@@ -94,15 +112,20 @@ describe("billOnlinePayability", () => {
     expect(billOnlinePayability({ ...open, document: "sammelrechnung" }, UNTIL)).toBe("payable")
   })
 
-  it("covers an old, still open RaiseNow bill, whatever its document", () => {
-    const raisenow = { ...open, paymentMethod: "raisenow" as const }
-    expect(billOnlinePayability({ ...raisenow, document: "beleg" }, UNTIL)).toBe("payable")
-    expect(billOnlinePayability({ ...raisenow, document: "quittung" }, UNTIL)).toBe("payable")
+  it("holds back a RaiseNow bill: a bank statement doesn't show its payment", () => {
+    for (const document of ["beleg", "quittung"] as const) {
+      const raisenow = { ...open, paymentMethod: "raisenow" as const, document }
+      expect(billOnlinePayability(raisenow, UNTIL)).toBe("twint-not-reconciled")
+      // What the migration after the last RaiseNow import makes of it.
+      expect(billOnlinePayability({ ...raisenow, paymentMethod: "rechnung" }, UNTIL)).toBe("payable")
+    }
   })
 
-  it("reads a bill from before ADR-0052", () => {
+  it("doesn't guess the method of a bill from before ADR-0052", () => {
     const { paymentMethod: _m, document: _d, ...legacy } = open
-    expect(billOnlinePayability({ ...legacy, kind: "invoice" }, UNTIL)).toBe("payable")
+    expect(billOnlinePayability({ ...legacy, kind: "invoice" }, UNTIL)).toBe(
+      "twint-not-reconciled"
+    )
     expect(billOnlinePayability({ ...legacy, kind: "beleg" }, UNTIL)).toBe("not-due")
   })
 

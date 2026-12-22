@@ -452,6 +452,8 @@ export interface WebAttemptEntity extends TerminalAttemptEntity {
    * creating the transaction failed; nobody ever got a payment page then.
    */
   transactionId: number | null;
+  /** When the person was last sent back to this attempt's page, if ever. */
+  openedAt?: Timestamp;
 }
 
 
