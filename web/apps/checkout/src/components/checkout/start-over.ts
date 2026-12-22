@@ -12,6 +12,11 @@
 // hard reload. In a browser tab there's no bridge, so `signOut` + reload is the
 // in-process reset.
 
+import {
+  announceReset,
+  isBadgeTakingOver,
+  tapsChecked,
+} from "./page-replacement"
 import { flushTerminalReport } from "./pending-terminal-report"
 
 export interface StartOverDeps {
@@ -53,6 +58,10 @@ export function startOverTarget(
 }
 
 export async function runStartOver(deps: StartOverDeps): Promise<void> {
+  // The next person's badge already wipes this session, for their page.
+  if (isBadgeTakingOver()) return
+  const { startedHint, cancelledHint, triedHint } = deps
+  announceReset({ startedHint, cancelledHint, triedHint })
   // A Wallee terminal approval report still in flight must reach the server
   // as this session before it is wiped (#812).
   await flushTerminalReport()
@@ -71,5 +80,7 @@ export async function runStartOver(deps: StartOverDeps): Promise<void> {
       console.error("startOver: bridge.resetSession failed", err)
     }
   }
+  await tapsChecked()
+  if (isBadgeTakingOver()) return
   deps.reload(startOverTarget(deps.kiosk, deps))
 }

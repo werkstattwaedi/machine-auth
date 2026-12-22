@@ -9,6 +9,12 @@
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest"
+import {
+  claimForBadge,
+  forgetPageReplacementForTest,
+  holdResetFor,
+  TAP_CHECK_TIMEOUT_MS,
+} from "./page-replacement"
 import { runStartOver } from "./start-over"
 import {
   APPROVAL_REPORT_FLUSH_MS,
@@ -17,6 +23,7 @@ import {
 
 afterEach(() => {
   vi.restoreAllMocks()
+  forgetPageReplacementForTest()
 })
 
 function makeDeps(over: Record<string, unknown> = {}) {
@@ -54,12 +61,15 @@ describe("runStartOver", () => {
   it("wipes anyway when the report hangs", async () => {
     vi.useFakeTimers()
     try {
-      trackTerminalReport(new Promise<void>(() => {}))
+      let finishReport = () => {}
+      trackTerminalReport(new Promise<void>((resolve) => (finishReport = resolve)))
       const deps = makeDeps()
       const done = runStartOver(deps)
       await vi.advanceTimersByTimeAsync(APPROVAL_REPORT_FLUSH_MS)
       await done
       expect(deps.reload).toHaveBeenCalledWith("/checkin")
+      // Or every later reset in this file waits for it too.
+      finishReport()
     } finally {
       vi.useRealTimers()
     }
@@ -134,6 +144,47 @@ describe("runStartOver", () => {
     const deps = makeDeps({ bridgeAvailable: true, kiosk: true })
     await runStartOver({ ...deps, triedHint: "Zoë" })
     expect(deps.reload).toHaveBeenCalledWith("/checkin?kiosk&tried=Zo%C3%AB")
+  })
+
+  it("leaves the page to a badge tapped during the wipe", async () => {
+    const deps = makeDeps({
+      bridgeAvailable: true,
+      // Its lookup is answered only after the wipe.
+      resetSession: vi.fn(async () =>
+        holdResetFor(
+          new Promise<void>((resolve) =>
+            setTimeout(() => {
+              claimForBadge()
+              resolve()
+            }),
+          ),
+        ),
+      ),
+    })
+    await runStartOver(deps)
+    expect(deps.reload).not.toHaveBeenCalled()
+    await runStartOver(deps)
+    expect(deps.signOut).toHaveBeenCalledOnce()
+  })
+
+  it("resets anyway when that lookup leads nowhere, or hangs", async () => {
+    const deps = makeDeps()
+    holdResetFor(Promise.reject(new Error("offline")))
+    await runStartOver(deps)
+    expect(deps.reload).toHaveBeenCalledOnce()
+
+    vi.useFakeTimers()
+    try {
+      holdResetFor(new Promise(() => {}))
+      const done = runStartOver(deps)
+      // Up to the wait itself first.
+      await vi.advanceTimersByTimeAsync(0)
+      await vi.advanceTimersByTimeAsync(TAP_CHECK_TIMEOUT_MS)
+      await done
+      expect(deps.reload).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("omits the hint param when there is no name", async () => {

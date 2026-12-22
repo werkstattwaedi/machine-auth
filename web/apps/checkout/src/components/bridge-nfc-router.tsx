@@ -2,7 +2,11 @@
 // SPDX-License-Identifier: MIT
 
 import { useEffect, useRef, useState } from "react"
-import { useLocation, useNavigate } from "@tanstack/react-router"
+import {
+  defaultStringifySearch,
+  useLocation,
+  useNavigate,
+} from "@tanstack/react-router"
 import { toast } from "sonner"
 import {
   useBridge,
@@ -11,6 +15,7 @@ import {
 } from "@modules/lib/use-bridge"
 import { useFirebaseAuth, useFunctions } from "@modules/lib/firebase-context"
 import { rpcCallable } from "@modules/lib/rpc"
+import { getKioskTokenUser } from "@modules/lib/token-auth"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -24,6 +29,7 @@ import {
   getKioskSessionState,
   startPendingVisit,
 } from "./checkout/kiosk-session-guard"
+import { claimForBadge, holdResetFor, pendingReset } from "./checkout/page-replacement"
 import {
   BadgePurchaseDialog,
   type BadgePurchaseOffer,
@@ -92,6 +98,7 @@ export async function confirmTagSwitch(deps: {
    * it seems to stay (#872). */
   keepWall?: boolean
 }): Promise<void> {
+  const isNewest = claimForBadge()
   try {
     // keepWindowOpen: the user who just tapped is standing at the kiosk —
     // skipping the reset's default autohide keeps the window in front while
@@ -100,14 +107,17 @@ export async function confirmTagSwitch(deps: {
   } catch (err) {
     console.error("Tag switch: bridge.resetSession failed", err)
   }
-  const params = new URLSearchParams({
+  // Another badge was tapped meanwhile: the page is theirs.
+  if (!isNewest()) return
+  // The router's own spelling: it reads a bare number as one.
+  const search = defaultStringifySearch({
     kiosk: "",
     picc: deps.tag.picc,
     cmac: deps.tag.cmac,
+    started: deps.startedHint || undefined,
+    wall: deps.keepWall ? "" : undefined,
   })
-  if (deps.startedHint) params.set("started", deps.startedHint)
-  if (deps.keepWall) params.set("wall", "")
-  deps.reload(`/checkin?${params.toString()}`)
+  deps.reload(`/checkin${search}`)
 }
 
 /**
@@ -156,7 +166,11 @@ export async function confirmTagSwitch(deps: {
  * badge starts that visit first and then switches without asking (the next
  * screen confirms the start). With no countdown running and nothing started —
  * on the greeting or the check-in —, a tap asks "Benutzer wechseln?", even
- * with nothing entered.
+ * with nothing entered. The greeted person's own badge read once more (it
+ * wobbles on the reader) does nothing.
+ *
+ * A tap while the kiosk is being reset goes to a fresh page of its own
+ * (page-replacement.ts).
  */
 export function BridgeNfcRouter() {
   const bridge = useBridge()
@@ -178,6 +192,18 @@ export function BridgeNfcRouter() {
     if (!bridge.available) return
     if (!bridge.features.includes("nfc")) return
 
+    // Outside the wizard (e.g. /login, /checkout/$id) no guard is
+    // registered; the signed-in principal itself still marks the session
+    // identified.
+    const currentSession = () => {
+      const wizardSession = getKioskSessionState()
+      const signedIn = auth.currentUser != null && !auth.currentUser.isAnonymous
+      return {
+        ...wizardSession,
+        identified: wizardSession.identified || signedIn,
+      }
+    }
+
     /**
      * Mid-session tap: before choosing which confirmation to show, ask the
      * server whether the badge is registered at all — WITHOUT consuming the
@@ -187,8 +213,7 @@ export function BridgeNfcRouter() {
      */
     const probeMidSessionTap = async (
       picc: string,
-      cmac: string,
-      session: ReturnType<typeof getKioskSessionState>
+      cmac: string
     ) => {
       try {
         const bearer = await resolveBridgeBearer()
@@ -201,6 +226,22 @@ export function BridgeNfcRouter() {
           cmac,
           bearer: bearer ?? undefined,
         })
+        // As it is now, not at the tap: the person may have gone on to the
+        // check-in, or the reset begun.
+        const session = currentSession()
+        const reset = pendingReset()
+        const holder = reset ? reset.tokenId : getKioskTokenUser()?.tokenId
+        if (holder === data.tokenId && (reset || session.onGreeting)) return
+        if (reset) {
+          await confirmTagSwitch({
+            tag: { picc, cmac },
+            resetSession: bridge.resetSession,
+            reload: (target) => window.location.replace(target),
+            startedHint: reset.hints.startedHint,
+            keepWall: session.onGreeting,
+          })
+          return
+        }
         if (!data.registered && data.badgeVoucher) {
           // Already a line item in the open checkout (post-purchase re-tap):
           // re-offering could only end in the server's already-exists
@@ -311,21 +352,12 @@ export function BridgeNfcRouter() {
         // whether that session was already identified so the switch dialog
         // can be honest about whether the open visit survives (identified
         // handoff) or is lost for good (anonymous upgrade — issue #468).
-        const wizardSession = getKioskSessionState()
+        const session = currentSession()
         // The terminal is waiting for, or running, a payment: switching now
         // would leave it running for a session that's gone (ADR-0051).
-        if (wizardSession.paymentInProgress) {
+        if (session.paymentInProgress) {
           toast.info("Bitte schliesse zuerst die Zahlung am Terminal ab.")
           return
-        }
-        // Outside the wizard (e.g. /login, /checkout/$id) no guard is
-        // registered; the signed-in principal itself still marks the
-        // session identified.
-        const signedIn =
-          auth.currentUser != null && !auth.currentUser.isAnonymous
-        const session = {
-          ...wizardSession,
-          identified: wizardSession.identified || signedIn,
         }
         // A guest's committed checkout (CHK-22) is closed: nothing to keep,
         // but the wizard still holds the guest's persons, so switch with
@@ -340,8 +372,8 @@ export function BridgeNfcRouter() {
           })
           return
         }
-        if (session.preservable || session.identified) {
-          void probeMidSessionTap(picc, cmac, session)
+        if (session.preservable || session.identified || pendingReset()) {
+          holdResetFor(probeMidSessionTap(picc, cmac))
           return
         }
         // TanStack Router types the `search` shape per route. We're forcing

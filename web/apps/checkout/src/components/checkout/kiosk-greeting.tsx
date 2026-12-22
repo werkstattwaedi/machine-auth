@@ -25,7 +25,10 @@ import {
   type GreetingFlow,
 } from "./greeting-flow"
 import { KioskGreetingContext, NO_GREETING } from "./kiosk-greeting-context"
+import { announceReset, isBadgeTakingOver } from "./page-replacement"
 import { startedNotice } from "./start-screen-messages"
+import { STOPPING_EVENTS } from "./use-auto-start-countdown"
+import type { StartOverHints } from "./start-over"
 import { useStartVisit } from "./use-start-visit"
 import { useWizardContext } from "./wizard-context"
 import { openCheckoutLanding } from "./wizard-gate"
@@ -72,6 +75,8 @@ function GreetingLayer({ menu, children }: KioskGreetingProps) {
     tap: ctx.picc ?? "",
     verifying: ctx.tagAuthLoading,
     identified: ctx.identifiedByBadge,
+    verified:
+      !ctx.tagAuthError && !!tokenUser?.tap && tokenUser.tap === ctx.picc,
     checkoutLoading: ctx.openCheckoutLoading,
     openCheckout: ctx.openCheckout ? openCheckoutLanding(ctx.openCheckout) : null,
     greeting:
@@ -80,6 +85,21 @@ function GreetingLayer({ menu, children }: KioskGreetingProps) {
   })
   if (flow !== stored) setFlow(flow)
   const { phase, greeting, countdownRunning } = flow
+
+  const waiting = phase === "loading" || phase === "switching"
+  useEffect(() => {
+    if (!waiting) return
+    const touched = () => setFlow((f) => ({ ...f, touched: true }))
+    const options = { capture: true, passive: true }
+    for (const evt of STOPPING_EVENTS) {
+      window.addEventListener(evt, touched, options)
+    }
+    return () => {
+      for (const evt of STOPPING_EVENTS) {
+        window.removeEventListener(evt, touched, options)
+      }
+    }
+  }, [waiting])
 
   const stopCountdown = () =>
     setFlow((f) => (f.countdownRunning ? { ...f, countdownRunning: false } : f))
@@ -102,7 +122,12 @@ function GreetingLayer({ menu, children }: KioskGreetingProps) {
   })
 
   // What the start screen says once the wall is back in the badge field.
-  const [hints, setHints] = useState<Parameters<typeof ctx.startOver>[0]>()
+  const [hints, setHints] = useState<StartOverHints>()
+  const resetWith = (hints: StartOverHints) => {
+    setHints(hints)
+    // Not only once the wall is back: a badge tapped until then has to know.
+    announceReset(hints)
+  }
 
   const holdTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(holdTimer.current), [])
@@ -110,17 +135,18 @@ function GreetingLayer({ menu, children }: KioskGreetingProps) {
     setFlow((f) => ({ ...f, countdownRunning: false, startTried: true }))
     const pressedAt = performance.now()
     if ((await start()) !== "started") return
-    setHints({ startedHint: firstName })
+    resetWith({ startedHint: firstName })
     // The full button stays for a moment, however quick the server was.
     const held = performance.now() - pressedAt
     holdTimer.current = setTimeout(
-      () => goFrom("greeting", "leaving"),
+      // For the next person's page the wall stays.
+      () => goFrom("greeting", isBadgeTakingOver() ? "switching" : "leaving"),
       Math.max(0, GREETING_WALL_TIMING.startedHold - held),
     )
   }
   const onSecondary = () => {
     if (greeting?.countdownSeconds === null) {
-      setHints({ triedHint: firstName })
+      resetWith({ triedHint: firstName })
       goFrom("greeting", "leaving")
     } else {
       goFrom("greeting", "visit")
@@ -140,10 +166,17 @@ function GreetingLayer({ menu, children }: KioskGreetingProps) {
   const wallUsed = search.wall !== undefined && phase !== "switching"
   useEffect(() => {
     if (!told && !wallUsed) return
-    const rest = { ...search }
-    if (told) delete rest.started
-    delete rest.wall
-    void navigate({ to: pathname, search: rest, replace: true })
+    // From the address as it is by then: the next tap may already be in it.
+    void navigate({
+      to: ".",
+      search: (now) => ({
+        ...now,
+        wall: undefined,
+        started:
+          told && now.started === flow.startedBy ? undefined : now.started,
+      }),
+      replace: true,
+    })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [told, wallUsed])
 

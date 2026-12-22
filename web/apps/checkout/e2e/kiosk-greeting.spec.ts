@@ -11,6 +11,7 @@ import { test, expect, type Page } from "@playwright/test"
 import { readFileSync } from "fs"
 import path from "path"
 import { fileURLToPath } from "url"
+import { Timestamp } from "firebase-admin/firestore"
 import type { KioskGreeting } from "@oww/shared"
 import {
   clearCheckoutsDeep,
@@ -117,6 +118,55 @@ test("a click anywhere stops the countdown for good", async ({ page }) => {
   expect(await openVisits(NFC_USER_ID)).toHaveLength(1)
 })
 
+test("a key pressed while the badge is checked: greeted, no countdown", async ({
+  page,
+}) => {
+  const answered = await holdBadgeCheck(page)
+  await tap(page)
+  await expect(greetingWall(page, "loading")).toBeAttached()
+  await page.keyboard.press("Shift")
+  answered()
+  await expect(greetingWall(page)).toBeVisible(ARRIVES)
+  await expect(button(page, "Besuch starten")).not.toHaveAttribute(
+    "data-countdown",
+    "running",
+  )
+  await page.waitForTimeout(9_500)
+  expect(await getCheckoutDocs()).toHaveLength(0)
+})
+
+test("the same badge read again: the countdown just goes on", async ({ page }) => {
+  await tap(page)
+  await expect(greetingWall(page)).toBeVisible(ARRIVES)
+  const { picc, cmac } = taps()
+  await fakeNfcTap(page, picc, cmac)
+  await expect(page.getByText("Besuch von NFC gestartet.")).toBeVisible(STARTED)
+  await expect(startScreen(page)).toBeVisible()
+  await expect(page.getByRole("alertdialog")).toHaveCount(0)
+  expect(await openVisits(NFC_USER_ID)).toHaveLength(1)
+})
+
+test("a failed check over a live session doesn't greet that person again", async ({
+  page,
+}) => {
+  await tap(page)
+  await button(page, "Zu meinem Besuch").click(ARRIVES)
+  await expect(greetingWall(page, "idle")).toBeAttached()
+  // As the browser's back button would, to an older tap. Its `cmac` also
+  // looks like a number, as one in a thousand does.
+  await page.evaluate(() =>
+    history.pushState(
+      null,
+      "",
+      "/checkin?kiosk&picc=00112233445566778899001122334455&cmac=1234567890123456",
+    ),
+  )
+  await expect(page.getByTestId("identity-strip")).toContainText("NFC Tester")
+  await page.waitForTimeout(9_500)
+  await expect(greetingWall(page, "idle")).toBeAttached()
+  expect(await getCheckoutDocs()).toHaveLength(0)
+})
+
 test("'Zu meinem Besuch' leads to the check-in, where nothing counts down", async ({
   page,
 }) => {
@@ -160,6 +210,77 @@ test.describe("a badge's first tap", () => {
 })
 
 test.describe("a second badge", () => {
+  test("on a first badge's screen: asks first; that badge itself doesn't", async ({
+    page,
+  }) => {
+    await resetBadge(NFC_TAG_UID, { firstTap: true })
+    await tap(page)
+    await expect(button(page, "Nur ausprobiert")).toBeVisible(ARRIVES)
+    const { picc, cmac, picc2, cmac2 } = taps()
+    const looked = page.waitForResponse("**/authCall")
+    await fakeNfcTap(page, picc, cmac)
+    await looked
+    await page.waitForTimeout(500)
+    await expect(page.getByRole("alertdialog")).toHaveCount(0)
+    await expect(button(page, "Nur ausprobiert")).toBeVisible()
+
+    await fakeNfcTap(page, picc2, cmac2)
+    const dialog = page.getByRole("alertdialog")
+    await dialog.getByRole("button", { name: "Benutzer wechseln" }).click(ARRIVES)
+    await expect(greetingWall(page)).toContainText("Zweit", ARRIVES)
+    expect(await getCheckoutDocs()).toHaveLength(0)
+  })
+
+  for (const delay of [0, 300, 480]) {
+    test(`${delay} ms after 'Nur ausprobiert': is greeted, not lost`, async ({
+      page,
+    }) => {
+      await resetBadge(NFC_TAG_UID, { firstTap: true })
+      await tap(page)
+      await button(page, "Nur ausprobiert").click(ARRIVES)
+      await page.waitForTimeout(delay)
+      const { picc2, cmac2 } = taps()
+      await fakeNfcTap(page, picc2, cmac2)
+      await expect(greetingWall(page)).toContainText("Zweit", ARRIVES)
+      await expect(page.getByRole("alertdialog")).toHaveCount(0)
+    })
+  }
+
+  test("whose owner has a visit open: lands on it, the first visit is told", async ({
+    page,
+  }) => {
+    const db = getAdminFirestore()
+    const userRef = db.doc(`users/${NFC_USER_ID_2}`)
+    await db.collection("checkouts").add({
+      userId: userRef,
+      firebaseUid: null,
+      status: "open",
+      usageType: "regular",
+      created: Timestamp.now(),
+      workshopsVisited: [],
+      persons: [
+        {
+          name: "Zweit Badge",
+          email: "",
+          userType: "erwachsen",
+          usageType: "regular",
+          userRef,
+        },
+      ],
+      modifiedBy: null,
+      modifiedAt: Timestamp.now(),
+    })
+    await tap(page)
+    await expect(greetingWall(page)).toBeVisible(ARRIVES)
+    const { picc2, cmac2 } = taps()
+    await fakeNfcTap(page, picc2, cmac2)
+    await expect(page.getByTestId("identity-strip")).toContainText("Zweit", ARRIVES)
+    await expect(page.getByText("Besuch von NFC gestartet.")).toBeVisible()
+    await expect(greetingWall(page, "idle")).toBeAttached()
+    expect(await openVisits(NFC_USER_ID)).toHaveLength(1)
+    expect(await openVisits(NFC_USER_ID_2)).toHaveLength(1)
+  })
+
   test("during the countdown: the first visit starts, the wall stays", async ({
     page,
   }) => {
@@ -252,6 +373,8 @@ test("a start the server refuses leaves the greeting, without its countdown", as
     await expect(greetingWall(page)).toBeVisible(ARRIVES)
     await expect(page.locator("[data-sonner-toast]")).toBeVisible(STARTED)
     await expect(button(page, "Besuch starten")).toBeEnabled()
+    // The toast leaves the button free to try again with.
+    await button(page, "Besuch starten").click({ trial: true, timeout: 1_500 })
     await expect(button(page, "Besuch starten")).not.toHaveAttribute(
       "data-countdown",
       "running",
@@ -264,6 +387,39 @@ test("a start the server refuses leaves the greeting, without its countdown", as
   await expect(page.getByText("Besuch von NFC gestartet.")).toBeVisible(STARTED)
   expect(await openVisits(NFC_USER_ID)).toHaveLength(1)
 })
+
+test("the wall is there before the page's code", async ({ page }) => {
+  await page.route("**/src/main.tsx", () => {})
+  await page.goto("/checkin?kiosk&picc=a&cmac=b&wall", { waitUntil: "commit" })
+  await expect(page.locator("#root")).toBeAttached()
+  await expect.poll(() => paintedAt(page, 640, 100)).toEqual([77, 189, 198])
+  expect(await paintedAt(page, 640, 700)).toEqual([255, 255, 255])
+})
+
+/** The colour on screen at a point. */
+async function paintedAt(page: Page, x: number, y: number) {
+  const clip = { x, y, width: 1, height: 1 }
+  const png = (await page.screenshot({ clip })).toString("base64")
+  return page.evaluate(async (png) => {
+    const image = new Image()
+    image.src = `data:image/png;base64,${png}`
+    await image.decode()
+    const canvas = new OffscreenCanvas(1, 1).getContext("2d")!
+    canvas.drawImage(image, 0, 0)
+    return [...canvas.getImageData(0, 0, 1, 1).data.slice(0, 3)]
+  }, png)
+}
+
+/** Holds back the answer to the next badge check until called. */
+async function holdBadgeCheck(page: Page) {
+  let release = () => {}
+  const released = new Promise<void>((resolve) => (release = resolve))
+  await page.route("**/authCall", async (route) => {
+    if (route.request().postData()?.includes("verifyTagCheckout")) await released
+    await route.continue()
+  })
+  return release
+}
 
 /** Has the emulator refuse every client's new checkout, or the real rules. */
 async function setCheckoutCreates(allowed: boolean) {

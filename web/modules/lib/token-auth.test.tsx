@@ -32,10 +32,15 @@ vi.mock("firebase/auth", () => ({
 }))
 
 const fakeAuth = { name: "fake-auth" }
+const fakeFunctions = {}
 vi.mock("./firebase-context", () => ({
-  useFunctions: () => ({}),
+  useFunctions: () => fakeFunctions,
   useFirebaseAuth: () => fakeAuth,
 }))
+
+const rpc = vi.fn()
+vi.mock("./rpc", () => ({ rpcCallable: () => rpc }))
+vi.mock("./use-bridge", () => ({ resolveBridgeBearer: async () => null }))
 
 import {
   establishKioskSession,
@@ -117,6 +122,46 @@ describe("kiosk session store", () => {
 
     expect(result.current.tokenUser).toBeNull()
     expect(result.current.isTagAuth).toBe(false)
+  })
+
+  describe("a tap overtaken by the next one", () => {
+    const answer = (userId: string) => ({
+      data: { customToken: userId, tokenId: `t-${userId}`, userId },
+    })
+    const settle = () => act(() => new Promise((r) => setTimeout(r)))
+    const twoTaps = async (second: () => Promise<unknown>) => {
+      let signedIn = () => {}
+      signInWithCustomToken.mockImplementationOnce(
+        () => new Promise<void>((resolve) => (signedIn = resolve)),
+      )
+      rpc.mockResolvedValueOnce(answer("a")).mockImplementationOnce(second)
+      const { result, rerender } = renderHook(
+        ({ picc }) => useTokenAuth(picc, "c"),
+        { initialProps: { picc: "p1" } },
+      )
+      await settle()
+      expect(signInWithCustomToken).toHaveBeenCalledOnce()
+      rerender({ picc: "p2" })
+      return { result, finishFirst: () => act(async () => signedIn()) }
+    }
+
+    it("leaves no session behind when the next check fails", async () => {
+      const { result, finishFirst } = await twoTaps(() =>
+        Promise.reject(new Error("replay")),
+      )
+      await finishFirst()
+      await settle()
+      expect(result.current).toMatchObject({ tokenUser: null, error: "replay" })
+      expect(signOut).toHaveBeenCalledOnce()
+    })
+
+    it("leaves the next session alone when it was quicker", async () => {
+      const { result, finishFirst } = await twoTaps(async () => answer("b"))
+      await settle()
+      await finishFirst()
+      expect(result.current.tokenUser).toMatchObject({ userId: "b", tap: "p2" })
+      expect(signOut).not.toHaveBeenCalled()
+    })
   })
 
   it("shares one session across multiple hook instances", async () => {

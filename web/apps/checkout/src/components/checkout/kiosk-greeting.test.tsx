@@ -13,6 +13,11 @@ import type { KioskGreeting as Greeting } from "@oww/shared"
 import { GREETING_WALL_TIMING } from "@modules/components/greeting/greeting-wall"
 import { KioskGreeting } from "./kiosk-greeting"
 import { useKioskGreeting } from "./kiosk-greeting-context"
+import {
+  claimForBadge,
+  forgetPageReplacementForTest,
+  pendingReset,
+} from "./page-replacement"
 import { getKioskSessionState, startPendingVisit } from "./kiosk-session-guard"
 
 const mockNavigate = vi.fn()
@@ -47,6 +52,7 @@ const makeCtx = () => ({
   kiosk: true,
   picc: "p1",
   tagAuthLoading: true,
+  tagAuthError: null as string | null,
   identifiedByBadge: false,
   identifiedFirstName: null as string | null,
   identifiedUserRef: null,
@@ -77,7 +83,7 @@ const after = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
 /** The badge is known by now, its greeting on the wall. */
 function greet(over: Partial<Greeting> = {}) {
   const view = render(ui())
-  tokenUser = { profileComplete: true, greeting: { ...greeting, ...over } }
+  tokenUser = { tap: "p1", tokenId: "t1", profileComplete: true, greeting: { ...greeting, ...over } }
   ctx = {
     ...ctx,
     tagAuthLoading: false,
@@ -98,6 +104,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   ctx = makeCtx()
   tokenUser = null
+  forgetPageReplacementForTest()
   mockSearch = {}
   mockBridge.available = true
 })
@@ -156,6 +163,42 @@ describe("KioskGreeting", () => {
       autoStartPending: false,
       onCheckinScreen: true,
     })
+  })
+
+  it("greets without a countdown when a key was pressed during the check", async () => {
+    const view = render(ui())
+    expect(wall()).toBe("loading")
+    fireEvent.keyDown(document.body, { key: "a" })
+    tokenUser = { tap: "p1", profileComplete: true, greeting }
+    ctx = { ...ctx, tagAuthLoading: false, identifiedByBadge: true }
+    view.rerender(ui())
+    expect(wall()).toBe("greeting")
+    await after(COUNTDOWN * 2)
+    expect(ctx.persistPersons).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["another tap's session", { picc: "p2" }],
+    ["this very tap, read back from the history", { tagAuthError: "replay" }],
+  ])("a failed check doesn't bring the greeting back: %s", (_name, over) => {
+    ctx = { ...ctx, ...over }
+    greet()
+    expect(wall()).toBe("idle")
+  })
+
+  it("announces the reset before the wall leaves, and keeps it for a next badge", async () => {
+    greet()
+    fireEvent.click(button("start"))
+    await after(0)
+    expect(wall()).toBe("greeting")
+    expect(pendingReset()).toEqual({
+      hints: { startedHint: "Andrea" },
+      tokenId: "t1",
+    })
+    claimForBadge()
+    await leave()
+    expect(wall()).toBe("switching")
+    expect(ctx.startOver).not.toHaveBeenCalled()
   })
 
   it("a failed start leaves the greeting, without its countdown", async () => {
@@ -218,10 +261,14 @@ describe("KioskGreeting", () => {
     cleanup()
     greet()
     expect(screen.getByText(/Ada/)).toBeTruthy()
-    expect(mockNavigate).toHaveBeenLastCalledWith({
-      to: "/checkin",
-      search: { kiosk: "", picc: "p1" },
-      replace: true,
+    const { to, search, replace } = mockNavigate.mock.lastCall![0]
+    expect({ to, replace }).toEqual({ to: ".", replace: true })
+    // What has come into the address since stays, their own `started` too.
+    expect(search({ kiosk: "", picc: "p2", started: "Bo", wall: "" })).toEqual({
+      kiosk: "",
+      picc: "p2",
+      started: "Bo",
     })
+    expect(search(mockSearch).started).toBeUndefined()
   })
 })
