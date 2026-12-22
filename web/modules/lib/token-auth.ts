@@ -13,6 +13,7 @@ import {
 import { useFunctions, useFirebaseAuth } from "./firebase-context"
 import { resolveBridgeBearer } from "./use-bridge"
 import { rpcCallable } from "./rpc"
+import type { KioskGreeting } from "@oww/shared"
 
 export interface TokenUser {
   /**
@@ -50,6 +51,12 @@ export interface TokenUser {
    * doc (#854), so the kiosk takes this from the session payload.
    */
   profileComplete?: boolean
+  /**
+   * What the greeting screen shows (#872). Only a badge tap that found no
+   * open visit has one; the kiosk's own look at the open visit still decides
+   * whether the screen appears (KIO-34).
+   */
+  greeting?: KioskGreeting | null
 }
 
 /**
@@ -89,6 +96,7 @@ type VerifyTagResponse =
       usageGroups?: string[]
       elevatedUntil?: number | null
       profileComplete?: boolean
+      greeting?: KioskGreeting | null
     }
   | {
       registered: false
@@ -249,6 +257,7 @@ export function useTokenAuth(
           usageGroups: data.usageGroups,
           elevatedUntil: data.elevatedUntil ?? null,
           profileComplete: data.profileComplete,
+          greeting: data.greeting ?? null,
         })
       } catch (err) {
         if (cancelled) return

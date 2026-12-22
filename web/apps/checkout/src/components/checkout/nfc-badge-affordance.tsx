@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { useState } from "react"
+import type { Ref } from "react"
 import { AlertTriangle, Loader2 } from "lucide-react"
 import { Button } from "@modules/components/ui/button"
 import "./nfc-badge-affordance.css"
@@ -43,6 +44,8 @@ export interface NfcBadgeAffordanceProps {
   error: string | null
   /** Tap nonce the error dismissal is keyed on (wizard `picc`). */
   picc?: string
+  /** The box itself: the greeting's wall grows out of it (#872). */
+  ref?: Ref<HTMLDivElement>
 }
 
 type AffordanceMode = "hero" | "compact" | "verifying" | "error"
@@ -59,6 +62,7 @@ export function NfcBadgeAffordance({
   verifying,
   error,
   picc,
+  ref,
 }: NfcBadgeAffordanceProps) {
   const [dismissedPicc, setDismissedPicc] = useState<string | null>(null)
 
@@ -73,6 +77,7 @@ export function NfcBadgeAffordance({
 
   return (
     <div
+      ref={ref}
       data-testid="nfc-affordance"
       data-mode={mode}
       // role="status" already implies polite announcements; only the

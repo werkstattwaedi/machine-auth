@@ -37,8 +37,6 @@ interface AddPersonMenuProps {
    * CHK-52); undefined = enabled.
    */
   disabledReason?: string
-  /** The menu (and with it a delete confirmation) opened — a touch on the kiosk. */
-  onOpen?: () => void
 }
 
 /**
@@ -53,7 +51,6 @@ export function AddPersonMenu({
   onAddSaved,
   onDeleteSaved,
   disabledReason,
-  onOpen,
 }: AddPersonMenuProps) {
   const [confirmingId, setConfirmingId] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
@@ -118,8 +115,7 @@ export function AddPersonMenu({
   return (
     <DropdownMenu
       onOpenChange={(open) => {
-        if (open) onOpen?.()
-        else setConfirmingId(null)
+        if (!open) setConfirmingId(null)
       }}
     >
       <DropdownMenuTrigger asChild>
@@ -154,7 +150,6 @@ export function AddPersonMenu({
                     // Keep the menu open: the confirmation renders inside it.
                     e.preventDefault()
                     setConfirmingId(saved.id)
-                    onOpen?.()
                   }}
                 >
                   <Trash2 className="h-4 w-4" />

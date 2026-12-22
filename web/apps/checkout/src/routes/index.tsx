@@ -14,7 +14,7 @@ import {
 } from "@modules/lib/firestore-helpers"
 import { useDb } from "@modules/lib/firebase-context"
 import { where } from "firebase/firestore"
-import { isCheckoutStale } from "@modules/lib/session-day"
+import { openCheckoutLanding } from "@/components/checkout/wizard-gate"
 import { dispatchSearch } from "@/lib/dispatch-search"
 import { isOwnDeviceTap, ownDeviceTapLoginUrl } from "@/lib/badge-tap"
 
@@ -31,7 +31,7 @@ const indexSearchSchema = z.object({
  * open checkout state and forwards to the appropriate wizard step:
  *
  *   no open checkout                  →  /checkin
- *   open checkout from today          →  /visit
+ *   open checkout from today          →  /checkin (the running visit)
  *   open checkout from a previous day →  /checkout (red/orange banner)
  *
  * Tag-auth params (picc/cmac/kiosk), the kiosk flag and `from` are
@@ -153,13 +153,7 @@ function RootDispatcher() {
       return
     }
 
-    const created = (openCheckout.created as { toDate(): Date } | undefined)
-      ?.toDate()
-    if (created && isCheckoutStale(created)) {
-      navigate({ to: "/checkout", search })
-      return
-    }
-    navigate({ to: "/visit", search })
+    navigate({ to: openCheckoutLanding(openCheckout), search })
   }, [
     ownDeviceTap,
     principalLoading,

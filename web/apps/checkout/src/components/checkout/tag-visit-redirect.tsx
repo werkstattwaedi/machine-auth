@@ -3,21 +3,18 @@
 
 import { useEffect, useRef } from "react"
 import { useLocation, useNavigate } from "@tanstack/react-router"
-import { isCheckoutStale } from "@modules/lib/session-day"
 import { useWizardContext } from "./wizard-context"
+import { openCheckoutLanding } from "./wizard-gate"
 
 /**
- * Forward a tag-identified user with an open checkout from /checkin to the
- * step that actually concerns them — mirroring what the "/" RootDispatcher
- * does for typed entries:
- *
- *   open checkout from today          →  /visit
- *   open checkout from a previous day →  /checkout (stale banner)
+ * Forward a person who got identified on /checkin and has an open checkout
+ * from an earlier day to /checkout (stale banner) — mirroring what the "/"
+ * RootDispatcher does for typed entries (`openCheckoutLanding`). Today's
+ * checkout stays on /checkin, which is where a running visit is picked up.
  *
  * Kiosk badge taps land directly on /checkin (issue #420 — routing via "/"
- * would double-verify the tag and trip the SDM replay defense), so without
- * this the returning visitor was stuck on the check-in form even though
- * their visit is already running.
+ * would double-verify the tag and trip the SDM replay defense), and so does
+ * the sign-in embedded in it, on any device; neither passes "/".
  *
  * The decision is one-shot per identified user, taken when the
  * open-checkout subscription first resolves after identification:
@@ -28,7 +25,6 @@ import { useWizardContext } from "./wizard-context"
  */
 export function TagVisitRedirect(): null {
   const {
-    isTagIdentified,
     identifiedUserRef,
     openCheckout,
     openCheckoutLoading,
@@ -41,7 +37,7 @@ export function TagVisitRedirect(): null {
   const decidedForUserRef = useRef<string | null>(null)
 
   useEffect(() => {
-    if (!isTagIdentified || !identifiedUserRef) return
+    if (!identifiedUserRef) return
     // Wait for the principal-scoped query's first snapshot — deciding while
     // it loads would misread "still loading" as "no open checkout".
     if (openCheckoutLoading) return
@@ -50,6 +46,8 @@ export function TagVisitRedirect(): null {
 
     if (!openCheckout) return
     if (!pathname.startsWith("/checkin")) return
+    const to = openCheckoutLanding(openCheckout)
+    if (to === "/checkin") return
 
     // Preserve the tag/kiosk params like the RootDispatcher does on its
     // redirects, so the wizard layer keeps the same search contract.
@@ -58,16 +56,8 @@ export function TagVisitRedirect(): null {
     if (cmac) search.cmac = cmac
     if (kiosk) search.kiosk = ""
 
-    const created = (
-      openCheckout.created as { toDate(): Date } | undefined
-    )?.toDate()
-    navigate({
-      to: created && isCheckoutStale(created) ? "/checkout" : "/visit",
-      search,
-      replace: true,
-    })
+    navigate({ to, search, replace: true })
   }, [
-    isTagIdentified,
     identifiedUserRef,
     openCheckout,
     openCheckoutLoading,

@@ -19,6 +19,8 @@ export interface GreetingActionsProps {
   onSecondary: () => void
   /** The person (or a dialog) stopped the countdown. */
   onStop?: () => void
+  /** The countdown is over without having pressed the button. */
+  stopped?: boolean
   /** A start is under way: neither button can be pressed. */
   busy?: boolean
 }
@@ -32,6 +34,7 @@ export function GreetingActions({
   onStart,
   onSecondary,
   onStop,
+  stopped = false,
   busy = false,
 }: GreetingActionsProps) {
   const labels = greetingButtonLabels(countdownSeconds)
@@ -50,6 +53,7 @@ export function GreetingActions({
         delayMs={GREETING_WALL_TIMING.greeting}
         onAction={onStart}
         onStop={onStop}
+        stopped={stopped}
         disabled={busy}
         className={greetingButtonClass("start")}
       >

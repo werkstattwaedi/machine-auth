@@ -675,6 +675,17 @@ describe("confirmTagSwitch", () => {
     )
   })
 
+  it("has the next page start with the wall it was tapped over (#872)", async () => {
+    const reload = vi.fn()
+    await confirmTagSwitch({
+      tag: { picc: "P2", cmac: "C2" },
+      resetSession: vi.fn().mockResolvedValue(undefined),
+      reload,
+      keepWall: true,
+    })
+    expect(reload).toHaveBeenCalledWith("/checkin?kiosk=&picc=P2&cmac=C2&wall=")
+  })
+
   it("wipes the bridge session then reloads into /checkin with the new params", async () => {
     const resetSession = vi.fn().mockResolvedValue(undefined)
     const reload = vi.fn()
