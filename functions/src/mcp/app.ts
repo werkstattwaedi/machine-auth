@@ -13,6 +13,7 @@
  */
 
 import express from "express";
+import { rateLimit } from "express-rate-limit";
 import * as logger from "firebase-functions/logger";
 import { mcpConfig, type McpConfig } from "./config";
 import { authenticateBearer } from "./oauth/authenticate";
@@ -44,6 +45,8 @@ async function handleMcp(req: express.Request, res: express.Response): Promise<v
 export function createMcpApp(): express.Express {
   const app = express();
   app.disable("x-powered-by");
+  // One proxy in front, as for `adminApp`.
+  app.set("trust proxy", 1);
 
   app.use((_req, res, next) => {
     // Hosting's CDN must never keep a token, a redirect or a result.
@@ -59,6 +62,17 @@ export function createMcpApp(): express.Express {
     res.locals.mcpConfig = config;
     next();
   });
+  // Per address and instance, so best effort. Generous, because everyone on
+  // claude.ai arrives from the same few addresses of Anthropic.
+  app.use(
+    rateLimit({
+      windowMs: 60_000,
+      limit: () => Number(process.env.MCP_RATE_LIMIT ?? 120),
+      standardHeaders: "draft-7",
+      legacyHeaders: false,
+      message: { error: "temporarily_unavailable", error_description: "Too many requests." },
+    })
+  );
   app.use(express.json({ limit: "1mb" }));
   app.use(express.urlencoded({ extended: false, limit: "64kb" }));
 

@@ -14,7 +14,7 @@
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 import { HttpsError, type CallableRequest } from "firebase-functions/v2/https";
-import type { McpScope } from "@oww/shared";
+import type { McpErrorReason, McpScope } from "@oww/shared";
 
 /** One per kind of data; names what the account can do, not a collection. */
 export const CAPABILITIES = [
@@ -103,19 +103,29 @@ function check(access: AccountAccess, capability: Capability, _touched: readonly
   }
 }
 
+interface Caller {
+  uid: string;
+  scopes: readonly McpScope[];
+}
+
+/** Gate of an MCP tool that reads no collection itself. */
+export async function requireToolAccount(caller: Caller): Promise<AccountAccess> {
+  if (!caller.scopes.includes("read")) {
+    throw new AccessRefusedError("scope", "The approval does not include reading.");
+  }
+  return resolveAccount(caller.uid);
+}
+
 /**
  * Gate of an MCP tool: the overlap of what the account may do and what the
  * person approved. Every capability so far only reads.
  */
 export async function requireCapability(
-  caller: { uid: string; scopes: readonly McpScope[] },
+  caller: Caller,
   capability: Capability,
   touched: readonly Touched[]
 ): Promise<AccountAccess> {
-  if (!caller.scopes.includes("read")) {
-    throw new AccessRefusedError("scope", "The approval does not include reading.");
-  }
-  const access = await resolveAccount(caller.uid);
+  const access = await requireToolAccount(caller);
   check(access, capability, touched);
   return access;
 }
@@ -147,6 +157,15 @@ export function requirePageCapability(
   } catch (err) {
     throw err instanceof AccessRefusedError ? pageRefusal() : err;
   }
+}
+
+/** A refusal the page reacts to by its reason. */
+export function pageError(
+  code: "permission-denied" | "not-found" | "failed-precondition",
+  message: string,
+  reason: McpErrorReason
+): HttpsError {
+  return new HttpsError(code, message, { reason });
 }
 
 function pageRefusal(): HttpsError {

@@ -64,7 +64,11 @@ export interface McpGrantEntity {
    * of the grant is dead at once, even if the deletion is interrupted.
    */
   revokedAt: Timestamp | null;
-  /** Approval + 30 days. Renewing a token does not move it. */
+  /**
+   * Approval + 30 days; renewing a token does not move it. Until the app has
+   * fetched its first token it is the code's minute, so an approval that
+   * never became a connection is neither listed nor kept.
+   */
   expiresAt: Timestamp;
 }
 
@@ -75,6 +79,11 @@ export interface McpTokenEntity {
   grantRef: DocumentReference;
   /** Refresh tokens rotate; using an old one again revokes the grant. */
   usedAt: Timestamp | null;
+  /**
+   * Set with `usedAt`: together with the raw token it gives the token that
+   * replaced it (`successorOf`), for a client that lost our answer.
+   */
+  successorSalt?: string;
   expiresAt: Timestamp;
 }
 
@@ -138,6 +147,11 @@ export function mcpCollections(db: Firestore = getFirestore()): McpCollections {
     queries: db.collection("mcpQueries"),
     views: db.collection("mcpViews"),
   } as McpCollections;
+}
+
+/** One of our own random ids, and so safe to put into a path. */
+export function isDocId(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9]{8,64}$/.test(value);
 }
 
 /** Not past its `expiresAt`, whether or not the TTL policy got to it yet. */

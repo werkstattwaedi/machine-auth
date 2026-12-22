@@ -736,7 +736,7 @@
       "created": "timestamp",
       "lastUsedAt": "timestamp | null",
       "revokedAt": "timestamp | null", // set first when disconnecting; tokens and sessions check it
-      "expiresAt": "timestamp"       // created + 30 days, never extended
+      "expiresAt": "timestamp"       // created + 30 days, never extended; + 1 min until the first token is fetched
     }
   },
   "mcpTokens": {
@@ -745,6 +745,7 @@
       "userId": "DocumentReference", // /users/{userId}
       "grantRef": "DocumentReference", // /mcpGrants/{grantId}
       "usedAt": "timestamp | null",  // refresh tokens rotate; reuse revokes the grant
+      "successorSalt": "string?",    // set with usedAt; only with the raw token does it give the next one
       "expiresAt": "timestamp"       // access: + 1 h, refresh: the grant's
     }
   },
