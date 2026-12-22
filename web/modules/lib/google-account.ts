@@ -32,14 +32,21 @@ export function googleFor(user: User): GoogleAuthProvider {
 
 /**
  * Links Google to the account. A Google account with another address is
- * unlinked again: the MCP app never accepts it (ADR-0055), and with one linked
- * the right one can't be. False when the person closed the window.
+ * unlinked, whether linked long ago or just now: the MCP app never accepts it
+ * (ADR-0055), and with one linked the right one can't be. False when the
+ * person closed the window.
  */
 export async function linkSameGoogleAddress(user: User): Promise<boolean> {
+  const googleOf = (u: User) => u.providerData.find((p) => p.providerId === GOOGLE_PROVIDER)
+  const isSameAddress = (u: User) =>
+    googleOf(u)?.email?.toLowerCase() === user.email?.toLowerCase()
+  if (googleOf(user)) {
+    if (isSameAddress(user)) return true
+    await unlink(user, GOOGLE_PROVIDER)
+  }
   try {
     const { user: linked } = await linkWithPopup(user, googleFor(user))
-    const google = linked.providerData.find((p) => p.providerId === GOOGLE_PROVIDER)
-    if (google?.email?.toLowerCase() === user.email?.toLowerCase()) return true
+    if (isSameAddress(linked)) return true
     await unlink(linked, GOOGLE_PROVIDER)
   } catch (err) {
     if (isClosedWindow(err)) return false

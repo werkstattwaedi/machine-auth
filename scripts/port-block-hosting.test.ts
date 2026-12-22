@@ -60,6 +60,8 @@ test("the server's paths go to the function, everything else to the app", () => 
   const toServer = (path: string) => new RegExp(server.regex).test(path);
   for (const path of [
     "/mcp",
+    // As somebody may well type it into Claude.
+    "/mcp/",
     "/oauth/authorize",
     "/oauth/token",
     "/.well-known/oauth-protected-resource/mcp",

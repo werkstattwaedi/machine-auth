@@ -138,6 +138,7 @@ test.describe("One address for the app and the server", () => {
   test("the server's paths never answer with the app", async ({ request }) => {
     for (const path of [
       "/mcp",
+      "/mcp/",
       "/oauth/authorize",
       "/oauth/unknown",
       "/.well-known/oauth-protected-resource/mcp",

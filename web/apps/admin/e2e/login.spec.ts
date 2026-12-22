@@ -76,8 +76,23 @@ test.describe("Admin login flow", () => {
     await page.getByTestId("login-code-submit").click()
     await page.waitForURL((url) => url.pathname.startsWith("/users"))
   })
+
+  test("linking Google survives a sign-in by magic link, too", async ({ page, context }) => {
+    await page.goto("/link-account?start=1")
+    await page.waitForURL(/\/login/)
+    const { docId } = await requestCode(page)
+    const mailTab = await context.newPage()
+    await mailTab.goto(`/login/verify?token=${docId}`)
+    await mailTab.waitForURL((url) => url.pathname === "/link-account")
+    await expect(mailTab.getByRole("button", { name: "Mit Google verknüpfen" })).toBeVisible()
+  })
+
   // The MCP app sends here whoever it can't sign in with Google yet (ADR-0055).
   test("linking Google can be asked for, and survives the sign-in", async ({ page }) => {
+    // From before only the same address could be linked. It must not block that.
+    await getAdminAuth().updateUser(ADMIN_UID, {
+      providerToLink: { providerId: "google.com", uid: "earlier", email: "private@example.ch" },
+    })
     await page.goto("/link-account?start=1")
     await page.waitForURL(/\/login/)
     const { code } = await requestCode(page)

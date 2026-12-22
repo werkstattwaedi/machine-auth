@@ -54,7 +54,7 @@ export default defineConfig(({ mode }) => {
       // does it. Plain http, unlike the other apps: Claude Code would refuse
       // a self-signed certificate.
       proxy: {
-        "^/(mcp|oauth/[^?]*|\\.well-known/[^?]*)(\\?.*)?$": {
+        "^/(mcp/?|oauth/[^?]*|\\.well-known/[^?]*)(\\?.*)?$": {
           target: functions,
           changeOrigin: true,
         },

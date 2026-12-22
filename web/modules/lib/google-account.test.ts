@@ -42,6 +42,21 @@ describe("linkSameGoogleAddress", () => {
     expect(unlink).toHaveBeenCalledWith(linked, "google.com")
   })
 
+  it("replaces a Google account with another address from an earlier time", async () => {
+    const before = { ...user, providerData: google("private@example.ch") } as User
+    link.mockResolvedValue({ user: { providerData: google("admin@example.ch") } })
+    expect(await linkSameGoogleAddress(before)).toBe(true)
+    expect(unlink).toHaveBeenCalledWith(before, "google.com")
+    expect(unlink.mock.invocationCallOrder[0]).toBeLessThan(link.mock.invocationCallOrder[0])
+  })
+
+  it("has nothing to do when the right one is linked already", async () => {
+    const before = { ...user, providerData: google("admin@example.ch") } as User
+    expect(await linkSameGoogleAddress(before)).toBe(true)
+    expect(link).not.toHaveBeenCalled()
+    expect(unlink).not.toHaveBeenCalled()
+  })
+
   it("tells a closed window, a taken account and other failures apart", async () => {
     link.mockRejectedValue(failure("auth/popup-closed-by-user"))
     expect(await linkSameGoogleAddress(user)).toBe(false)
