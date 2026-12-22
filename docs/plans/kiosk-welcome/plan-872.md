@@ -42,7 +42,7 @@ A badge tap at the kiosk starts a visit after 5 s (KIO-10). People who don't exp
 
   Without data, or when the latest measurement is over an hour old, no weather greeting matches. The licence (CC BY) asks for the source: «Quelle: MeteoSchweiz» next to the thresholds in the admin app.
 
-**5. Greeting editor (admin app, `/greetings`, nav «Grüsse»).** The UI is explored in a clickable mockup before the editor is built (Mike, 2026-12-21): `prototype/editor.html`, https://claude.ai/artifact/XxJEa6qbRkgoPrXYYG6AYb, **agreed with Mike on 2026-12-21**, including two details: the editor shows the placeholders as `{Vorname}` and `{Anzahl}`, and the Erklärung layout has a title budget of 28 characters, because its type is smaller and the first-badge title has 26. What the editor has to do:
+**5. Greeting editor (admin app, `/greetings`, nav «Grüsse»).** The UI is explored in a clickable mockup before the editor is built (Mike, 2026-12-21): `prototype/editor.src.html`, https://claude.ai/artifact/XxJEa6qbRkgoPrXYYG6AYb, **agreed with Mike on 2026-12-21**, including two details: the editor shows the placeholders as `{Vorname}` and `{Anzahl}`, and the Erklärung layout has a title budget of 28 characters, because its type is smaller and the first-badge title has 26. What the editor has to do:
 - **Grüsse:** the rules, sorted by rank. Per rule: name, conditions (built from the vocabulary, read back as a sentence such as «Samstag, 9–11 Uhr»), rank, layout, picture (from thumbnails), its texts with the fields of the layout's slots, active on/off; add, duplicate, delete. Live preview at kiosk size with a sample first name and with a 25-character name; a title over the length budget (22 characters plus name; Erklärung 28) or an unknown placeholder is flagged and can't be saved. A rule using a condition or layout the running build doesn't know is marked and never shown at the kiosk.
 - **Bilder:** grid of the animated thumbnails with the rules using each; upload a new SVG, replace one, rename, delete (refused while a rule uses it). The server refuses an SVG that isn't 320×240 viewBox, is over 100 KB, or contains scripts, event attributes, `foreignObject` or external references; the message names the reason.
 - **Einstellungen:** the newcomers' «So funktioniert's» text and the weather thresholds (section 1).
@@ -191,7 +191,7 @@ These override the sections above where they disagree.
 1. **Cancel + Besuch step:** `cancelVisit` (R1, R6), trim pass (R7), CHK-60 landing incl. `routes/index.tsx`, stepper labels and clicks.
 2. **Greeting screen, built-in text only:** greeting route + start hook (R8), countdown lengths, presence context, the first-badge screen (R4), flags backfill step (R3). The kiosk greets with the built-in texts (KIO-37, KIO-41).
 3. **Greeting rules from the database:** conditions, layouts, `pickGreeting`, collections and rules, SVG validator + compiler (R2, R9), weather, version-doc cache (R5), seed script + deploy step. The kiosk shows the curated content.
-4. **Admin editor «Grüsse»:** rules, pictures (upload), preview, as in the agreed mockup (`prototype/editor.html`). The Claude skill and MCP server (#896) follow after it.
+4. **Admin editor «Grüsse»:** rules, pictures (upload), preview, as in the agreed mockup (`prototype/editor.src.html`). The Claude skill and MCP server (#896) follow after it.
 
 Each PR names the behaviour rules it implements and carries its own `Deploy:` line.
 
