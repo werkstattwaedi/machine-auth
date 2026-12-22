@@ -21,7 +21,6 @@ import {
   type Firestore,
   type Transaction,
 } from "firebase-admin/firestore";
-import { businessDayStart } from "@oww/shared";
 import type { CheckoutEntity } from "../types/firestore_entities";
 import {
   assertCheckoutPrincipal,
@@ -121,9 +120,9 @@ async function hasRunningMachineSession(
   now: Date,
 ): Promise<boolean> {
   const tokens = await tx.get(db.collection("tokens").where("userId", "==", userRef));
-  // The whole day, not only the last hour: a session begun this morning can
-  // be the one a tap just ended.
-  const since = Timestamp.fromDate(businessDayStart(now));
+  // Not only the last hour: a session begun this morning can be the one a
+  // tap just ended. Rolling, as sessions run across the start of a day.
+  const since = Timestamp.fromMillis(now.getTime() - 24 * 60 * 60 * 1000);
   const unmatched: number[] = [];
   let lastSessionEnd = -Infinity;
   for (const token of tokens.docs) {
