@@ -11,7 +11,15 @@
  */
 
 import { SaxesParser } from "saxes";
-import { MAX_SVG_BYTES, SVG_NS, validateGreetingSvg, xmlError } from "./svg_validate";
+import { 
+  MAX_SVG_BYTES,
+  normalizeCss,
+  Refused,
+  refuse,
+  SVG_NS,
+  validateGreetingSvg,
+  xmlError,
+} from "./svg_validate";
 
 export type CleanedSvg = { ok: true; svg: string } | { ok: false; message: string };
 
@@ -25,6 +33,8 @@ const EDITOR_NAMESPACES = new Set([
 ]);
 
 const NOTES = new Set(["title", "desc", "metadata"]);
+/** Layer names of Illustrator, and a description for screen readers. */
+const NOTE_ATTRIBUTES = new Set(["data-name", "aria-label"]);
 
 /**
  * An attribute of a tag known to be well-formed. Takes one space along, not
@@ -32,32 +42,36 @@ const NOTES = new Set(["title", "desc", "metadata"]);
  */
 const ATTRIBUTE = /\s([^\s=<>"'/]+)\s*=\s*(?:"[^"]*"|'[^']*')/g;
 
-class Refused extends Error {}
+const ENTITIES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
+const encode = (text: string) => text.replace(/[&<>"]/g, (char) => ENTITIES[char]);
+
+/** The same CSS with a space for each comment, or null if it has none. */
+const withoutComments = (css: string) => (css.includes("/*") ? encode(normalizeCss(css)) : null);
 
 function withoutEditorNotes(svg: string): string {
   const parser = new SaxesParser({ xmlns: true });
-  const cuts: { from: number; to: number }[] = [];
+  let cuts: { from: number; to: number; instead?: string }[] = [];
   let depth = 0;
   /** Depth and start of the element that is being cut out. */
   let cutting: { depth: number; from: number } | null = null;
+  /** The stylesheet being read: where it starts, and its text, decoded. */
+  let sheet: { depth: number; from: number; css: string } | null = null;
 
   // Here and not only in the validator: it would stumble over the notes first.
   parser.on("error", () => {
-    throw new Refused(xmlError(parser.line));
+    refuse(xmlError(parser.line));
   });
-  parser.on("doctype", () => {
-    throw new Refused("Eine DOCTYPE-Zeile ist nicht erlaubt.");
-  });
+  parser.on("doctype", () => refuse("Eine DOCTYPE-Zeile ist nicht erlaubt."));
   parser.on("opentag", (tag) => {
     depth++;
     const note =
       EDITOR_NAMESPACES.has(tag.uri) || (tag.uri === SVG_NS && NOTES.has(tag.name));
     if (tag.uri === SVG_NS && tag.prefix !== "") {
-      throw new Refused(`Das Element «<${tag.name.slice(0, 40)}>» ist nicht erlaubt.`);
+      refuse(`Das Element «<${tag.name.slice(0, 40)}>» ist nicht erlaubt.`);
     }
     if (cutting) {
       // It would be gone either way, but nobody puts a script there by accident.
-      if (!note) throw new Refused(`«<${tag.name.slice(0, 40)}>» ist hier nicht erlaubt.`);
+      if (!note) refuse(`«<${tag.name.slice(0, 40)}>» ist hier nicht erlaubt.`);
       return;
     }
     // No `<` can stand inside a well-formed tag.
@@ -65,6 +79,10 @@ function withoutEditorNotes(svg: string): string {
     if (note) {
       cutting = { depth, from };
       return;
+    }
+    if (sheet) refuse("In <style> darf nur CSS stehen.");
+    if (tag.uri === SVG_NS && tag.name === "style" && !tag.isSelfClosing) {
+      sheet = { depth, from: parser.position, css: "" };
     }
     for (const match of svg.slice(from, parser.position).matchAll(ATTRIBUTE)) {
       const attribute = tag.attributes[match[1]];
@@ -74,8 +92,13 @@ function withoutEditorNotes(svg: string): string {
         prefix === "xmlns" &&
         // Inkscape declares svg: without using it.
         (EDITOR_NAMESPACES.has(value) || (match[1] === "xmlns:svg" && value === SVG_NS));
-      if (declaration || EDITOR_NAMESPACES.has(uri) || match[1] === "data-name") {
-        cuts.push({ from: from + match.index, to: from + match.index + match[0].length });
+      const start = from + match.index;
+      const cut = { from: start, to: start + match[0].length };
+      if (declaration || EDITOR_NAMESPACES.has(uri) || NOTE_ATTRIBUTES.has(match[1])) {
+        cuts.push(cut);
+      } else if (match[1] === "style") {
+        const css = withoutComments(value);
+        if (css !== null) cuts.push({ ...cut, instead: ` style="${css}"` });
       }
     }
   });
@@ -84,11 +107,32 @@ function withoutEditorNotes(svg: string): string {
       cuts.push({ from: cutting.from, to: parser.position });
       cutting = null;
     }
+    if (sheet?.depth === depth) {
+      const { from, css } = sheet;
+      const instead = withoutComments(css);
+      if (instead !== null) {
+        // `css` is already without what was cut in between.
+        cuts = cuts.filter((cut) => cut.from < from);
+        cuts.push({ from, to: svg.lastIndexOf("</", parser.position - 1), instead });
+      }
+      sheet = null;
+    }
     depth--;
   });
+  parser.on("text", (text) => {
+    if (sheet && !cutting) sheet.css += text;
+  });
+  // Neither may vanish from a stylesheet unseen.
+  parser.on("cdata", () => {
+    if (!cutting) refuse("Ein CDATA-Abschnitt ist nicht erlaubt.");
+  });
+  parser.on("processinginstruction", ({ target }) => {
+    if (!cutting) refuse(`Die Anweisung «<?${target.slice(0, 40)}?>» ist nicht erlaubt.`);
+  });
   parser.on("comment", (text) => {
-    // One with markup in it is a trick, and the validator says so.
-    if (cutting || /[<>]/.test(text)) return;
+    if (cutting) return;
+    // An HTML parser ends `<!-->` early and would read the rest as markup.
+    if (/[<>]/.test(text)) refuse("Ein Kommentar darf kein «<» oder «>» enthalten.");
     // saxes reports it one character before its end.
     const from = svg.lastIndexOf("<!--", parser.position);
     cuts.push({ from, to: svg.indexOf("-->", from + 4) + 3 });
@@ -97,8 +141,8 @@ function withoutEditorNotes(svg: string): string {
 
   let clean = "";
   let at = 0;
-  for (const { from, to } of cuts) {
-    clean += svg.slice(at, from);
+  for (const { from, to, instead = "" } of cuts) {
+    clean += svg.slice(at, from) + instead;
     at = to;
   }
   return clean + svg.slice(at);

@@ -61,7 +61,7 @@ describe("validateGreetingSvg", () => {
         <svg version="1.1" baseProfile="tiny" id="Ebene_1" ${NS} ${XLINK} x="0px" y="0px" viewBox="0 0 320 240"
           style="enable-background:new 0 0 320 240;" xml:space="preserve">
         <style type="text/css"> .st0{fill:#FFDE80;} </style>
-        <g id="Ebene_2" data-name="Ebene 2"><rect class="st0" width="9" height="9"/></g></svg>`,
+        <g id="Ebene_2"><rect class="st0" width="9" height="9"/></g></svg>`,
       "enable-background as an attribute": wrap("", 'enable-background="new 0 0 320 240"'),
       "properties of Inkscape, and effects switched off": wrap(
         `<path d="M0 0H9" style="fill:none;marker:none;filter:none;vector-effect:none;mix-blend-mode:normal;isolation:auto;-inkscape-font-specification:'Bitter Bold';-inkscape-stroke:none"/>`
@@ -252,6 +252,111 @@ describe("validateGreetingSvg", () => {
     });
   });
 
+  describe("selectors", () => {
+    expectAccepted({
+      "what drawings use": css(
+        `*{fill:red} svg , g.a #b{fill:red} .a>.b .c{fill:red} .ga .tw:nth-child( 2n + 1 ){fill:red}
+         .a:nth-of-type(odd),.a:first-child,.a:last-of-type,:root{fill:red}`
+      ),
+    });
+    const refused = [
+      ":is(.z+*~*)~*", ":is(.a)", ":where(.a)", ".a:not(.b)", ".a:has(.b)", ".a~.b", ".a + .b",
+      ":nth-child(1 of .a)", ":nth-last-child(1)", ":hover", "::before", ".a>>.b", "> .a", ".a >",
+      ".a,,.b", ".a,", "", "svg|g", ".1", "* * * * * *",
+    ];
+    for (const selector of refused) {
+      it(`refuses «${selector}»`, () =>
+        expect(refusal(css(`${selector}{fill:red}`))).to.match(/Selektor/));
+    }
+    it("counts them over all stylesheets", () => {
+      const sheets = (n: number) => wrap(`<style>${Array(100).fill("*>*").join(",")}{fill:red}</style>`.repeat(n));
+      expect(refusal(sheets(10))).to.equal("(accepted)");
+      expect(refusal(sheets(11))).to.match(/1000 Selektoren/);
+    });
+  });
+
+  describe("numbers the count of the work relies on", () => {
+    const dashed = (attrs: string, element = "path") =>
+      wrap(`<${element} d="M0 0H9" stroke-dasharray=".01" ${attrs}/>`);
+    const number = /nur einfache Zahlen/;
+    expectAll({
+      ...Object.fromEntries(
+        ["-1", "0", "0.0", "1e3", "1px", "+1", " 1", "", "NaN", `0.${"0".repeat(50)}1`].map(
+          (value): [string, [string, RegExp]] => [
+            `pathLength="${value}"`,
+            [dashed(`pathLength="${value}"`), number],
+          ]
+        )
+      ),
+      ...Object.fromEntries(
+        ["g", "text", "tspan", "use"].map((element): [string, [string, RegExp]] => [
+          `pathLength on <${element}>`,
+          [wrap(`<${element} pathLength="1"/>`), /pathLength/],
+        ])
+      ),
+      "a path with something else in it": [wrap('<path d="M0 0H9 url(#g)"/>'), number],
+      "coordinates in millimetres": [wrap('<rect width="9mm"/>'), number],
+      "coordinates calculated": [wrap('<rect width="calc(9px)"/>'), number],
+      "negative dashes": [wrap('<path stroke-dasharray="-1 2"/>'), number],
+      "dashes in other units": [css(".a{stroke-dasharray:1em}"), number],
+      "a path that closes without numbers": [
+        wrap(`<path stroke-dasharray="1" d="M9999 0${"H0z".repeat(1000)}"/>`),
+        /zu aufwendig/,
+      ],
+      ...Object.fromEntries(
+        ["larger", "smaller", "xx-large", "2em", "50%", "9pt", "1e3px", "var(--a)", "inherit"].map(
+          (size): [string, [string, RegExp]] => [
+            `font-size:${size}`,
+            [css(`.a{font-size:${size}}`), number],
+          ]
+        )
+      ),
+      "font with a relative size": [css(".a{font:bold larger serif}"), number],
+      "font by the system": [css(".a{font:caption}"), number],
+    });
+    expectAccepted({
+      "plain ones": wrap(
+        `<path pathLength="1" stroke-dasharray="1 1.2" d="M.5.5a1 1 0 01-1e1 2z"/>
+         <path pathLength="12.5" stroke-dasharray="7px, 5px"/><text x="1 2,3" y="50%" font-size="33">a</text>
+         <polyline points="1,2 3-4 "/><text style="font:italic 700 12px/1.2 'Open Sans',serif;font-size:12.5px;stroke-dasharray:none"/>`
+      ),
+    });
+    it("is quick with long values", function () {
+      this.timeout(1000);
+      const long = [" ".repeat(90_000), "1".repeat(90_000), "1 ".repeat(45_000)];
+      for (const value of long) {
+        refusal(wrap(`<text x="1${value}!"/>`));
+        refusal(wrap(`<g stroke-dasharray="1${value}!"/>`));
+        refusal(wrap(`<g font-size="1${value}!"/>`));
+        refusal(css(`.a${value}!{fill:red}`));
+        refusal(css(`.a:nth-child(${value}!){fill:red}`));
+      }
+    });
+  });
+
+  describe("variables", () => {
+    const times = (n: number) => css(`*{--a:rotate(1deg);transform:${"var(--a)".repeat(n)}}`);
+    expectAccepted({ "eight in one value": times(8) });
+    expectAll({
+      "nine in one value": [times(9), /höchstens 8/],
+      "nine in an attribute": [wrap(`<g transform="${"VAR(--a)".repeat(9)}"/>`), /höchstens 8/],
+      "a variable in a variable": [css("*{--a:1px;--b:var(--a)var(--a)}"), /andere Variable/],
+    });
+  });
+
+  describe("attributes that change nothing", () => {
+    expectAccepted({
+      "with their real values": wrap(
+        "",
+        'version="1.1" role="img" focusable="false" aria-hidden="true" xml:space="preserve"'
+      ),
+    });
+    for (const name of ["version", "role", "focusable", "aria-hidden", "xml:space", "aria-label", "data-name"]) {
+      it(`refuses text in ${name}`, () =>
+        expect(refusal(wrap("", `${name}="Mira Muster"`))).to.contain(name));
+    }
+  });
+
   describe("pictures that stall the browser", () => {
     // Each level draws the one below twice: 2^30 shapes.
     const doubled = (ref: (id: string) => string, box = "g") =>
@@ -280,7 +385,7 @@ describe("validateGreetingSvg", () => {
         /im Kreis/,
       ],
       "a mask on everything, its own content too": [
-        css("g:not(.b){mask:url(#m)}", '<mask id="m"><g class="x"/></mask>'),
+        css("g:nth-child(n){mask:url(#m)}", '<mask id="m"><g class="x"/></mask>'),
         /im Kreis/,
       ],
       "an id used twice": [wrap('<g id="a"/><g id="a"/>'), /mehrmals/],
@@ -289,7 +394,7 @@ describe("validateGreetingSvg", () => {
       "variables made of variables": [css(".a{--a:1;--b:var(--a) var(--a)}"), /--b/],
       "huge numbers": [wrap('<path d="M0 0H1e9"/>'), /zu gross/],
       "tiny dashes": [wrap('<path d="M0 0H9" stroke-dasharray=".00001"/>'), /zu aufwendig/],
-      "tiny dashes behind a variable": [css(".a{--d:.0001;stroke-dasharray:var(--d)}"), /nur Zahlen/],
+      "tiny dashes behind a variable": [css(".a{--d:.0001;stroke-dasharray:var(--d)}"), /nur einfache Zahlen/],
       "a huge pathLength": [
         wrap(`<path id="a" d="M0 0H9" pathLength="99999" stroke-dasharray="1"/>${'<use href="#a"/>'.repeat(9)}`),
         /zu aufwendig/,
@@ -312,7 +417,7 @@ describe("validateGreetingSvg", () => {
         wrap(`<path d="M0 0Q9999 9999 0 0${"T0 0".repeat(500)}" stroke-dasharray="1"/>`),
         /zu aufwendig/,
       ],
-      "dashes of nothing": [wrap('<path stroke-dasharray="0 0"/>'), /alle null/],
+      "dashes of nothing": [wrap('<path stroke-dasharray="0 0"/>'), /null sein/],
       "dashes in keyframes": [css("@keyframes k{to{stroke-dasharray:1}}"), /keyframes/],
       "a long path, repeated": [
         wrap(`<path id="a" d="M0 0${"L9 9".repeat(6000)}"/>${'<use href="#a"/>'.repeat(1900)}`),

@@ -51,6 +51,44 @@ describe("cleanGreetingSvg", () => {
     ).to.equal(wrap('<g id="a"/><g/>'));
   });
 
+  it("cuts out descriptions and comments in the CSS", () => {
+    expect(
+      cleaned(
+        wrap(
+          `<style>/* secret */.a/**/.b{fill:/*secret*/red}</style><g aria-label="secret"/>` +
+            `<g style='font-family:"A";/* "secret" */fill:red'/>`
+        )
+      )
+    ).to.equal(
+      wrap(`<style> .a .b{fill: red}</style><g/><g style="font-family:&quot;A&quot;; fill:red"/>`)
+    );
+  });
+
+  it("does not join what a comment separated", () => {
+    expect(refusal(wrap("<style>@imp/**/ort 'x';</style>"))).to.match(/@imp/);
+    expect(refusal(wrap("<style>.a{fill:u/**/rl(//evil.example)}</style>"))).to.match(/rl\(\)/);
+    expect(refusal(wrap("<style>.a{fill:/*</style><style>*/red}</style>"))).to.match(/geschlossen/);
+  });
+
+  it("reads CSS decoded, and writes it encoded", () => {
+    expect(cleaned(wrap("<style>.a&gt;.b{fill:red}&#47;* secret *&#x2f;.c&gt;.d{}</style>"))).to.equal(
+      wrap("<style>.a&gt;.b{fill:red} .c&gt;.d{}</style>")
+    );
+    expect(refusal(wrap("<style>/**/&lt;/style&gt;&lt;script&gt;</style>"))).to.match(/«<»/);
+  });
+
+  it("cuts other notes in a stylesheet once", () => {
+    expect(
+      cleaned(wrap("<style>.a{<!-- secret -->fill:red}<title>secret</title>/* secret */.b{}</style><g/>"))
+    ).to.equal(wrap("<style>.a{fill:red} .b{}</style><g/>"));
+    expect(cleaned(wrap("<style/><style>.a{}</style>"))).to.equal(wrap("<style/><style>.a{}</style>"));
+  });
+
+  it("leaves CSS without comments as it is", () => {
+    const svg = wrap(`<style>.a > .b{font-family:'A'}</style><g  style = 'fill:red'/>`);
+    expect(cleanGreetingSvg(svg)).to.deep.equal({ ok: true, svg });
+  });
+
   it("goes by the namespace, not by the prefix", () => {
     expect(
       cleaned(wrap('<g i:label="secret"/>', 'xmlns:i="http://www.inkscape.org/namespaces/inkscape"'))
@@ -112,6 +150,10 @@ describe("cleanGreetingSvg", () => {
         /xmlns:inkscape/,
       ],
       "markup in a comment": [wrap("<!--><img src=x onerror=alert(1)>-->"), /Kommentar/],
+      "an element in a stylesheet": [wrap("<style>/**/<g/></style>"), /nur CSS/],
+      "CDATA in a stylesheet": [wrap("<style>/**/<![CDATA[@import 'x';]]></style>"), /CDATA/],
+      "an instruction in a stylesheet": [wrap("<style>/**/<?php x ?></style>"), /php/],
+      "markup in a comment in a stylesheet": [wrap("<style>/**/<!--<b>--></style>"), /Kommentar/],
       "an event attribute next to a cut": [wrap('<g inkscape:label="x" onload="x"/>', INKSCAPE), /onload/],
       "a DOCTYPE": [`<!DOCTYPE svg>${wrap("<title/>")}`, /DOCTYPE/],
       "broken XML": [wrap("<title>"), /XML-Fehler/],
