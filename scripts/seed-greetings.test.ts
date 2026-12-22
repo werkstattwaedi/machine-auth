@@ -99,6 +99,12 @@ test("the committed pictures are what motive.html compiles to", () => {
   for (const { id, svg } of pictures) assert.ok(committed(`${id}.svg`) === svg, `${id}: ${hint}`);
 });
 
+// An <img> can't load the app's fonts: any other text would show in a fallback.
+test("lettering is outlined, only the milestone's number stays text", () => {
+  const withText = [...illustrations].filter(([, { svg }]) => svg.includes("<text"));
+  assert.deepEqual(withText.map(([id]) => id), ["milestone"]);
+});
+
 test("only the milestone picture has a placeholder, inside its text", () => {
   for (const [id, { svg }] of illustrations) {
     const slots = svg.match(/\{n\}/g)?.length ?? 0;
