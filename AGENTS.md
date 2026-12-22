@@ -254,7 +254,7 @@ stays a standalone `httpsCallable`. All functions run in `europe-west6`
 
 **Deploy:**
 ```bash
-firebase deploy --only hosting           # Both sites
+firebase deploy --only hosting:checkout,hosting:admin  # Both apps (plain `hosting` also wants the MCP site, ADR-0055)
 firebase deploy --only hosting:checkout  # Checkout only
 firebase deploy --only hosting:admin     # Admin only
 ```

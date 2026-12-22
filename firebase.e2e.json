@@ -24,6 +24,21 @@
       ]
     }
   ],
+  "hosting": {
+    "public": "hosting/mcp",
+    "ignore": [
+      "**/.*"
+    ],
+    "rewrites": [
+      {
+        "regex": ".*",
+        "function": {
+          "functionId": "mcp",
+          "region": "europe-west6"
+        }
+      }
+    ]
+  },
   "emulators": {
     "auth": {
       "port": 9199
@@ -36,6 +51,9 @@
     },
     "storage": {
       "port": 9299
+    },
+    "hosting": {
+      "port": 5150
     },
     "ui": {
       "enabled": false

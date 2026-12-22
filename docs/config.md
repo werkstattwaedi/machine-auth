@@ -206,6 +206,8 @@ Parameters are set in your operations repo `config.jsonc` under `functions.*` an
 |-----------|-------------|
 | `DIVERSIFICATION_SYSTEM_NAME` | System name for key diversification (e.g. `OwwMachineAuth`) |
 | `KIOSK_ELEVATION_TTL_MS` | Kiosk step-up elevation lifetime in ms (ADR-0041); `functions.kioskElevationTtlMs` in the operations config, empty/absent = 15 min |
+| `MCP_ORIGIN` | Address of the MCP server for Claude (ADR-0055), `https://…` without path; `web.mcpOrigin` in the operations config, empty/absent = switched off |
+| `ADMIN_DOMAIN` | Host of the admin app, for links the MCP server hands out; `web.adminDomain` in the operations config |
 | `WALLEE_SPACE_ID` / `WALLEE_USER_ID` | Wallee space and application user of the payment terminal (ADR-0051); `wallee.spaceId` / `wallee.userId`. Staging and prod share them |
 | `WALLEE_TERMINAL_ID` | The terminal's Wallee **backend** id (`Transaction.terminal.id`), not the EP2 terminal id it reports over LTI; `wallee.terminalId` |
 | `WALLEE_REFERENCE_PREFIX` | `P` (prod) or `S` (staging): this environment's letter in terminal references, so each ignores the other's payments in the shared space; `wallee.referencePrefix`. Any empty `WALLEE_*` value switches the terminal off |
@@ -475,7 +477,7 @@ Use this checklist when setting up a new environment:
 ### Web App
 
 - [ ] Production API key restricted in Google Cloud Console
-- [ ] Both web apps built and deployed: `firebase deploy --only hosting`
+- [ ] Both web apps built and deployed: `firebase deploy --only hosting:checkout,hosting:admin`
 - [ ] First admin user created with `roles: ['admin']`
 - [ ] Custom claims set for admin user (via `syncCustomClaims` trigger)
 

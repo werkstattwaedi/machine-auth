@@ -395,6 +395,9 @@ async function main(): Promise<never> {
     EMULATOR_FIRESTORE_PORT: String(8180 + block.offset),
     EMULATOR_FUNCTIONS_PORT: String(5101 + block.offset),
     EMULATOR_STORAGE_PORT: String(9299 + block.offset),
+    // Only listening when a run adds `hosting` to --only: the MCP server's
+    // address (ADR-0055), which the functions read from here.
+    EMULATOR_HOSTING_PORT: String(5150 + block.offset),
     // Vite reads VITE_EMULATOR_*_PORT for connectXEmulator()
     VITE_EMULATOR_AUTH_PORT: String(9199 + block.offset),
     VITE_EMULATOR_FIRESTORE_PORT: String(8180 + block.offset),

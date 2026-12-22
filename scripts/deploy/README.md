@@ -53,7 +53,8 @@ Then per environment:
     `mintTestTap` or `uploadTestUsage` are deployed in production.
 11. ⏸ **One-off steps, `after-functions`.**
 12. **Rules and indexes**: `firebase deploy --only firestore,storage`.
-13. **Hosting**, checkout and admin. The `firebase.json` predeploy hook
+13. **Hosting**, checkout and admin, plus the MCP site where
+    `web.mcpOrigin` is set (ADR-0055). The `firebase.json` predeploy hook
     builds the web apps; staging builds with `build:staging`, so a
     staging site never ships a prod-configured bundle.
 14. ⏸ **One-off steps, `after-deploy`.**
