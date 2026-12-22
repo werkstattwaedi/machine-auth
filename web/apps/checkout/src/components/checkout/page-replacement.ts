@@ -60,7 +60,7 @@ function replaceAtTheLatest(target: string): void {
   const mine = setTimeout(async () => {
     console.error("Page replacement hangs")
     const stillWanted = () => watchdog === mine
-    await untilServerReachable({ stillWanted })
+    await untilServerReachable({ stillWanted, handsOver: true })
     if (stillWanted()) window.location.replace(target)
   }, REPLACEMENT_LIMIT_MS)
   watchdog = mine

@@ -33,7 +33,7 @@ import {
   startPendingVisit,
   UNSAVED_NOTE,
 } from "./checkout/kiosk-session-guard"
-import { reportHolderTap } from "./checkout/kiosk-idle-dialog"
+import { reportBadgeTap } from "./checkout/kiosk-idle-dialog"
 import {
   claimForBadge,
   holdResetFor,
@@ -140,6 +140,7 @@ export async function confirmTagSwitch(deps: {
   if (!isNewest()) return
   await untilServerReachable({
     stillWanted: isNewest,
+    handsOver: true,
     onWait: () => void (deps.signOut && wipeStep("signOut", deps.signOut)),
   })
   if (!isNewest()) return
@@ -207,11 +208,18 @@ export function BridgeNfcRouter() {
   const navigate = useNavigate()
   // Read at tap time without re-registering the NFC listener on every
   // navigation.
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
   const pathnameRef = useRef(pathname)
   useEffect(() => {
     pathnameRef.current = pathname
   }, [pathname])
+  // Whose visit was started, not told yet: their successor's page never got
+  // that far.
+  const untold = (search as { started?: string } | undefined)?.started
+  const untoldRef = useRef(untold)
+  useEffect(() => {
+    untoldRef.current = untold
+  }, [untold])
   // Badges are looked up side by side: what counts is the order of the taps,
   // not of the answers. A tap that led nowhere doesn't hold up an older one.
   const tapCount = useRef(0)
@@ -228,6 +236,9 @@ export function BridgeNfcRouter() {
   /** The newest tap leads somewhere: nothing about an older one stays. */
   const takeOver = (tap: number) => {
     lastTapUsed.current = tap
+    // Whoever asks "Bist du noch da?" has the answer, and must not reset the
+    // page under what this tap opens. The timer starts over for that.
+    reportBadgeTap()
     setPendingTag(null)
     setSignInFirstOpen(false)
   }
@@ -242,6 +253,7 @@ export function BridgeNfcRouter() {
     ) =>
       confirmTagSwitch({
         ...to,
+        startedHint: to.startedHint ?? untoldRef.current,
         resetSession,
         reload: (target) => window.location.replace(target),
         signOut: () => signOut(auth),
@@ -304,7 +316,7 @@ export function BridgeNfcRouter() {
           holder === data.tokenId &&
           (reset ? justDone : !session.committed)
         ) {
-          if (!reset) reportHolderTap()
+          if (!reset) reportBadgeTap()
           return
         }
         takeOver(tap)
