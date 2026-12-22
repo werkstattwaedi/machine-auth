@@ -388,6 +388,36 @@ test("a start the server refuses leaves the greeting, without its countdown", as
   expect(await openVisits(NFC_USER_ID)).toHaveLength(1)
 })
 
+// Firebase signs in whoever's answer comes last; only the real SDK shows it.
+for (const [name, delay] of [
+  ["slow", 1_500],
+  ["hung", 60_000],
+] as const) {
+  test(`a badge tapped during a ${name} sign-in is the one signed in`, async ({
+    page,
+  }) => {
+    test.slow()
+    let signIns = 0
+    await page.route("**/accounts:signInWithCustomToken**", async (route) => {
+      if (++signIns === 1) await new Promise((r) => setTimeout(r, delay))
+      // The hung one's page is gone by then.
+      await route.continue().catch(() => {})
+    })
+    const firstSignIn = page.waitForRequest("**/accounts:signInWithCustomToken**")
+    await tap(page)
+    await firstSignIn
+    const { picc2, cmac2 } = taps()
+    await fakeNfcTap(page, picc2, cmac2)
+    await expect(greetingWall(page)).toContainText("Zweit", ARRIVES)
+    await page.waitForTimeout(1_500)
+    // The rules let only the signed-in person start their visit.
+    await button(page, "Besuch starten").click()
+    await expect(page.getByText("Besuch von Zweit gestartet.")).toBeVisible(STARTED)
+    expect(await openVisits(NFC_USER_ID)).toHaveLength(0)
+    expect(await openVisits(NFC_USER_ID_2)).toHaveLength(1)
+  })
+}
+
 test("the wall is there before the page's code", async ({ page }) => {
   await page.route("**/src/main.tsx", () => {})
   await page.goto("/checkin?kiosk&picc=a&cmac=b&wall", { waitUntil: "commit" })

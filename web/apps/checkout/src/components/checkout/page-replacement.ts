@@ -12,6 +12,7 @@
  * outside the wizard), so it is kept here. A new page starts afresh.
  */
 
+import { settlesWithin } from "@modules/lib/settles-within"
 import { getKioskTokenUser } from "@modules/lib/token-auth"
 import type { StartOverHints } from "./start-over"
 
@@ -55,16 +56,17 @@ export function holdResetFor(check: Promise<unknown>): void {
   tapCheck = Promise.allSettled([tapCheck, check])
 }
 
+/** Until no tapped badge is being looked up any more, also none tapped during
+ * the wait; at most TAP_CHECK_TIMEOUT_MS in all. */
 export async function tapsChecked(): Promise<void> {
-  if (!tapCheck) return
-  let timer: ReturnType<typeof setTimeout> | undefined
-  await Promise.race([
-    tapCheck,
-    new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, TAP_CHECK_TIMEOUT_MS)
-    }),
-  ])
-  clearTimeout(timer)
+  const allChecked = async () => {
+    let seen: typeof tapCheck = null
+    while (tapCheck !== seen) {
+      seen = tapCheck
+      await seen
+    }
+  }
+  await settlesWithin(allChecked(), TAP_CHECK_TIMEOUT_MS)
 }
 
 export function forgetPageReplacementForTest(): void {
