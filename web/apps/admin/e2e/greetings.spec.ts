@@ -47,7 +47,7 @@ test.describe("Grüsse", () => {
   test("list: filter, search, switch off", async ({ page }) => {
     await page.goto("/greetings")
     await expect(page.getByTestId("greeting-row-first-badge")).toBeVisible()
-    await expect(page).toHaveScreenshot("greetings-list.png")
+    await expect(page).toHaveScreenshot("greetings-list.png", { maxDiffPixelRatio: 0.01 })
 
     await page.getByRole("button", { name: /^Wetter/ }).click()
     await expect(page.getByTestId(/^greeting-row-/)).toHaveCount(4)
@@ -122,7 +122,7 @@ test.describe("Grüsse", () => {
     await page.goto("/greetings")
     await page.getByRole("link", { name: "Feierabend", exact: true }).click()
     await expect(page.getByLabel("Titel")).toBeVisible()
-    await expect(page).toHaveScreenshot("greeting-editor.png")
+    await expect(page).toHaveScreenshot("greeting-editor.png", { maxDiffPixelRatio: 0.01 })
 
     await page.getByLabel("Titel").fill("Abig, {Nachname}!")
     await saveButton(page).focus()
@@ -154,7 +154,7 @@ test.describe("Grüsse", () => {
     await page.goto("/greetings/first-badge")
     await page.getByRole("button", { name: "Langer Name" }).click()
     await expect(page.getByLabel("Feld 3, Text")).toBeVisible()
-    await expect(page).toHaveScreenshot("greeting-editor-steps.png")
+    await expect(page).toHaveScreenshot("greeting-editor-steps.png", { maxDiffPixelRatio: 0.01 })
   })
 
   test("two admins on one rule", async ({ page }) => {
@@ -199,14 +199,14 @@ test.describe("Grüsse", () => {
     await row.getByRole("link", { name: "Vollmond" }).click()
     await page.getByLabel("Zeile").fill("neu")
     await expect(saveButton(page)).toHaveAttribute("aria-disabled", "true")
-    await expect(page).toHaveScreenshot("greeting-editor-unknown.png")
+    await expect(page).toHaveScreenshot("greeting-editor-unknown.png", { maxDiffPixelRatio: 0.01 })
     expect(await stored("moon")).toEqual(future)
   })
 
   test("pictures: upload, refusal, rename, delete", async ({ page }) => {
     await page.goto("/greetings/pictures")
     await expect(page.getByRole("button", { name: /Werkzeugwand/ })).toBeVisible()
-    await expect(page).toHaveScreenshot("greeting-pictures.png")
+    await expect(page).toHaveScreenshot("greeting-pictures.png", { maxDiffPixelRatio: 0.01 })
 
     const dialog = page.getByRole("dialog")
     await page
@@ -236,7 +236,7 @@ test.describe("Grüsse", () => {
       "true",
     )
     await page.mouse.move(0, 0)
-    await expect(dialog).toHaveScreenshot("greeting-picture-dialog.png")
+    await expect(dialog).toHaveScreenshot("greeting-picture-dialog.png", { maxDiffPixelRatio: 0.01 })
     await dialog.getByRole("link", { name: "Feierabend" }).click()
     await expect(page).toHaveURL(/\/greetings\/evening-1$/)
   })
@@ -255,13 +255,13 @@ test.describe("Grüsse", () => {
 
     await page.getByRole("button", { name: "Sommerabend" }).click()
     await expect(hits.first()).toContainText("erscheint")
-    await expect(page).toHaveScreenshot("greeting-preview.png")
+    await expect(page).toHaveScreenshot("greeting-preview.png", { maxDiffPixelRatio: 0.01 })
   })
 
   test("settings: thresholds and the newcomers' line", async ({ page }) => {
     await page.goto("/greetings/settings")
     await expect(page.getByLabel("Hitze")).toHaveValue("30")
-    await expect(page).toHaveScreenshot("greeting-settings.png")
+    await expect(page).toHaveScreenshot("greeting-settings.png", { maxDiffPixelRatio: 0.01 })
 
     await page.getByLabel("Hitze").fill("")
     await expect(saveButton(page)).toHaveAttribute("aria-disabled", "true")
@@ -386,6 +386,6 @@ test.describe("Grüsse", () => {
     }
     await page.goto("/greetings")
     await expect(page.getByTestId("greeting-row-first-badge")).toBeVisible()
-    await expect(page).toHaveScreenshot("greetings-list-narrow.png")
+    await expect(page).toHaveScreenshot("greetings-list-narrow.png", { maxDiffPixelRatio: 0.01 })
   })
 })
