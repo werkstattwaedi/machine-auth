@@ -40,13 +40,23 @@ export const GREETING_LIMITS = {
   name: 80,
   line: 120,
   texts: 20,
-  tileHeading: 24,
-  tileText: 120,
+  /**
+   * What the card has room for at 1280x720 (one line, four lines), measured
+   * with German text: beyond this the kiosk cuts it off.
+   */
+  tileHeading: 16,
+  tileText: 82,
   howto: 240,
   illustrationName: 60,
 } as const
 
 const TILES = 3
+
+/**
+ * What {name} counts for in a tile, which can't shrink its text like the
+ * title does: a double first name still has to fit.
+ */
+const NAME_LENGTH_IN_TILE = 25
 
 /** Ranges outside of which a threshold is a typo (0 mm would be "always"). */
 const THRESHOLDS: Record<
@@ -97,7 +107,13 @@ class Problems {
     value: unknown,
     path: string,
     label: string,
-    options: { max: number; required?: boolean; placeholders?: boolean }
+    options: {
+      max: number
+      required?: boolean
+      placeholders?: boolean
+      /** Characters `{name}` counts for; else as written. */
+      nameLength?: number
+    }
   ): string {
     if (typeof value !== "string") {
       this.add(path, `${label} fehlt`)
@@ -105,8 +121,12 @@ class Problems {
     }
     const text = cleanText(value)
     if (options.required !== false && text === "") this.add(path, `${label} fehlt`)
-    if (lengthOf(text) > options.max) {
-      this.add(path, `${label} ist zu lang (höchstens ${options.max} Zeichen)`)
+    const { nameLength } = options
+    const counted =
+      nameLength === undefined ? text : text.replace(/\{name\}/g, "x".repeat(nameLength))
+    if (lengthOf(counted) > options.max) {
+      const name = counted === text ? "" : `, {name} zählt als ${nameLength}`
+      this.add(path, `${label} ist zu lang (höchstens ${options.max} Zeichen${name})`)
     }
     if (options.placeholders) this.placeholders(text, path)
     return text
@@ -114,7 +134,18 @@ class Problems {
 
   placeholders(text: string, path: string): void {
     const unknown = unknownGreetingPlaceholder(text)
-    if (unknown) this.add(path, `Platzhalter ${unknown} gibt es nicht`)
+    if (unknown) {
+      this.add(path, `Platzhalter ${unknown} gibt es nicht`)
+      return
+    }
+    // Checked here only: a stored text like this can still be shown.
+    if (text.replace(/\{[^}]*\}/g, "").includes("}")) {
+      this.add(path, "Vor «}» fehlt eine «{»")
+      return
+    }
+    // Repeated, they would get around the title's budget, which leaves them out.
+    const twice = ["{name}", "{n}"].find((part) => text.split(part).length > 2)
+    if (twice) this.add(path, `${twice} ist nur einmal möglich`)
   }
 }
 
@@ -251,23 +282,25 @@ function validateText(
 
 function validateTiles(input: unknown, path: string, problems: Problems): GreetingTile[] {
   if (!Array.isArray(input) || input.length !== TILES) {
-    problems.add(path, `Genau ${TILES} Kacheln sind nötig`)
+    problems.add(path, `Genau ${TILES} Felder sind nötig`)
     return []
   }
   return input.map((tile, i) => {
     const at = `${path}.${i}`
     if (!isPlainObject(tile)) {
-      problems.add(at, "Ungültige Kachel")
+      problems.add(at, `Feld ${i + 1} ist ungültig`)
       return { heading: "", text: "" }
     }
     problems.unknownKeys(tile, ["heading", "text"], `${at}.`)
     return {
-      heading: problems.text(tile.heading, `${at}.heading`, "Überschrift der Kachel", {
+      heading: problems.text(tile.heading, `${at}.heading`, `Titel von Feld ${i + 1}`, {
         max: GREETING_LIMITS.tileHeading,
+        nameLength: NAME_LENGTH_IN_TILE,
         placeholders: true,
       }),
-      text: problems.text(tile.text, `${at}.text`, "Text der Kachel", {
+      text: problems.text(tile.text, `${at}.text`, `Text von Feld ${i + 1}`, {
         max: GREETING_LIMITS.tileText,
+        nameLength: NAME_LENGTH_IN_TILE,
         placeholders: true,
       }),
     }
@@ -278,10 +311,10 @@ export function validateGreetingSettings(input: unknown): GreetingValidation<Gre
   if (!isPlainObject(input)) return NOT_AN_OBJECT
   const problems = new Problems()
   problems.unknownKeys(input, ["howto", "weather"])
-  const howto = problems.text(input.howto, "howto", "Erklärung", { max: GREETING_LIMITS.howto })
+  const howto = problems.text(input.howto, "howto", "Anleitung", { max: GREETING_LIMITS.howto })
   // Shown as is, so not even the two known placeholders are filled here.
-  if (/\{[^}]*\}?/.test(howto)) {
-    problems.add("howto", "Platzhalter sind in der Erklärung nicht möglich")
+  if (/[{}]/.test(howto)) {
+    problems.add("howto", "Platzhalter sind in der Anleitung nicht möglich")
   }
 
   const weather = isPlainObject(input.weather) ? input.weather : {}
