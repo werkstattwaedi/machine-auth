@@ -141,15 +141,35 @@ export function subscribeKioskSession(listener: () => void): () => void {
 }
 
 /**
- * The kiosk's sign-ins, one after the other (never rejects). Firebase makes
- * whichever finishes last the current user: a slow one overtaken by the next
- * person's would leave that person on screen and the first one signed in.
+ * The kiosk's sign-ins (badge, code, guest), one after the other (never
+ * rejects). Firebase makes whichever finishes last the current user: a slow
+ * one overtaken by the next person's would leave that person on screen and
+ * the first one signed in.
  */
 let signIns: Promise<void> = Promise.resolve()
 
 /** How long the next sign-in waits for one that hangs. It must not overtake
  * it, so after that it gives up — a badge tap with a fresh page. */
 export const SIGN_IN_WAIT_MS = 4_000
+
+/** Signs in once the sign-ins before are done; not at all, but throwing, if
+ * they hang. */
+export async function signInInTurn(signIn: () => Promise<void>): Promise<void> {
+  const previous = signIns
+  let begun = false
+  let withdrawn = false
+  const turn = previous.then(async () => {
+    if (withdrawn) return
+    begun = true
+    await signIn()
+  })
+  signIns = turn.catch(() => {})
+  if (!(await settlesWithin(previous, SIGN_IN_WAIT_MS)) && !begun) {
+    withdrawn = true
+    throw new Error("Eine frühere Anmeldung hängt noch. Bitte nochmals versuchen.")
+  }
+  await turn
+}
 
 /**
  * Sign into Firebase with a kiosk custom token (synthetic uid + `actsAs`
@@ -169,12 +189,8 @@ export async function establishKioskSession(
   tokenUser: TokenUser,
   isCurrent: () => boolean = () => true
 ): Promise<void> {
-  const previous = signIns
-  let begun = false
-  let withdrawn = false
-  const turn = previous.then(async () => {
-    if (withdrawn || !isCurrent()) return
-    begun = true
+  await signInInTurn(async () => {
+    if (!isCurrent()) return
     await setPersistence(auth, inMemoryPersistence)
     if (!isCurrent()) return
     await signInWithCustomToken(auth, customToken)
@@ -186,12 +202,6 @@ export async function establishKioskSession(
     }
     publishKioskSession(tokenUser)
   })
-  signIns = turn.catch(() => {})
-  if (!(await settlesWithin(previous, SIGN_IN_WAIT_MS)) && !begun) {
-    withdrawn = true
-    throw new Error("Eine frühere Anmeldung hängt noch. Bitte nochmals versuchen.")
-  }
-  await turn
 }
 
 /**
