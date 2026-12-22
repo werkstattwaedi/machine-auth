@@ -133,13 +133,21 @@ the admin app, which replaces the handles with the current values.
   sends the real values elsewhere.
 - A view expires with its session.
 
-**Changes go through preview, apply and undo.** A write tool first stores the
-proposed change and returns the before and after. Applying takes that stored
-change by its id, refuses if the data has changed since, and runs through the
-same validation as the admin app. A batch can be undone as long as nobody has
-edited the items after it. The audit log shows the person and that the change
-came through Claude. Deletions record no actor today; that is fixed before
-any tool can delete.
+**Claude prepares changes; a person applies them on our page.** A write tool
+only stores a proposed change and returns a link. The page in the admin app
+shows the real before and after of every item, and the person clicks
+*Apply* there. No MCP tool can apply a change.
+
+- Applying needs the signed-in person's own right to make the change, checked
+  at that moment. It is refused if the data has changed since the proposal,
+  and it runs through the same validation as the admin app.
+- One click applies the whole batch. The batch can be undone on the same page
+  as long as nobody has edited the items after it.
+- The audit log shows the person who applied it and that Claude prepared it.
+  Deletions record no actor today; that is fixed before a proposal can
+  contain one.
+- A proposal nobody applied expires with its query session. An applied one
+  keeps what undo needs for 30 days.
 
 **The catalog has one source at a time.** While the workbook import is in
 use, Claude may read and check the catalog, but production offers no edits to
@@ -177,10 +185,9 @@ rules goes into a Claude skill, which grants no access.
 - Handles are around 60 characters long, which makes large results bulkier.
 - Claude can't tell whether two people share a hidden value, such as an
   address, because only the reference is encrypted.
-- Text stored in our data could try to steer Claude. Stored previews limit
-  what a misled Claude can change, but it could also call the apply tool
-  itself. The human check there is Claude's own tool confirmation, which the
-  person can switch off.
+- Text stored in our data could try to steer Claude into proposing a wrong
+  change. It can't apply one, but a person who clicks without reading can.
+- Every batch of changes takes a click outside the chat.
 - The field lists need upkeep: a harmless field shows up as a handle until
   someone adds it.
 - If Anthropic changes its client identities, sign-in stops until we follow.
@@ -212,6 +219,9 @@ rules goes into a Claude skill, which grants no access.
 - **Permanent ids with a link to the admin app** — rejected. The same id in
   every transcript links a person's data across chats for good, and a list
   would need one click per name.
+- **Applying from the chat** — rejected. Claude could then apply its own
+  proposal, and the only human check would be Claude's tool confirmation,
+  which the person can switch off.
 - **Hashed handles** — rejected. A hash can't be turned back into a record, so
   the server would also have to store a table of every handle.
 - **One key for all sessions** — rejected. Handles would be the same in every
