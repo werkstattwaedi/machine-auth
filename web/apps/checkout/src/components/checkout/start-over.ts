@@ -83,7 +83,10 @@ export async function runStartOver(deps: StartOverDeps): Promise<void> {
     await wipeStep("bridge.resetSession", deps.resetSession)
   }
   if (deps.bridgeAvailable) {
-    await untilServerReachable({ stillWanted: () => !isBadgeTakingOver() })
+    await untilServerReachable({
+      stillWanted: () => !isBadgeTakingOver(),
+      handsOver: true,
+    })
   }
   await tapsChecked()
   if (isBadgeTakingOver()) return

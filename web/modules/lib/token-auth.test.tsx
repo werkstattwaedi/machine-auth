@@ -46,6 +46,7 @@ const rpc = vi.fn()
 vi.mock("./rpc", () => ({ rpcCallable: () => rpc }))
 vi.mock("./use-bridge", () => ({ resolveBridgeBearer: async () => null }))
 
+import { isWaitingForServer } from "./server-reachable"
 import {
   establishKioskSession,
   getKioskTokenUser,
@@ -238,6 +239,30 @@ describe("kiosk session store", () => {
       // Late after all, before the page is gone.
       await finish.a()
       expectBoth(null)
+    })
+
+    it("a hung one, without a network: the fresh page is only for the latest tap", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] })
+      const ask = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"))
+      vi.stubGlobal("fetch", ask)
+      const tick = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+      rpc.mockResolvedValueOnce(answer("a"))
+      const { rerender, unmount } = renderHook(
+        ({ picc }) => useTokenAuth(picc, "c"),
+        { initialProps: { picc: "p1" } },
+      )
+      await tick(0)
+      rerender({ picc: "p2" })
+      await tick(SIGN_IN_WAIT_MS)
+      expect(isWaitingForServer()).toBe(true)
+      unmount()
+      await tick(1_000)
+      expect(isWaitingForServer()).toBe(false)
+      ask.mockResolvedValue(new Response())
+      await tick(60_000)
+      expect(reload).not.toHaveBeenCalled()
+      vi.useRealTimers()
+      await finish.a()
     })
 
     it("a hung one: a code sign-in gives up, and can't come in later", async () => {

@@ -378,7 +378,7 @@ function WizardChrome({
                 })
               }
             />
-            <h1 className="text-[26px] sm:text-[37px] font-extrabold tracking-[-0.01em] mb-6">
+            <h1 className="text-[26px] sm:text-[37px] font-bold tracking-[-0.01em] mb-6">
               Self-Checkout
             </h1>
             {currentStep != null && (

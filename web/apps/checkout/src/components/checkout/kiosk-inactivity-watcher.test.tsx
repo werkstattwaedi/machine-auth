@@ -27,7 +27,7 @@ import {
   KioskInactivityWatcher,
   hasPreservableState,
 } from "./kiosk-inactivity-watcher"
-import { reportHolderTap } from "./kiosk-idle-dialog"
+import { reportBadgeTap } from "./kiosk-idle-dialog"
 import type { CheckoutPerson } from "./use-checkout-state"
 
 const mockUseWizardContext = vi.fn()
@@ -127,7 +127,7 @@ describe("KioskInactivityWatcher", () => {
     expect(startOver).not.toHaveBeenCalled()
   })
 
-  it("the holder's own badge answers the dialog, and arms it again", () => {
+  it("a badge answers the dialog, and arms it again", () => {
     const startOver = vi.fn()
     mockUseWizardContext.mockReturnValue(
       baseContext({ startOver, isAnonymous: false, persons: [preFilledPerson()] }),
@@ -136,10 +136,10 @@ describe("KioskInactivityWatcher", () => {
     const pass = (ms: number) => act(() => void vi.advanceTimersByTime(ms))
     pass(5 * 60 * 1000 + 20_000)
     expect(screen.getByRole("alertdialog")).toBeTruthy()
-    act(() => void reportHolderTap())
+    act(() => void reportBadgeTap())
     expect(screen.queryByRole("alertdialog")).toBeNull()
     pass(4 * 60 * 1000)
-    act(() => void reportHolderTap())
+    act(() => void reportBadgeTap())
     pass(4 * 60 * 1000)
     expect(screen.queryByRole("alertdialog")).toBeNull()
     expect(startOver).not.toHaveBeenCalled()

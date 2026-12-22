@@ -1,7 +1,7 @@
 // Copyright Offene Werkstatt Wädenswil
 // SPDX-License-Identifier: MIT
 
-import { useEffect, useState, useSyncExternalStore } from "react"
+import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { createPortal } from "react-dom"
 import { WifiOff } from "lucide-react"
 import { GreetingWall } from "@modules/components/greeting/greeting-wall"
@@ -28,24 +28,41 @@ export function OfflineCover() {
 function Cover() {
   // The wall that was up seems to stay.
   const [tint] = useState(() => wallTint(getKioskSessionState().wall))
+  const cover = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    // Against the keyboard, too.
-    const page = document.getElementById("root")
-    page?.setAttribute("inert", "")
-    return () => page?.removeAttribute("inert")
+    // Against the keyboard, too: the page, dialogs open over it, and whatever
+    // still opens.
+    const covered = new Set<Element>()
+    const coverAll = () => {
+      for (const el of document.body.children) {
+        if (el === cover.current || el.hasAttribute("inert")) continue
+        el.setAttribute("inert", "")
+        covered.add(el)
+      }
+      cover.current?.focus()
+    }
+    coverAll()
+    const added = new MutationObserver(coverAll)
+    added.observe(document.body, { childList: true })
+    return () => {
+      added.disconnect()
+      covered.forEach((el) => el.removeAttribute("inert"))
+    }
   }, [])
   return (
     <div
+      ref={cover}
+      tabIndex={-1}
       role="alert"
       data-testid="offline-cover"
       // Over dialogs and toasts, which may still be open.
-      className="pointer-events-auto fixed inset-0 z-[1000000000] bg-background"
+      className="pointer-events-auto fixed inset-0 z-[1000000000] bg-background outline-none"
     >
       <GreetingWall phase="bare" tint={tint} greeting={null} greetingKey="" />
       <div className="absolute inset-x-0 top-[28vh] z-50 mx-auto flex max-w-[1000px] items-start gap-4 px-6 text-[28px] leading-snug">
         <WifiOff aria-hidden className="mt-1 size-8 shrink-0" />
         <p>
-          <strong className="block font-extrabold">
+          <strong className="block font-bold">
             Keine Verbindung zum Server.
           </strong>
           Es geht weiter, sobald sie wieder da ist.
