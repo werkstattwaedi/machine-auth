@@ -1,9 +1,23 @@
 // Copyright Offene Werkstatt Wädenswil
 // SPDX-License-Identifier: MIT
 
-import { test, expect } from "@playwright/test"
-import { clearCollections, signInWithEmailCode } from "./helpers"
-import { ADMIN_EMAIL, NON_ADMIN_EMAIL } from "./global-setup"
+import { test, expect, type Page } from "@playwright/test"
+import {
+  clearCollections,
+  getAdminAuth,
+  signInWithEmailCode,
+  waitForLoginCode,
+} from "./helpers"
+import { ADMIN_EMAIL, ADMIN_UID, NON_ADMIN_EMAIL } from "./global-setup"
+
+async function requestCode(page: Page) {
+  await page.getByTestId("login-email-input").fill(ADMIN_EMAIL)
+  await page.getByTestId("login-email-submit").click()
+  await page.getByTestId("login-code-stage").waitFor({ state: "visible" })
+  const entry = await waitForLoginCode(ADMIN_EMAIL)
+  if (!entry) throw new Error("No login code appeared")
+  return entry
+}
 
 test.describe("Admin login flow", () => {
   test.beforeEach(async () => {
@@ -42,5 +56,58 @@ test.describe("Admin login flow", () => {
     await page.waitForURL((url) => url.pathname.startsWith("/login"), {
       timeout: 10_000,
     })
+  })
+  test("the magic link of a sign-in leads to the page it started from", async ({
+    page,
+    context,
+  }) => {
+    await page.goto("/invoices")
+    await page.waitForURL(/\/login/)
+    const { docId } = await requestCode(page)
+    const mailTab = await context.newPage()
+    await mailTab.goto(`/login/verify?token=${docId}`)
+    await mailTab.waitForURL((url) => url.pathname === "/invoices")
+  })
+
+  test("the sign-in never leads to another website", async ({ page }) => {
+    await page.goto("/login?redirect=//evil.example/x")
+    const { code } = await requestCode(page)
+    await page.getByTestId("login-code-input").fill(code)
+    await page.getByTestId("login-code-submit").click()
+    await page.waitForURL((url) => url.pathname.startsWith("/users"))
+  })
+  // The MCP app sends here whoever it can't sign in with Google yet (ADR-0055).
+  test("linking Google can be asked for, and survives the sign-in", async ({ page }) => {
+    await page.goto("/link-account?start=1")
+    await page.waitForURL(/\/login/)
+    const { code } = await requestCode(page)
+    await page.getByTestId("login-code-input").fill(code)
+    await page.getByTestId("login-code-submit").click()
+    await page.waitForURL((url) => url.pathname === "/link-account")
+    const linkAs = async (email: string) => {
+      const [popup] = await Promise.all([
+        page.waitForEvent("popup"),
+        page.getByRole("button", { name: "Mit Google verknüpfen" }).click(),
+      ])
+      await popup.waitForLoadState("load")
+      await popup.locator(".js-new-account").click()
+      await popup.locator("#email-input").fill(email)
+      await popup.locator("#sign-in").click()
+    }
+    const linked = async () =>
+      (await getAdminAuth().getUser(ADMIN_UID)).providerData.map((p) => p.email)
+    try {
+      await linkAs("someone-else@example.ch")
+      await expect(page.getByText("Verknüpfung fehlgeschlagen")).toBeVisible()
+      expect(await linked()).not.toContain("someone-else@example.ch")
+      await linkAs(ADMIN_EMAIL)
+      await page.waitForURL((url) => url.pathname.startsWith("/users"))
+      expect(await linked()).toEqual([ADMIN_EMAIL])
+    } finally {
+      // Other specs expect the admin without a Google sign-in.
+      await getAdminAuth()
+        .updateUser(ADMIN_UID, { providersToUnlink: ["google.com"] })
+        .catch(() => undefined)
+    }
   })
 })

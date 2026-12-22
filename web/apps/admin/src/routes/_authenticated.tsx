@@ -7,10 +7,8 @@ import {
   AuthenticatedLayout,
   type AuthenticatedLayoutNavItem,
 } from "@modules/components/authenticated-layout"
-import type { AppMenuEntry } from "@modules/components/app-header/app-menu"
 import { useAuth } from "@modules/lib/auth"
 import { LookupProvider } from "@modules/lib/lookup"
-import { MCP_PAGE_PATHS } from "@oww/shared"
 import { forgetReturnPath } from "@modules/lib/return-path"
 import {
   ClipboardList,
@@ -19,7 +17,6 @@ import {
   Hand,
   History,
   Package,
-  Plug,
   Receipt,
   Server,
   Users,
@@ -46,13 +43,6 @@ const navItems: AuthenticatedLayoutNavItem[] = [
   { to: "/versions", label: "Versionen", icon: Server },
 ]
 
-// About the account and not about the workshop, so it sits in the header menu
-// next to the sign-out. `helpItems` is the slot both the desktop menu and the
-// phone's sheet show.
-const accountItems: AppMenuEntry[] = [
-  { to: MCP_PAGE_PATHS.connections, label: "Verbundene Apps", icon: Plug },
-]
-
 function AdminAuthenticatedLayout() {
   const { user } = useAuth()
   // Signed in and arrived: the next sign-in must not lead here again.
@@ -62,7 +52,6 @@ function AdminAuthenticatedLayout() {
   return (
     <AuthenticatedLayout
       navItems={navItems}
-      helpItems={accountItems}
       gate={{ kind: "admin" }}
       wrapper={LookupProvider}
       // No version or environment label in the chrome (#729): "Problem

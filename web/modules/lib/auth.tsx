@@ -192,6 +192,8 @@ interface AuthContextValue {
   /** Set when Google sign-in failed because an email-link account exists. */
   pendingGoogleLink: boolean
   clearPendingGoogleLink: () => void
+  /** Asks to link Google after the next sign-in, or now on /link-account. */
+  offerGoogleLink: () => void
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -502,6 +504,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     clearPendingGoogleLink()
   }
 
+  const offerGoogleLink = () => {
+    window.localStorage.setItem("pendingGoogleLink", "true")
+    setPendingGoogleLink(true)
+  }
+
   const clearPendingGoogleLink = () => {
     window.localStorage.removeItem("pendingGoogleLink")
     setPendingGoogleLink(false)
@@ -600,6 +607,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       googleSignInPending,
       pendingGoogleLink,
       clearPendingGoogleLink,
+      offerGoogleLink,
     }}>
       {children}
     </AuthContext>

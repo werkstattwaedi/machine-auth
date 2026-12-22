@@ -60,7 +60,7 @@ export const RpcMethod = {
     "verifyTagCheckout",
     "probeTag",
     "reportKioskStatus",
-    // Admin pages of the MCP server (ADR-0055); types in `McpCallables`.
+    // Web app of the MCP server (ADR-0055); types in `McpCallables`.
     "mcpGetAuthRequest",
     "mcpApproveAuthRequest",
     "mcpDenyAuthRequest",
