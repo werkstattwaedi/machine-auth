@@ -85,7 +85,7 @@ function GreetingLayer({ menu, children }: KioskGreetingProps) {
 
   const [stored, setFlow] = useState<GreetingFlow>(() =>
     initialFlow(
-      search.wall === undefined ? null : ctx.picc ? "badge" : "start",
+      search.wall === undefined ? null : search.picc && search.cmac ? "badge" : "start",
     ),
   )
   // In render, not in an effect: the page must never show the check-in for a

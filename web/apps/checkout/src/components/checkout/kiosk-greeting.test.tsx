@@ -217,7 +217,7 @@ describe("KioskGreeting", () => {
       hints: { startedHint: "Andrea" },
       tokenId: "t1",
     })
-    claimForBadge()
+    claimForBadge("/checkin")
     await leave()
     expect(wall()).toBe("switching")
     expect(ctx.startOver).not.toHaveBeenCalled()
@@ -278,6 +278,13 @@ describe("KioskGreeting", () => {
     expect(ctx.persistPersons).toHaveBeenCalledOnce()
   })
 
+  it("with half a badge in the address, the wall doesn't wait for its check", () => {
+    mockSearch = { kiosk: "", picc: "p1", wall: "f6edd8" }
+    ctx = { ...ctx, tagAuthLoading: false }
+    render(ui())
+    expect(wall()).toBe("bare")
+  })
+
   it("after a reset, takes the wall back into the start screen", async () => {
     mockSearch = { kiosk: "", started: "Andrea", wall: "f6edd8" }
     ctx = { ...ctx, picc: "", tagAuthLoading: false }
@@ -303,7 +310,7 @@ describe("KioskGreeting", () => {
   })
 
   it("on the second badge's page, says whose visit started and tidies the address", () => {
-    mockSearch = { kiosk: "", picc: "p1", wall: "", started: "Ada" }
+    mockSearch = { kiosk: "", picc: "p1", cmac: "c1", wall: "", started: "Ada" }
     render(ui())
     expect(wall()).toBe("switching")
     expect(mockNavigate).not.toHaveBeenCalled()

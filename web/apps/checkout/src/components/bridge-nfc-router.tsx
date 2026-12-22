@@ -1,12 +1,13 @@
 // Copyright Offene Werkstatt Wädenswil
 // SPDX-License-Identifier: MIT
 
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import {
   defaultStringifySearch,
   useLocation,
   useNavigate,
 } from "@tanstack/react-router"
+import { signOut } from "firebase/auth"
 import { toast } from "sonner"
 import {
   useBridge,
@@ -14,6 +15,7 @@ import {
   type ResetSessionOptions,
 } from "@modules/lib/use-bridge"
 import { useFirebaseAuth, useFunctions } from "@modules/lib/firebase-context"
+import { untilServerReachable } from "@modules/lib/server-reachable"
 import { rpcCallable } from "@modules/lib/rpc"
 import { getKioskTokenUser } from "@modules/lib/token-auth"
 import {
@@ -31,7 +33,15 @@ import {
   startPendingVisit,
   UNSAVED_NOTE,
 } from "./checkout/kiosk-session-guard"
-import { claimForBadge, holdResetFor, pendingReset } from "./checkout/page-replacement"
+import { reportHolderTap } from "./checkout/kiosk-idle-dialog"
+import {
+  claimForBadge,
+  holdResetFor,
+  isBadgeTakingOver,
+  pageIsReplaced,
+  pendingReset,
+  wipeStep,
+} from "./checkout/page-replacement"
 import {
   BadgePurchaseDialog,
   type BadgePurchaseOffer,
@@ -103,19 +113,12 @@ export async function confirmTagSwitch(deps: {
   /** Tapped over the greeting's wall: the fresh page starts with it, so that
    * it seems to stay (#872). Its colour, or empty. */
   wall?: string
+  /** A guest's visit is thrown away: its last edits needn't be stored. */
+  discard?: boolean
+  /** Ends the session on this page, should it have to stay for lack of a
+   * network. */
+  signOut?: () => Promise<void>
 }): Promise<void> {
-  const isNewest = claimForBadge()
-  await saveEditsBeforeWipe()
-  try {
-    // keepWindowOpen: the user who just tapped is standing at the kiosk —
-    // skipping the reset's default autohide keeps the window in front while
-    // the reload below lands on /checkin (issue #516).
-    await deps.resetSession({ keepWindowOpen: true })
-  } catch (err) {
-    console.error("Tag switch: bridge.resetSession failed", err)
-  }
-  // Another badge was tapped meanwhile: the page is theirs.
-  if (!isNewest()) return
   // The router's own spelling: it reads a bare number as one.
   const search = defaultStringifySearch({
     kiosk: "",
@@ -124,7 +127,24 @@ export async function confirmTagSwitch(deps: {
     started: deps.startedHint || undefined,
     wall: deps.wall,
   })
-  deps.reload(`/checkin${search}`)
+  const target = `/checkin${search}`
+  const isNewest = claimForBadge(target)
+  if (!deps.discard) await saveEditsBeforeWipe()
+  // keepWindowOpen: the user who just tapped is standing at the kiosk —
+  // skipping the reset's default autohide keeps the window in front while
+  // the reload below lands on /checkin (issue #516).
+  await wipeStep("bridge.resetSession", () =>
+    deps.resetSession({ keepWindowOpen: true })
+  )
+  // Another badge was tapped meanwhile: the page is theirs.
+  if (!isNewest()) return
+  await untilServerReachable({
+    stillWanted: isNewest,
+    onWait: () => void (deps.signOut && wipeStep("signOut", deps.signOut)),
+  })
+  if (!isNewest()) return
+  pageIsReplaced()
+  deps.reload(target)
 }
 
 /**
@@ -196,6 +216,11 @@ export function BridgeNfcRouter() {
   // not of the answers. A tap that led nowhere doesn't hold up an older one.
   const tapCount = useRef(0)
   const lastTapUsed = useRef(0)
+  /** Hand-offs under way: a visit is being started for the next badge. */
+  const handOffs = useRef(0)
+  const startedFor = useRef<string | null>(null)
+  /** The switch that was confirmed; its dialog stays up until the reload. */
+  const [switching, setSwitching] = useState<PendingTag | null>(null)
   const [pendingTag, setPendingTag] = useState<PendingTag | null>(null)
   const [badgeOffer, setBadgeOffer] = useState<BadgePurchaseOffer | null>(null)
   const [signInFirstOpen, setSignInFirstOpen] = useState(false)
@@ -206,6 +231,23 @@ export function BridgeNfcRouter() {
     setPendingTag(null)
     setSignInFirstOpen(false)
   }
+
+  const { resetSession } = bridge
+  const switchTo = useCallback(
+    (
+      to: Omit<
+        Parameters<typeof confirmTagSwitch>[0],
+        "resetSession" | "reload" | "signOut"
+      >
+    ) =>
+      confirmTagSwitch({
+        ...to,
+        resetSession,
+        reload: (target) => window.location.replace(target),
+        signOut: () => signOut(auth),
+      }),
+    [resetSession, auth]
+  )
 
   useEffect(() => {
     if (!bridge.available) return
@@ -262,6 +304,7 @@ export function BridgeNfcRouter() {
           holder === data.tokenId &&
           (reset ? justDone : !session.committed)
         ) {
+          if (!reset) reportHolderTap()
           return
         }
         takeOver(tap)
@@ -269,17 +312,58 @@ export function BridgeNfcRouter() {
         setBadgeOffer((offer) =>
           offer?.tokenId === data.tokenId ? offer : null
         )
-        if (reset) {
-          await confirmTagSwitch({
+        // This page is on its way out: the newest tap, of whatever badge, is
+        // the next page's.
+        if (reset || isBadgeTakingOver()) {
+          await switchTo({
             tag: { picc, cmac },
-            resetSession: bridge.resetSession,
-            reload: (target) => window.location.replace(target),
-            startedHint: reset.hints.startedHint,
+            startedHint: reset?.hints.startedHint ?? startedFor.current,
             wall: session.wall,
           })
           return
         }
-        if (!data.registered && data.badgeVoucher) {
+        // Issue #732: the previous visitor's "Besuch starten" countdown is
+        // running — they walked off trusting it. Start their visit now, then
+        // switch without asking; the next screen confirms the start. An
+        // unregistered badge doesn't set that off, but it can't stop it either:
+        // the session ends, and the offer comes on the next page.
+        const unregistered = !data.registered && !!data.badgeVoucher
+        if (session.autoStartPending && (!unregistered || handOffs.current)) {
+          let started = false
+          handOffs.current++
+          try {
+            startedFor.current = await startPendingVisit()
+            started = true
+          } catch {
+            if (overtaken()) return
+            // The start failed or timed out (already toasted): nothing is
+            // known to be started, so ask like for any unstarted check-in.
+            if (!unregistered) {
+              setPendingTag({
+                picc,
+                cmac,
+                identified: session.identified,
+                holderName: session.holderName,
+                notStarted: true,
+                onGreeting: session.onGreeting,
+                holderFirstName: session.holderFirstName,
+              })
+              return
+            }
+          } finally {
+            handOffs.current--
+          }
+          if (overtaken()) return
+          if (started) {
+            await switchTo({
+              tag: { picc, cmac },
+              startedHint: startedFor.current,
+              wall: getKioskSessionState().wall,
+            })
+            return
+          }
+        }
+        if (unregistered && data.badgeVoucher) {
           // Already a line item in the open checkout (post-purchase re-tap):
           // re-offering could only end in the server's already-exists
           // rejection, so tell the user directly instead of opening the
@@ -311,50 +395,17 @@ export function BridgeNfcRouter() {
           }
           return
         }
-        // Issue #732: the previous visitor's "Besuch starten" countdown is
-        // running — they walked off trusting it. Start their visit now, then
-        // switch without asking; the next screen confirms the start.
-        if (session.autoStartPending) {
-          let startedHint: string | null
-          try {
-            startedHint = await startPendingVisit()
-          } catch {
-            if (overtaken()) return
-            // The start failed or timed out (already toasted): nothing is
-            // known to be started, so ask like for any unstarted check-in.
-            setPendingTag({
-              picc,
-              cmac,
-              identified: session.identified,
-              holderName: session.holderName,
-              notStarted: true,
-              onGreeting: session.onGreeting,
-              holderFirstName: session.holderFirstName,
-            })
-            return
-          }
-          if (overtaken()) return
-          await confirmTagSwitch({
-            tag: { picc, cmac },
-            resetSession: bridge.resetSession,
-            reload: (target) => window.location.replace(target),
-            startedHint,
-            wall: getKioskSessionState().wall,
-          })
-          return
-        }
         // Registered badge over an identified session with nothing to keep:
         // no question to ask, but never switch principal in place.
         if (!session.preservable && !session.onCheckinScreen) {
-          await confirmTagSwitch({
+          await switchTo({
             tag: { picc, cmac },
-            resetSession: bridge.resetSession,
-            reload: (target) => window.location.replace(target),
           })
           return
         }
         // What is complete is stored first: the dialog tells of the rest.
-        const saved = await saveEditsBeforeWipe()
+        // A guest's visit is thrown away as a whole.
+        const saved = !session.identified || (await saveEditsBeforeWipe())
         if (overtaken()) return
         // Registered badge — the existing switch/discard confirmation.
         setPendingTag({
@@ -412,14 +463,17 @@ export function BridgeNfcRouter() {
         // start screen does.
         if (session.committed && !session.identified) {
           takeOver(tap)
-          void confirmTagSwitch({
+          void switchTo({
             tag: { picc, cmac },
-            resetSession: bridge.resetSession,
-            reload: (target) => window.location.replace(target),
           })
           return
         }
-        if (session.preservable || session.identified || pendingReset()) {
+        if (
+          session.preservable ||
+          session.identified ||
+          pendingReset() ||
+          isBadgeTakingOver()
+        ) {
           holdResetFor(probeMidSessionTap(picc, cmac, tap))
           return
         }
@@ -449,7 +503,7 @@ export function BridgeNfcRouter() {
     bridge.available,
     bridge.features,
     bridge.onNfcTag,
-    bridge.resetSession,
+    switchTo,
     navigate,
     functions,
     auth,
@@ -534,20 +588,22 @@ export function BridgeNfcRouter() {
         <AlertDialogFooter>
           <AlertDialogAction
             variant="outline"
+            disabled={switching === pendingTag}
             onClick={() => setPendingTag(null)}
           >
             Abbrechen
           </AlertDialogAction>
           <AlertDialogAction
             variant={anonymous ? "destructive" : "default"}
-            onClick={() =>
-              void confirmTagSwitch({
+            disabled={switching === pendingTag}
+            onClick={() => {
+              setSwitching(pendingTag)
+              void switchTo({
                 tag: pendingTag,
-                resetSession: bridge.resetSession,
-                reload: (target) => window.location.replace(target),
                 wall: getKioskSessionState().wall,
+                discard: anonymous,
               })
-            }
+            }}
           >
             {anonymous ? "Verwerfen" : "Benutzer wechseln"}
           </AlertDialogAction>

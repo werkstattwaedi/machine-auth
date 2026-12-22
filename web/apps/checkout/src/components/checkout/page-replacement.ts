@@ -10,8 +10,12 @@
  * throw the tap away, and the person would stand in front of an empty start
  * screen. Neither side can reach the other's state (the badge router lives
  * outside the wizard), so it is kept here. A new page starts afresh.
+ *
+ * Whoever begins must end in a new page, whatever hangs on the way: every step
+ * has its limit, and a watchdog stands behind all of them.
  */
 
+import { untilServerReachable } from "@modules/lib/server-reachable"
 import { settlesWithin } from "@modules/lib/settles-within"
 import { getKioskTokenUser } from "@modules/lib/token-auth"
 import type { StartOverHints } from "./start-over"
@@ -30,18 +34,61 @@ let reset: PendingReset | null = null
 let newestSwitch: symbol | null = null
 let tapCheck: Promise<unknown> | null = null
 
+/** How long a step of the wipe may take. */
+export const WIPE_STEP_TIMEOUT_MS = 5_000
+
+/** A step of the wipe. Failed or hung, the reload comes all the same: it ends
+ * a badge's session by itself. */
+export async function wipeStep(
+  name: string,
+  step: () => Promise<void>,
+): Promise<void> {
+  const done = step().catch((err: unknown) => {
+    console.error(`Page replacement: ${name} failed`, err)
+  })
+  if (!(await settlesWithin(done, WIPE_STEP_TIMEOUT_MS))) {
+    console.error(`Page replacement: ${name} hangs`)
+  }
+}
+
+/** More than all the steps may take together. */
+export const REPLACEMENT_LIMIT_MS = 25_000
+let watchdog: ReturnType<typeof setTimeout> | undefined
+
+function replaceAtTheLatest(target: string): void {
+  clearTimeout(watchdog)
+  const mine = setTimeout(async () => {
+    console.error("Page replacement hangs")
+    const stillWanted = () => watchdog === mine
+    await untilServerReachable({ stillWanted })
+    if (stillWanted()) window.location.replace(target)
+  }, REPLACEMENT_LIMIT_MS)
+  watchdog = mine
+}
+
+/** The new page is being loaded: from here on it takes as long as it takes. */
+export function pageIsReplaced(): void {
+  clearTimeout(watchdog)
+  watchdog = undefined
+}
+
 /** From here on the page is about to be reset. The first call counts. */
-export function announceReset(hints: StartOverHints = {}): void {
+export function announceReset(
+  hints: StartOverHints = {},
+  target = "/checkin?kiosk",
+): void {
   reset ??= { hints, tokenId: getKioskTokenUser()?.tokenId ?? null }
+  if (!isBadgeTakingOver()) replaceAtTheLatest(target)
 }
 
 export function pendingReset(): PendingReset | null {
   return reset
 }
 
-/** A badge takes the page over. The answer tells, after the wipe, whether it
+/** A badge takes the page over, with its page at `target`. The answer tells, after the wipe, whether it
  * is still the newest one. */
-export function claimForBadge(): () => boolean {
+export function claimForBadge(target: string): () => boolean {
+  replaceAtTheLatest(target)
   const mine = Symbol()
   newestSwitch = mine
   return () => newestSwitch === mine
@@ -73,4 +120,5 @@ export function forgetPageReplacementForTest(): void {
   reset = null
   newestSwitch = null
   tapCheck = null
+  pageIsReplaced()
 }

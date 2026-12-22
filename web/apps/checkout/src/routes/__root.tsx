@@ -12,6 +12,7 @@ import { auth, db, functions } from "@modules/lib/firebase"
 import { BridgeNfcRouter } from "@/components/bridge-nfc-router"
 import { KioskElevationProvider } from "@/components/checkout/kiosk-elevation-dialog"
 import { KioskAccountIdleWatcher } from "@/components/account/kiosk-account-idle-watcher"
+import { OfflineCover } from "@/components/checkout/offline-cover"
 import { KioskStatusReporter } from "@/components/kiosk-status-reporter"
 import { KioskKeepWarm } from "@/components/kiosk-keep-warm"
 import { KioskPcGate } from "@/components/kiosk-pc-gate"
@@ -30,6 +31,7 @@ function RootLayout() {
         <KioskElevationProvider>
           <BridgeNfcRouter />
           <KioskAccountIdleWatcher />
+          <OfflineCover />
           <KioskStatusReporter />
           <KioskKeepWarm />
           {/* Shared terminal PC browser: hand over to the kiosk app instead

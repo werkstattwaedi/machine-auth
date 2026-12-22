@@ -31,6 +31,12 @@ export const ACTIVITY_EVENTS: (keyof WindowEventMap)[] = [
   "scroll",
 ]
 
+/** The person whose session it is held their badge to the reader: they are
+ * here. Its own event, as it stops no countdown. */
+const HOLDER_TAP_EVENT = "oww:holder-tap"
+export const reportHolderTap = () =>
+  window.dispatchEvent(new Event(HOLDER_TAP_EVENT))
+
 export function useIdleDialog(
   shouldWatch: boolean,
   idleMs: number,
@@ -58,10 +64,14 @@ export function useIdleDialog(
     const handler = () => {
       if (!openRef.current) armIdle()
     }
+    // As if they had answered the dialog; closed, it arms the timer again.
+    const holderTap = () => (openRef.current ? setOpen(false) : armIdle())
     for (const evt of ACTIVITY_EVENTS) {
       window.addEventListener(evt, handler, { passive: true })
     }
+    window.addEventListener(HOLDER_TAP_EVENT, holderTap)
     return () => {
+      window.removeEventListener(HOLDER_TAP_EVENT, holderTap)
       for (const evt of ACTIVITY_EVENTS) {
         window.removeEventListener(evt, handler)
       }

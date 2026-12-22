@@ -20,6 +20,8 @@ const tellNotStarted = () =>
   toast.error("Dein Besuch ist noch nicht gestartet – keine Verbindung zum Server.", {
     id: START_SLOW_TOAST_ID,
     duration: Infinity,
+    // At the top: below, the newcomers' line would go on under it.
+    position: "top-center",
   })
 
 class StartStalledError extends Error {}

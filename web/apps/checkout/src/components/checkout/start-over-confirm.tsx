@@ -95,7 +95,7 @@ export function StartOverConfirm({
           <AlertDialogAction
             variant="destructive"
             onClick={() => {
-              void startOver()
+              void startOver({ discard: true })
             }}
           >
             Verwerfen

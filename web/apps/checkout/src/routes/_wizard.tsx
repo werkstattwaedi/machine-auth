@@ -165,7 +165,7 @@ function WizardLayout() {
   if (loadingConfig) {
     return isKiosk && wall !== undefined ? (
       <GreetingWall
-        phase={picc ? "switching" : "bare"}
+        phase={picc && cmac ? "switching" : "bare"}
         tint={wallTint(wall)}
         greeting={null}
         greetingKey=""

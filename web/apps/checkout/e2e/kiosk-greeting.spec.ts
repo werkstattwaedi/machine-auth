@@ -343,6 +343,42 @@ test.describe("a second badge", () => {
   })
 })
 
+test.describe("whatever happens, the page gets free for the next person", () => {
+  test("a badge of nobody while the visit is started for a second one", async ({
+    page,
+  }) => {
+    await tap(page)
+    await expect(greetingWall(page)).toBeVisible(ARRIVES)
+    await page.route("**/Write/channel**", async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 2_000))
+      await route.continue().catch(() => {})
+    })
+    const { picc2, cmac2, piccUnassigned, cmacUnassigned } = taps()
+    await fakeNfcTap(page, picc2, cmac2)
+    await expect(greetingWall(page, "switching")).toBeAttached(ARRIVES)
+    await fakeNfcTap(page, piccUnassigned, cmacUnassigned)
+    await expect.poll(() => resets(page), { timeout: 25_000 }).not.toBeNull()
+    await expect(startScreen(page)).toBeVisible(ARRIVES)
+    await expect(greetingWall(page, "idle")).toBeAttached(ARRIVES)
+    expect(await openVisits(NFC_USER_ID)).toHaveLength(1)
+  })
+
+  test("without a network: covered, and back with it", async ({ page, context }) => {
+    test.slow()
+    await resetBadge(NFC_TAG_UID, { firstTap: true })
+    await tap(page)
+    await expect(button(page, "Nur ausprobiert")).toBeVisible(ARRIVES)
+    await context.setOffline(true)
+    await button(page, "Nur ausprobiert").click()
+    await expect(page.getByTestId("offline-cover")).toBeVisible(ARRIVES)
+    await page.waitForTimeout(4_000)
+    await expect(page.getByTestId("offline-cover")).toBeVisible()
+    await context.setOffline(false)
+    await expect(page.getByTestId("offline-cover")).toHaveCount(0, ARRIVES)
+    await expect(startScreen(page)).toBeVisible(ARRIVES)
+  })
+})
+
 test("an unknown badge on the start screen: no wall, the field comes back", async ({
   page,
 }) => {

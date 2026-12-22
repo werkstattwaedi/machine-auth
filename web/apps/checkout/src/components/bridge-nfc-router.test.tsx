@@ -118,6 +118,7 @@ import { BridgeNfcRouter, confirmTagSwitch } from "./bridge-nfc-router"
 import {
   announceReset,
   forgetPageReplacementForTest,
+  WIPE_STEP_TIMEOUT_MS,
 } from "./checkout/page-replacement"
 
 const PRISTINE = {
@@ -861,6 +862,53 @@ describe("a tap whose lookup is answered later than something else happens", () 
       )
     })
 
+    it.each([
+      ["runs", true],
+      ["is over, the wipe under way", false],
+    ])("a badge of nobody tapped while the hand-off %s: next page, no offer here", async (_name, early) => {
+      mockSessionState.mockReturnValue({ ...greeted, autoStartPending: true })
+      const started = deferred()
+      mockStartPendingVisit.mockReturnValue(started.promise)
+      const wiped = deferred()
+      mockResetSession.mockReturnValueOnce(wiped.promise as Promise<undefined>)
+      const { P1, P2 } = twoTaps()
+      const nobodys = () =>
+        P2.resolve({
+          data: { tokenId: "t9", registered: false, badgeVoucher: "v" },
+        })
+      P1.resolve(known("t1"))
+      await settle()
+      if (early) nobodys()
+      await settle()
+      started.resolve("Andrea")
+      await settle()
+      if (!early) nobodys()
+      await settle()
+      wiped.resolve(undefined)
+      await settle()
+      expect(screen.queryByTestId("badge-purchase-stub")).toBeNull()
+      expect(replace).toHaveBeenCalledExactlyOnceWith(
+        "/checkin?kiosk=&picc=P2&cmac=C&started=Andrea&wall=f6edd8",
+      )
+    })
+
+    it("a badge of nobody is offered after all when the start fails", async () => {
+      mockSessionState.mockReturnValue({ ...greeted, autoStartPending: true })
+      const started = deferred()
+      mockStartPendingVisit.mockReturnValue(started.promise)
+      const { P1, P2 } = twoTaps()
+      P1.resolve(known("t1"))
+      await settle()
+      P2.resolve({
+        data: { tokenId: "t9", registered: false, badgeVoucher: "v" },
+      })
+      await settle()
+      started.reject(new Error("offline"))
+      await settle()
+      expect(screen.getByTestId("badge-purchase-stub")).toBeTruthy()
+      expect(replace).not.toHaveBeenCalled()
+    })
+
     it("a later tap that can't be read leaves the first one to it", async () => {
       mockSessionState.mockReturnValue({ ...PRISTINE, identified: true })
       const { P1, P2 } = twoTaps()
@@ -920,7 +968,38 @@ describe("edits of the running visit that aren't stored yet (#872)", () => {
   })
 })
 
+describe("the switch dialog once it is confirmed", () => {
+  it.each([true, false])("takes no more clicks; a guest's edits aren't stored (%s)", async (identified) => {
+    mockSessionState.mockReturnValue({ ...PRISTINE, preservable: true, identified })
+    mockResetSession.mockReturnValueOnce(new Promise(() => {}))
+    render(<BridgeNfcRouter />)
+    tap(TAG_URL)
+    await settle()
+    mockSaveEdits.mockClear()
+    const [cancel, confirm] = screen.getAllByRole("button")
+    act(() => confirm.click())
+    expect([cancel, confirm]).toSatisfy((all: HTMLButtonElement[]) =>
+      all.every((b) => b.disabled),
+    )
+    expect(mockSaveEdits).toHaveBeenCalledTimes(identified ? 1 : 0)
+  })
+})
+
 describe("confirmTagSwitch", () => {
+  it("goes on when the wipe hangs", async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const reload = vi.fn()
+    void confirmTagSwitch({
+      tag: { picc: "P", cmac: "C" },
+      resetSession: () => new Promise(() => {}),
+      reload,
+    })
+    await vi.advanceTimersByTimeAsync(WIPE_STEP_TIMEOUT_MS)
+    vi.useRealTimers()
+    expect(reload).toHaveBeenCalledOnce()
+  })
+
   it("leaves the page to a newer badge", async () => {
     const reload = vi.fn()
     const resetSession = vi.fn().mockResolvedValue(undefined)

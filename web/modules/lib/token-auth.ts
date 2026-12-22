@@ -12,6 +12,7 @@ import {
 } from "firebase/auth"
 import { useFunctions, useFirebaseAuth } from "./firebase-context"
 import { resolveBridgeBearer } from "./use-bridge"
+import { untilServerReachable } from "./server-reachable"
 import { settlesWithin } from "./settles-within"
 import { rpcCallable } from "./rpc"
 import type { KioskGreeting } from "@oww/shared"
@@ -284,6 +285,7 @@ export function useTokenAuth(
         if (!(await settlesWithin(signIns, SIGN_IN_WAIT_MS))) {
           if (cancelled) return
           reloading = true
+          await untilServerReachable()
           window.location.reload()
           return
         }
