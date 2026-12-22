@@ -169,9 +169,12 @@ test.describe("Check-in step screenshots", () => {
     await settleLayout(page)
     if (isMobile) {
       // Unfolding the address may shift the page by a few pixels.
-      await firma.evaluate((el) =>
-        el.scrollIntoView({ block: "center", behavior: "instant" }),
-      )
+      // "Firma" now also labels an address field.
+      await firma
+        .first()
+        .evaluate((el) =>
+          el.scrollIntoView({ block: "center", behavior: "instant" }),
+        )
       await settleLayout(page)
     }
 
