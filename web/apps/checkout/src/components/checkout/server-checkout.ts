@@ -40,9 +40,11 @@ export function expectServerCheckout(id: string, uid: string | null): void {
   }, SERVER_CHECKOUT_WAIT_MS)
 }
 
-export function forgetServerCheckout(): void {
+/** Only if it is this one, when given. */
+export function forgetServerCheckout(id?: string): void {
+  if (!current || (id && current.id !== id)) return
   clearTimeout(timer)
-  if (current) set(null)
+  set(null)
 }
 
 function subscribe(listener: () => void): () => void {

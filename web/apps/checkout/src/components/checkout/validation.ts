@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { isValidEmailAddress } from "@oww/shared"
+import { isAloneOnlyUsage } from "@modules/lib/pricing"
 import type { CheckoutPerson } from "./use-checkout-state"
 import type { CheckoutItemLocal } from "@/components/usage/inline-rows"
 
@@ -64,6 +65,16 @@ export function validatePerson(
   }
 
   return errors
+}
+
+/** The owner's type is one everybody checks in with on their own (CHK-52),
+ * but somebody is with them: two devices can bring that about. */
+export function ownerMustBeAlone(
+  persons: readonly CheckoutPerson[],
+  ownerId: string | null,
+): boolean {
+  const owner = ownerId && persons.find((p) => p.userId === ownerId)
+  return !!owner && persons.length > 1 && isAloneOnlyUsage(owner.usageType)
 }
 
 export interface ItemErrors {

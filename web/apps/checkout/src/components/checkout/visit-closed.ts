@@ -19,10 +19,20 @@ export function asVisitClosed(err: unknown): unknown {
   return codeOf(err) === "permission-denied" ? new VisitClosedError() : err
 }
 
-/** The close callable's refusal, whose own words are English. */
+/** Says itself what is in the way. */
+class CloseRefusedError extends Error {
+  readonly code = "oww/close-refused"
+}
+
+/** The close callable's refusal: "not open" is English, and its reasons about
+ * the persons come with a code whose messages are mostly English too. */
 export function asCloseRefusal(err: unknown): unknown {
-  return codeOf(err) === "functions/failed-precondition" &&
-    / is not open/.test(err instanceof Error ? err.message : "")
-    ? new VisitClosedError()
-    : err
+  const message = err instanceof Error ? err.message : ""
+  if (codeOf(err) === "functions/failed-precondition" && / is not open/.test(message)) {
+    return new VisitClosedError()
+  }
+  if (codeOf(err) === "functions/invalid-argument" && /ist nicht möglich, solange weitere Personen /.test(message)) {
+    return new CloseRefusedError(message)
+  }
+  return err
 }

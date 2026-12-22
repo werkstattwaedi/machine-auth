@@ -28,16 +28,31 @@ vi.mock("@modules/lib/firebase-context", () => ({
 }))
 const authValue = {
   user: { uid: "u1", isAnonymous: false },
-  userDoc: { id: "u1", firstName: "Ada", lastName: "L", userType: "erwachsen" },
+  userDoc: {
+    id: "u1",
+    firstName: "Ada",
+    lastName: "L",
+    userType: "erwachsen",
+    usageGroups: ["intern"],
+  },
 }
 vi.mock("@modules/lib/auth", () => ({ useAuth: () => authValue }))
+let closePayload: () => Promise<{ personsPayload: { name: string }[] }>
 const noTag = { tokenUser: null, isTagAuth: false, loading: false, error: null }
 vi.mock("@modules/lib/token-auth", () => ({ useTokenAuth: () => noTag }))
 vi.mock("@modules/lib/use-bridge", () => ({ useBridge: () => stable.bridge }))
-vi.mock("@modules/lib/rpc", () => ({ prewarm: vi.fn(), rpcCallable: vi.fn() }))
+const close = vi.hoisted(() => vi.fn(async () => ({ data: { billId: "b1" } })))
+vi.mock("@modules/lib/rpc", () => ({ prewarm: vi.fn(), rpcCallable: () => close }))
 vi.mock("./use-terminal-payment", () => ({
   TERMINAL_BUSY_PHASES: new Set(),
-  useTerminalPayment: () => ({ terminal: null, clear: vi.fn() }),
+  useTerminalPayment: ({
+    buildClosePayload,
+  }: {
+    buildClosePayload: () => Promise<{ personsPayload: { name: string }[] }>
+  }) => {
+    closePayload = buildClosePayload
+    return { terminal: null, clear: vi.fn() }
+  },
 }))
 vi.mock("firebase/firestore", async (original) => ({
   ...(await original<object>()),
@@ -60,9 +75,31 @@ vi.mock("@modules/lib/firestore", () => ({
       ? open
       : stable.none,
 }))
+/** What the server has under the id written to; `refusal` = it says no. */
+let stored: { status: string; persons: object[] }
+let refusal: Error | null
+const written: { id: string; persons: { name: string }[] }[] = []
+type Options = { mapError: (err: unknown) => unknown }
+const refuse = (options: Options) => {
+  if (refusal) throw options.mapError(refusal)
+}
 const mutation = {
-  add: vi.fn(async () => ({ id: "second" })),
+  add: vi.fn(async (_ref: unknown, _data: unknown, options: Options) => {
+    refuse(options)
+    return { id: "second" }
+  }),
   update: vi.fn(async () => {}),
+  transact: vi.fn(
+    async (
+      ref: { id: string },
+      change: (doc: object) => { persons: { name: string }[] } | null,
+      options: Options,
+    ) => {
+      refuse(options)
+      const data = change(stored)
+      if (data) written.push({ id: ref.id, persons: data.persons })
+    },
+  ),
   remove: vi.fn(async () => {}),
 }
 vi.mock("@modules/hooks/use-firestore-mutation", () => ({
@@ -87,6 +124,9 @@ const wizard = () => renderHook(() => useWizardContext(), { wrapper })
 
 beforeEach(() => {
   open = { data: [], loading: false }
+  stored = { status: "open", persons: [] }
+  refusal = null
+  written.length = 0
   vi.clearAllMocks()
 })
 afterEach(() => {
@@ -124,11 +164,9 @@ describe("a checkout the server has just made", () => {
     act(() => vi.advanceTimersByTime(SERVER_CHECKOUT_WAIT_MS))
     expect(result.current.openCheckoutLoading).toBe(false)
     await act(() => result.current.persistPersons())
-    expect(mutation.update).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "made" }),
-      expect.anything(),
-      expect.anything(),
-    )
+    expect(written).toEqual([
+      { id: "made", persons: [expect.objectContaining({ name: "Ada L" })] },
+    ])
     expect(mutation.add).not.toHaveBeenCalled()
   })
 
@@ -144,6 +182,47 @@ describe("a checkout the server has just made", () => {
       expect.anything(),
       expect.anything(),
     )
+  })
+
+  it("a purchase already on it keeps its buyer, once", async () => {
+    vi.useFakeTimers()
+    stored.persons = [
+      { name: "Ada L", email: "", userType: "erwachsen", usageType: "materialbezug", userRef: { id: "u1" } },
+    ]
+    const { result } = wizard()
+    act(() => expectServerCheckout("made", "u1"))
+    act(() => vi.advanceTimersByTime(SERVER_CHECKOUT_WAIT_MS))
+    await act(() => result.current.persistPersons())
+    expect(written[0].persons).toEqual([
+      expect.objectContaining({ name: "Ada L", usageType: "regular" }),
+    ])
+  })
+
+  it("closed before it was ever shown: the next one is a new one", async () => {
+    vi.useFakeTimers()
+    const { result } = wizard()
+    act(() => expectServerCheckout("made", "u1"))
+    act(() => vi.advanceTimersByTime(SERVER_CHECKOUT_WAIT_MS))
+    refusal = Object.assign(new Error(), { code: "permission-denied" })
+    await expect(act(() => result.current.persistPersons())).rejects.toThrow()
+    refusal = null
+    await act(() => result.current.persistPersons())
+    expect(mutation.add).toHaveBeenCalledOnce()
+  })
+
+  it("the same when it was an item that was refused", async () => {
+    const { result } = wizard()
+    act(() => expectServerCheckout("made", "u1"))
+    refusal = Object.assign(new Error(), { code: "permission-denied" })
+    await act(() => result.current.addItem({ workshop: "holz" } as CheckoutItemLocal))
+    expect(result.current.pendingCheckout).toBe(false)
+  })
+
+  it("nothing is paid before it is there", async () => {
+    const { result } = wizard()
+    act(() => expectServerCheckout("made", "u1"))
+    expect(await act(() => result.current.submitCheckout("rechnung"))).toBeNull()
+    expect(close).not.toHaveBeenCalled()
   })
 
   it("is nobody else's", () => {
@@ -171,4 +250,54 @@ it("a press that still carries the page before the visit opens no second", async
   rerender()
   await act(() => before())
   expect(mutation.add).not.toHaveBeenCalled()
+})
+
+describe("the persons of a running visit", () => {
+  const ada = {
+    name: "Ada L",
+    email: "",
+    userType: "erwachsen",
+    usageType: "regular",
+    userRef: { id: "u1" },
+  }
+  const running = (...persons: object[]) => {
+    stored = { status: "open", persons }
+    open = {
+      data: [{ id: "one", ...stored, usageType: "regular", workshopsVisited: [] }],
+      loading: false,
+    }
+    return wizard()
+  }
+
+  it("can't be paid for while somebody is only half filled in", async () => {
+    const { result } = running(ada)
+    expect(result.current.rosterIncomplete).toBe(false)
+    await act(async () => result.current.editPersons({ type: "ADD_PERSON" }))
+    expect(result.current.rosterIncomplete).toBe(true)
+    expect(await act(() => result.current.saveRosterNow())).toBe(false)
+    const id = result.current.persons[1].id
+    await act(async () =>
+      result.current.editPersons({
+        type: "UPDATE_PERSON",
+        id,
+        updates: { firstName: "Bo ", lastName: "M" },
+      }),
+    )
+    expect(result.current.rosterIncomplete).toBe(false)
+    expect(await act(() => result.current.saveRosterNow())).toBe(true)
+    // One name everywhere: a second space would make it another person's.
+    expect(written.at(-1)?.persons.map((p) => p.name)).toEqual(["Ada L", "Bo M"])
+    expect((await closePayload()).personsPayload.map((p) => p.name)).toEqual([
+      "Ada L",
+      "Bo M",
+    ])
+  })
+
+  it("nor with somebody beside an owner who checks in alone", () => {
+    const { result } = running(
+      { ...ada, usageType: "intern" },
+      { ...ada, name: "Bo M", userRef: undefined },
+    )
+    expect(result.current.rosterIncomplete).toBe(true)
+  })
 })

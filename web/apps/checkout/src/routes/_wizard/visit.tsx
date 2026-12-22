@@ -7,6 +7,7 @@ import {
   Outlet,
   useNavigate,
 } from "@tanstack/react-router"
+import { PageLoading } from "@modules/components/page-loading"
 import { useDb } from "@modules/lib/firebase-context"
 import { useCollection } from "@modules/lib/firestore"
 import { useFirestoreMutation } from "@modules/hooks/use-firestore-mutation"
@@ -58,6 +59,15 @@ const WS_EXIT_ANIMATION_MS = 160
 // it renders <NoCheckoutGate /> against a blank page instead of mounting
 // VisitRoute, so we can safely assume `openCheckout` is set here.
 function VisitRoute() {
+  const { openCheckout, openCheckoutLoading, pendingCheckout } = useWizardContext()
+  // Not an empty visit: one that hasn't arrived yet.
+  if (!openCheckout && (openCheckoutLoading || pendingCheckout)) {
+    return <PageLoading />
+  }
+  return <VisitPage />
+}
+
+function VisitPage() {
   const navigate = useNavigate()
   const db = useDb()
   const { update, remove } = useFirestoreMutation()

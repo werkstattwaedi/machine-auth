@@ -44,6 +44,7 @@ vi.mock("@tanstack/react-router", () => ({
   },
   useNavigate: () => mockNavigate,
   useSearch: () => mockSearch.current,
+  useLocation: () => false,
 }))
 const mockNavigate = vi.fn()
 const mockSearch: { current: Record<string, string> } = { current: {} }

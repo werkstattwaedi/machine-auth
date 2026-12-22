@@ -2,7 +2,12 @@
 // SPDX-License-Identifier: MIT
 
 import { useEffect, useRef, useState } from "react"
-import { createFileRoute, useNavigate, useSearch } from "@tanstack/react-router"
+import {
+  createFileRoute,
+  useLocation,
+  useNavigate,
+  useSearch,
+} from "@tanstack/react-router"
 import { QrCode } from "lucide-react"
 import { toast } from "sonner"
 import { isWallUp } from "@modules/components/greeting/greeting-wall"
@@ -22,6 +27,7 @@ import {
 } from "@/components/checkout/cancel-visit-dialog"
 import { cancelBlockedReason } from "@/components/checkout/cancel-visit"
 import { isStartedVisit } from "@/components/checkout/visit-state"
+import "@/components/checkout/checkout-history-state"
 
 export const Route = createFileRoute("/_wizard/checkin")({
   component: CheckinRoute,
@@ -35,6 +41,10 @@ function CheckinRoute() {
   const ctx = useWizardContext()
   const search = useSearch({ from: "/_wizard" })
   const rescan = search.rescan === "1"
+
+  const showErrors = useLocation({
+    select: (l) => l.state.rosterIncomplete === true,
+  })
 
   const { phase, startScreen, badgeField, personCard } = useKioskGreeting()
 
@@ -168,6 +178,7 @@ function CheckinRoute() {
         // A guest has "Von vorne beginnen" instead.
         onCancelVisit={ctx.isAnonymous ? undefined : openCancelDialog}
         startScreen={startScreen}
+        showErrors={showErrors}
         badgeFieldRef={badgeField}
         personCardRef={personCard}
         // Kiosk: badge-tap progress/errors render inside the NFC affordance
