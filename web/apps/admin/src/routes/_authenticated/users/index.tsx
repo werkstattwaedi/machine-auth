@@ -16,7 +16,7 @@ import { useDb } from "@modules/lib/firebase-context"
 import { formatFullName } from "@modules/lib/username-utils"
 import { useAsyncMutation } from "@modules/hooks/use-async-mutation"
 import { PageLoading } from "@modules/components/page-loading"
-import { PageHeader } from "@/components/admin/page-header"
+import { PageHeader } from "@modules/components/page-header"
 import { FilterPills } from "@/components/admin/filter-pills"
 import {
   membershipFilterStatus,

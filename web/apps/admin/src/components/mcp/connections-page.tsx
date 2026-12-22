@@ -21,7 +21,7 @@ import {
   TableHeader,
   TableRow,
 } from "@modules/components/ui/table"
-import { PageHeader } from "@/components/admin/page-header"
+import { PageHeader } from "@modules/components/page-header"
 import { MCP_MESSAGE_CODES, mcpCall, useMcpLoad } from "@/lib/mcp-call"
 import { McpPageState } from "./mcp-page-state"
 

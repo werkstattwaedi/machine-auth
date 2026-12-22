@@ -11,7 +11,7 @@ import type { AppMenuEntry } from "@modules/components/app-header/app-menu"
 import { useAuth } from "@modules/lib/auth"
 import { LookupProvider } from "@modules/lib/lookup"
 import { MCP_PAGE_PATHS } from "@oww/shared"
-import { forgetReturnPath } from "@/lib/return-path"
+import { forgetReturnPath } from "@modules/lib/return-path"
 import {
   ClipboardList,
   Cpu,

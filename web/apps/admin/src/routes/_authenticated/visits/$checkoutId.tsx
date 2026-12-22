@@ -22,7 +22,7 @@ import { useFirestoreMutation } from "@modules/hooks/use-firestore-mutation"
 import { useAsyncMutation } from "@modules/hooks/use-async-mutation"
 import { useLookup, resolveRef } from "@modules/lib/lookup"
 import { PageLoading } from "@modules/components/page-loading"
-import { PageHeader } from "@/components/admin/page-header"
+import { PageHeader } from "@modules/components/page-header"
 import {
   formatBillReference,
   formatCHF,

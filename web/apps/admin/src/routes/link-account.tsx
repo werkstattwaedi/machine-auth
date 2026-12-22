@@ -4,7 +4,7 @@
 import { useState } from "react"
 import { createFileRoute } from "@tanstack/react-router"
 import { LinkAccountPage } from "@modules/components/auth"
-import { recallReturnPath } from "@/lib/return-path"
+import { recallReturnPath } from "@modules/lib/return-path"
 
 export const Route = createFileRoute("/link-account")({
   component: AdminLinkAccountPage,

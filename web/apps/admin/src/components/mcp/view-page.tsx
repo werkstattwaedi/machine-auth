@@ -5,7 +5,7 @@
 
 import { formatDate, formatDateTime } from "@modules/lib/format"
 import { Card, CardContent } from "@modules/components/ui/card"
-import { PageHeader } from "@/components/admin/page-header"
+import { PageHeader } from "@modules/components/page-header"
 import { useMcpLoad } from "@/lib/mcp-call"
 import { McpBlocks, McpText } from "./mcp-content"
 import { McpExpired, McpPageState } from "./mcp-page-state"

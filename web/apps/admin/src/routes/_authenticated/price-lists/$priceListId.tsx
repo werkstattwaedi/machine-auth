@@ -11,7 +11,7 @@ import {
   priceListRef,
 } from "@modules/lib/firestore-helpers"
 import { PageLoading } from "@modules/components/page-loading"
-import { PageHeader } from "@/components/admin/page-header"
+import { PageHeader } from "@modules/components/page-header"
 import { Card, CardContent, CardHeader, CardTitle } from "@modules/components/ui/card"
 import { Button } from "@modules/components/ui/button"
 import { Input } from "@modules/components/ui/input"

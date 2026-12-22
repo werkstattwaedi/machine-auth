@@ -17,7 +17,7 @@ import { rpcCallable } from "@modules/lib/rpc"
 import { useAsyncMutation } from "@modules/hooks/use-async-mutation"
 import { useLookup, resolveRef } from "@modules/lib/lookup"
 import { PageLoading } from "@modules/components/page-loading"
-import { PageHeader } from "@/components/admin/page-header"
+import { PageHeader } from "@modules/components/page-header"
 import { BillStatusBadge } from "@/components/admin/bill-status-badge"
 import { MarkPaidDialog } from "@/components/admin/mark-paid-dialog"
 import {

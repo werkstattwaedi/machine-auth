@@ -20,7 +20,7 @@ import { useLookup, resolveRef } from "@modules/lib/lookup"
 import { useFirestoreMutation } from "@modules/hooks/use-firestore-mutation"
 import { useForm } from "react-hook-form"
 import { PageLoading } from "@modules/components/page-loading"
-import { PageHeader } from "@/components/admin/page-header"
+import { PageHeader } from "@modules/components/page-header"
 import { FilterPills } from "@/components/admin/filter-pills"
 import {
   MachineStatusBadge,

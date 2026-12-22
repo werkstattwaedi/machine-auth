@@ -8,7 +8,7 @@ import { catalogCollection } from "@modules/lib/firestore-helpers"
 import type { PricingModel } from "@modules/lib/firestore-entities"
 import { PageLoading } from "@modules/components/page-loading"
 import { DataTable, ColumnHeader } from "@modules/components/data-table"
-import { PageHeader } from "@/components/admin/page-header"
+import { PageHeader } from "@modules/components/page-header"
 import { Badge } from "@modules/components/ui/badge"
 import { Button } from "@modules/components/ui/button"
 import {
