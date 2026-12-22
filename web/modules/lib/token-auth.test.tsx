@@ -15,7 +15,11 @@ import { renderHook, act, cleanup } from "@testing-library/react"
 
 const setPersistence = vi.fn().mockResolvedValue(undefined)
 const signInWithCustomToken = vi.fn().mockResolvedValue(undefined)
-const signOut = vi.fn().mockResolvedValue(undefined)
+// As the SDK: whichever sign-in finishes last is the principal.
+const signOut = vi.fn(async (..._args: unknown[]) => {
+  fakeAuth.currentUser = null
+  authStateCallback?.(null)
+})
 let authStateCallback: ((user: unknown) => void) | null = null
 
 vi.mock("firebase/auth", () => ({
@@ -31,7 +35,7 @@ vi.mock("firebase/auth", () => ({
   },
 }))
 
-const fakeAuth = { name: "fake-auth" }
+const fakeAuth: { currentUser: string | null } = { currentUser: null }
 const fakeFunctions = {}
 vi.mock("./firebase-context", () => ({
   useFunctions: () => fakeFunctions,
@@ -45,6 +49,7 @@ vi.mock("./use-bridge", () => ({ resolveBridgeBearer: async () => null }))
 import {
   establishKioskSession,
   getKioskTokenUser,
+  SIGN_IN_WAIT_MS,
   useTokenAuth,
   type TokenUser,
 } from "./token-auth"
@@ -124,43 +129,153 @@ describe("kiosk session store", () => {
     expect(result.current.isTagAuth).toBe(false)
   })
 
-  describe("a tap overtaken by the next one", () => {
+  describe("sign-ins that overlap", () => {
     const answer = (userId: string) => ({
       data: { customToken: userId, tokenId: `t-${userId}`, userId },
     })
     const settle = () => act(() => new Promise((r) => setTimeout(r)))
-    const twoTaps = async (second: () => Promise<unknown>) => {
-      let signedIn = () => {}
-      signInWithCustomToken.mockImplementationOnce(
-        () => new Promise<void>((resolve) => (signedIn = resolve)),
+    const reload = vi.fn()
+    /** Sign-ins by custom token, to be finished by hand. */
+    let finish: Record<string, (error?: Error) => Promise<void>>
+    const calls = () => signInWithCustomToken.mock.calls.map(([, token]) => token)
+    const shown = () => getKioskTokenUser()?.userId ?? null
+    const expectBoth = (who: string | null) =>
+      expect({ shown: shown(), principal: fakeAuth.currentUser }).toEqual({
+        shown: who,
+        principal: who,
+      })
+
+    beforeEach(() => {
+      finish = {}
+      fakeAuth.currentUser = null
+      reload.mockReset()
+      vi.stubGlobal("location", { ...window.location, reload })
+      signInWithCustomToken.mockImplementation(
+        (_auth: unknown, token: string) =>
+          new Promise<void>((resolve, reject) => {
+            finish[token] = async (error) => {
+              if (error) reject(error)
+              else {
+                fakeAuth.currentUser = token
+                resolve()
+              }
+              await settle()
+            }
+          }),
       )
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+      signInWithCustomToken.mockReset().mockResolvedValue(undefined)
+      rpc.mockReset()
+    })
+
+    /** A is signing in when B is tapped. */
+    const twoTaps = async (second: () => Promise<unknown>) => {
       rpc.mockResolvedValueOnce(answer("a")).mockImplementationOnce(second)
+      const hook = renderHook(({ picc }) => useTokenAuth(picc, "c"), {
+        initialProps: { picc: "p1" },
+      })
+      await settle()
+      expect(calls()).toEqual(["a"])
+      hook.rerender({ picc: "p2" })
+      await settle()
+      return hook
+    }
+
+    it("the next tap waits, then is the only one signed in", async () => {
+      await twoTaps(async () => answer("b"))
+      expect(calls()).toEqual(["a"])
+      await finish.a()
+      expectBoth(null)
+      await finish.b()
+      expectBoth("b")
+      expect(getKioskTokenUser()).toMatchObject({ tap: "p2" })
+    })
+
+    it("the first one failing doesn't hold it up", async () => {
+      const { result } = await twoTaps(async () => answer("b"))
+      await finish.a(new Error("network"))
+      await finish.b()
+      expectBoth("b")
+      expect(result.current).toMatchObject({ error: null, loading: false })
+    })
+
+    it("its check failing leaves nobody", async () => {
+      const { result } = await twoTaps(() => Promise.reject(new Error("replay")))
+      await finish.a()
+      expectBoth(null)
+      expect(result.current.error).toBe("replay")
+    })
+
+    it("its sign-in failing leaves nobody", async () => {
+      const { result } = await twoTaps(async () => answer("b"))
+      await finish.a()
+      await finish.b(new Error("network"))
+      expectBoth(null)
+      expect(result.current.error).toBe("network")
+    })
+
+    it("a hung one: the next tap gets a fresh page, itself not yet used up", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+      const tick = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+      rpc.mockResolvedValueOnce(answer("a"))
       const { result, rerender } = renderHook(
         ({ picc }) => useTokenAuth(picc, "c"),
         { initialProps: { picc: "p1" } },
       )
-      await settle()
-      expect(signInWithCustomToken).toHaveBeenCalledOnce()
+      await tick(0)
       rerender({ picc: "p2" })
-      return { result, finishFirst: () => act(async () => signedIn()) }
-    }
-
-    it("leaves no session behind when the next check fails", async () => {
-      const { result, finishFirst } = await twoTaps(() =>
-        Promise.reject(new Error("replay")),
-      )
-      await finishFirst()
-      await settle()
-      expect(result.current).toMatchObject({ tokenUser: null, error: "replay" })
-      expect(signOut).toHaveBeenCalledOnce()
+      await tick(SIGN_IN_WAIT_MS - 1)
+      expect(reload).not.toHaveBeenCalled()
+      await tick(1)
+      expect(reload).toHaveBeenCalledOnce()
+      expect(rpc).toHaveBeenCalledOnce()
+      expect(result.current.loading).toBe(true)
+      vi.useRealTimers()
+      // Late after all, before the page is gone.
+      await finish.a()
+      expectBoth(null)
     })
 
-    it("leaves the next session alone when it was quicker", async () => {
-      const { result, finishFirst } = await twoTaps(async () => answer("b"))
+    it("a hung one: a code sign-in gives up, and can't come in later", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+      const first = establishKioskSession(fakeAuth as never, "a", {
+        ...codeUser,
+        userId: "a",
+      })
+      const second = establishKioskSession(fakeAuth as never, "b", {
+        ...codeUser,
+        userId: "b",
+      })
+      const refused = expect(second).rejects.toThrow()
+      await vi.advanceTimersByTimeAsync(SIGN_IN_WAIT_MS)
+      await refused
+      vi.useRealTimers()
+      await finish.a()
+      await first
+      expect(calls()).toEqual(["a"])
+      expectBoth("a")
+    })
+
+    it("a step-up of the same person comes after their tap", async () => {
+      const tapped = establishKioskSession(fakeAuth as never, "a", {
+        ...codeUser,
+        userId: "a",
+      })
+      const steppedUp = establishKioskSession(fakeAuth as never, "a", {
+        ...codeUser,
+        userId: "a",
+        elevatedUntil: 1,
+      })
       await settle()
-      await finishFirst()
-      expect(result.current.tokenUser).toMatchObject({ userId: "b", tap: "p2" })
-      expect(signOut).not.toHaveBeenCalled()
+      await finish.a()
+      await tapped
+      await finish.a()
+      await steppedUp
+      expectBoth("a")
+      expect(getKioskTokenUser()?.elevatedUntil).toBe(1)
     })
   })
 

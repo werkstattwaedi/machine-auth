@@ -184,6 +184,10 @@ export function BridgeNfcRouter() {
   useEffect(() => {
     pathnameRef.current = pathname
   }, [pathname])
+  // Badges are looked up side by side: what counts is the order of the taps,
+  // not of the answers. A tap that led nowhere doesn't hold up an older one.
+  const tapCount = useRef(0)
+  const lastTapUsed = useRef(0)
   const [pendingTag, setPendingTag] = useState<PendingTag | null>(null)
   const [badgeOffer, setBadgeOffer] = useState<BadgePurchaseOffer | null>(null)
   const [signInFirstOpen, setSignInFirstOpen] = useState(false)
@@ -213,8 +217,10 @@ export function BridgeNfcRouter() {
      */
     const probeMidSessionTap = async (
       picc: string,
-      cmac: string
+      cmac: string,
+      tap: number
     ) => {
+      const overtaken = () => lastTapUsed.current > tap
       try {
         const bearer = await resolveBridgeBearer()
         const probeTag = rpcCallable<
@@ -226,12 +232,22 @@ export function BridgeNfcRouter() {
           cmac,
           bearer: bearer ?? undefined,
         })
+        if (overtaken()) return
         // As it is now, not at the tap: the person may have gone on to the
         // check-in, or the reset begun.
         const session = currentSession()
         const reset = pendingReset()
         const holder = reset ? reset.tokenId : getKioskTokenUser()?.tokenId
-        if (holder === data.tokenId && (reset || session.onGreeting)) return
+        // The wobbling badge of someone who has just started or tried. After
+        // any other reset their tap is meant: they are back.
+        const justDone = reset?.hints.startedHint || reset?.hints.triedHint
+        if (
+          holder === data.tokenId &&
+          (reset ? justDone : session.onGreeting)
+        ) {
+          return
+        }
+        lastTapUsed.current = tap
         if (reset) {
           await confirmTagSwitch({
             tag: { picc, cmac },
@@ -282,6 +298,7 @@ export function BridgeNfcRouter() {
           try {
             startedHint = await startPendingVisit()
           } catch {
+            if (overtaken()) return
             // The start failed or timed out (already toasted): nothing is
             // known to be started, so ask like for any unstarted check-in.
             setPendingTag({
@@ -294,6 +311,7 @@ export function BridgeNfcRouter() {
             })
             return
           }
+          if (overtaken()) return
           await confirmTagSwitch({
             tag: { picc, cmac },
             resetSession: bridge.resetSession,
@@ -329,6 +347,7 @@ export function BridgeNfcRouter() {
     }
 
     return bridge.onNfcTag(({ url }) => {
+      const tap = ++tapCount.current
       if (pathnameRef.current.startsWith("/account")) return
       if (!url) {
         toast.error(UNREADABLE_TAG_MESSAGE)
@@ -365,6 +384,7 @@ export function BridgeNfcRouter() {
         // fresh page handles a registered or unregistered badge like the
         // start screen does.
         if (session.committed && !session.identified) {
+          lastTapUsed.current = tap
           void confirmTagSwitch({
             tag: { picc, cmac },
             resetSession: bridge.resetSession,
@@ -373,7 +393,7 @@ export function BridgeNfcRouter() {
           return
         }
         if (session.preservable || session.identified || pendingReset()) {
-          holdResetFor(probeMidSessionTap(picc, cmac))
+          holdResetFor(probeMidSessionTap(picc, cmac, tap))
           return
         }
         // TanStack Router types the `search` shape per route. We're forcing
@@ -381,6 +401,7 @@ export function BridgeNfcRouter() {
         // to the permissive shape the checkin route validates against.
         // (An unregistered badge surfaces there through the wizard's single
         // verify → BadgeOfferCoordinator.)
+        lastTapUsed.current = tap
         navigate({
           to: "/checkin",
           search: { picc, cmac, kiosk: "" } as Record<string, string>,

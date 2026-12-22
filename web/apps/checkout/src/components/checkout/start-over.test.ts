@@ -167,6 +167,27 @@ describe("runStartOver", () => {
     expect(deps.signOut).toHaveBeenCalledOnce()
   })
 
+  it("waits for a badge tapped during the wait too, but not for ever", async () => {
+    vi.useFakeTimers()
+    try {
+      const deps = makeDeps()
+      const lookup = (ms: number) =>
+        new Promise<void>((resolve) => setTimeout(resolve, ms))
+      holdResetFor(lookup(1_000))
+      const done = runStartOver(deps)
+      await vi.advanceTimersByTimeAsync(500)
+      holdResetFor(lookup(1_500))
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(deps.reload).not.toHaveBeenCalled()
+      holdResetFor(new Promise(() => {}))
+      await vi.advanceTimersByTimeAsync(TAP_CHECK_TIMEOUT_MS - 1_500)
+      await done
+      expect(deps.reload).toHaveBeenCalledOnce()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("resets anyway when that lookup leads nowhere, or hangs", async () => {
     const deps = makeDeps()
     holdResetFor(Promise.reject(new Error("offline")))
