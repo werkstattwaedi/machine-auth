@@ -1,0 +1,38 @@
+// Copyright Offene Werkstatt Wädenswil
+// SPDX-License-Identifier: MIT
+
+/**
+ * Speaks MCP for one authenticated request (ADR-0055). Only `app.ts` loads
+ * this file, and lazily; code reached from here may import the SDK directly.
+ *
+ * Stateless: each request gets its own server object. 2026-07-28 is what
+ * Claude uses for links during a call; older versions are answered on the
+ * same address, because some Claude connections still open with them.
+ */
+
+import type { Request, Response } from "express";
+import { toNodeHandler } from "@modelcontextprotocol/node";
+import { McpServer, createMcpHandler } from "@modelcontextprotocol/server";
+import * as logger from "firebase-functions/logger";
+import { BUILD_VERSION } from "../util/build_info";
+import { registerTools } from "./query/tools";
+import type { McpToolContext } from "./types";
+
+export async function serveMcp(
+  req: Request,
+  res: Response,
+  context: McpToolContext
+): Promise<void> {
+  // Protocol errors come from what the client sent, and a message may quote
+  // it, so only the name is logged.
+  const onerror = (error: Error) => logger.warn("MCP protocol error", { error: error.name });
+  const handler = createMcpHandler(
+    () => {
+      const server = new McpServer({ name: "oww-werkstatt", version: BUILD_VERSION });
+      registerTools(server, context);
+      return server;
+    },
+    { responseMode: "json", onerror, logger: {} }
+  );
+  await toNodeHandler(handler, { onerror })(req, res, req.body);
+}

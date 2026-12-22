@@ -1,0 +1,146 @@
+// Copyright Offene Werkstatt Wädenswil
+// SPDX-License-Identifier: MIT
+
+/**
+ * Firestore state of the MCP server (ADR-0055). All function-only: the rules
+ * deny every client, and every document deletes itself through the TTL policy
+ * on `expiresAt`. TTL deletion can lag a day, so whoever reads one of these
+ * checks `expiresAt` (`isLive`).
+ *
+ * Tokens and codes are random values; only their SHA-256 (hex) is stored, as
+ * the document id.
+ */
+
+import {
+  getFirestore,
+  type CollectionReference,
+  type DocumentReference,
+  type Firestore,
+  type Timestamp,
+} from "firebase-admin/firestore";
+import type { McpScope } from "@oww/shared";
+
+/** `mcpAuthRequests/{requestId}`: a sign-in waiting for approval. */
+export interface McpAuthRequestEntity {
+  clientId: string;
+  redirectUri: string;
+  /** The client's own `state`, sent back unchanged. */
+  state: string | null;
+  /** PKCE, S256. */
+  codeChallenge: string;
+  scopes: McpScope[];
+  /** `McpConfig.resource` / `.origin` when it was stored. */
+  resource: string;
+  issuer: string;
+  created: Timestamp;
+  /** Set by the one answer a request gets. */
+  answeredAt: Timestamp | null;
+  expiresAt: Timestamp;
+}
+
+/** `mcpAuthCodes/{sha256(code)}`: single use, exchanged within a minute. */
+export interface McpAuthCodeEntity {
+  userId: DocumentReference;
+  grantRef: DocumentReference;
+  clientId: string;
+  redirectUri: string;
+  codeChallenge: string;
+  /** A second use of a code revokes the grant it led to. */
+  usedAt: Timestamp | null;
+  expiresAt: Timestamp;
+}
+
+/** `mcpGrants/{grantId}`: one approval, listed as a connected app. */
+export interface McpGrantEntity {
+  userId: DocumentReference;
+  clientId: string;
+  redirectHost: string;
+  scopes: McpScope[];
+  resource: string;
+  created: Timestamp;
+  lastUsedAt: Timestamp | null;
+  /**
+   * Disconnected. Set before anything is deleted, so every token and session
+   * of the grant is dead at once, even if the deletion is interrupted.
+   */
+  revokedAt: Timestamp | null;
+  /** Approval + 30 days. Renewing a token does not move it. */
+  expiresAt: Timestamp;
+}
+
+/** `mcpTokens/{sha256(token)}`. Account, client and resource: the grant's. */
+export interface McpTokenEntity {
+  kind: "access" | "refresh";
+  userId: DocumentReference;
+  grantRef: DocumentReference;
+  /** Refresh tokens rotate; using an old one again revokes the grant. */
+  usedAt: Timestamp | null;
+  expiresAt: Timestamp;
+}
+
+/** `mcpSessions/{sessionId}`: a query session and the key of its handles. */
+export interface McpSessionEntity {
+  userId: DocumentReference;
+  /** Disconnecting the app deletes the session, and with it the key. */
+  grantRef: DocumentReference;
+  /** Random AES-SIV key, base64. Never logged, never returned. */
+  key: string;
+  created: Timestamp;
+  /** Start + 7 days. */
+  expiresAt: Timestamp;
+}
+
+/** `mcpQueries/{queryId}`: a query whose blank the person fills in. */
+export interface McpQueryEntity {
+  userId: DocumentReference;
+  grantRef: DocumentReference;
+  sessionRef: DocumentReference;
+  title: string;
+  /** JSON: Firestore cannot nest arrays, and nothing queries into it. */
+  definition: string;
+  /** The person who was picked. The result itself is never stored. */
+  filledWith: DocumentReference | null;
+  filledAt: Timestamp | null;
+  created: Timestamp;
+  /** The session's. */
+  expiresAt: Timestamp;
+}
+
+/** `mcpViews/{viewId}`: a saved page; its values are handles. */
+export interface McpViewEntity {
+  userId: DocumentReference;
+  grantRef: DocumentReference;
+  sessionRef: DocumentReference;
+  /** JSON, as for `McpQueryEntity.definition`. */
+  content: string;
+  created: Timestamp;
+  /** The session's. */
+  expiresAt: Timestamp;
+}
+
+export interface McpCollections {
+  authRequests: CollectionReference<McpAuthRequestEntity>;
+  authCodes: CollectionReference<McpAuthCodeEntity>;
+  grants: CollectionReference<McpGrantEntity>;
+  tokens: CollectionReference<McpTokenEntity>;
+  sessions: CollectionReference<McpSessionEntity>;
+  queries: CollectionReference<McpQueryEntity>;
+  views: CollectionReference<McpViewEntity>;
+}
+
+export function mcpCollections(db: Firestore = getFirestore()): McpCollections {
+  return {
+    authRequests: db.collection("mcpAuthRequests"),
+    authCodes: db.collection("mcpAuthCodes"),
+    grants: db.collection("mcpGrants"),
+    tokens: db.collection("mcpTokens"),
+    sessions: db.collection("mcpSessions"),
+    queries: db.collection("mcpQueries"),
+    views: db.collection("mcpViews"),
+  } as McpCollections;
+}
+
+/** Not past its `expiresAt`, whether or not the TTL policy got to it yet. */
+export function isLive(doc: { expiresAt: Timestamp }, nowMs = Date.now()): boolean {
+  return doc.expiresAt.toMillis() > nowMs;
+}
