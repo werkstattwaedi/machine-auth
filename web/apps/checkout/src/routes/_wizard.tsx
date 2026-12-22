@@ -34,6 +34,7 @@ import {
   GreetingWall,
   WALL_RIDER_CLASS,
 } from "@modules/components/greeting/greeting-wall"
+import { wallTint } from "@modules/components/greeting/wall-address"
 import { cn } from "@modules/lib/utils"
 import { PageLoading } from "@modules/components/page-loading"
 import { EmptyState } from "@modules/components/empty-state"
@@ -72,8 +73,9 @@ const wizardSearchSchema = z.object({
   /** First name of the visitor whose kiosk visit was just started — the
    * start screen confirms it with a toast (issue #732). */
   started: z.optional(z.string()),
-  /** Present when the badge was tapped over the greeting's wall: the page
-   * starts with the wall up (#872). */
+  /** Present when this page replaces one with the greeting's wall up, for the
+   * next badge or after a reset: it starts with that wall (#872). Its
+   * colour. */
   wall: z.optional(z.string()),
   /** First name of someone who only tried their new badge (KIO-37). */
   tried: z.optional(z.string()),
@@ -160,8 +162,13 @@ function WizardLayout() {
   }
 
   if (loadingConfig) {
-    return isKiosk && picc && wall !== undefined ? (
-      <GreetingWall phase="switching" greeting={null} greetingKey="" />
+    return isKiosk && wall !== undefined ? (
+      <GreetingWall
+        phase={picc ? "switching" : "bare"}
+        tint={wallTint(wall)}
+        greeting={null}
+        greetingKey=""
+      />
     ) : (
       <PageLoading />
     )

@@ -12,6 +12,7 @@
 // hard reload. In a browser tab there's no bridge, so `signOut` + reload is the
 // in-process reset.
 
+import { settlesWithin } from "@modules/lib/settles-within"
 import {
   announceReset,
   isBadgeTakingOver,
@@ -36,25 +37,41 @@ export interface StartOverDeps {
   cancelledHint?: boolean
   /** First name of someone who only tried their new badge (KIO-37). */
   triedHint?: string | null
+  /** The greeting's wall is up, in this colour: the fresh page takes it back
+   * into the badge field. */
+  wall?: string
 }
 
 /** What the start screen says after a reset. */
 export type StartOverHints = Pick<
   StartOverDeps,
-  "startedHint" | "cancelledHint" | "triedHint"
+  "startedHint" | "cancelledHint" | "triedHint" | "wall"
 >
 
 /** The fresh /checkin target of a reset, with the start screen's hints. */
 export function startOverTarget(
   kiosk: boolean,
-  { startedHint, cancelledHint, triedHint }: StartOverHints = {},
+  { startedHint, cancelledHint, triedHint, wall }: StartOverHints = {},
 ): string {
   const parts: string[] = []
   if (kiosk) parts.push("kiosk")
   if (startedHint) parts.push(`started=${encodeURIComponent(startedHint)}`)
   if (cancelledHint) parts.push("cancelled")
   if (triedHint) parts.push(`tried=${encodeURIComponent(triedHint)}`)
+  if (wall !== undefined) parts.push(`wall=${wall}`)
   return parts.length ? `/checkin?${parts.join("&")}` : "/checkin"
+}
+
+/** How long a step of the reset may take. */
+export const RESET_STEP_TIMEOUT_MS = 5_000
+
+async function attempt(name: string, step: () => Promise<void>) {
+  const done = step().catch((err: unknown) => {
+    console.error(`startOver: ${name} failed`, err)
+  })
+  if (!(await settlesWithin(done, RESET_STEP_TIMEOUT_MS))) {
+    console.error(`startOver: ${name} hangs`)
+  }
 }
 
 export async function runStartOver(deps: StartOverDeps): Promise<void> {
@@ -65,20 +82,11 @@ export async function runStartOver(deps: StartOverDeps): Promise<void> {
   // A Wallee terminal approval report still in flight must reach the server
   // as this session before it is wiped (#812).
   await flushTerminalReport()
-  try {
-    await deps.signOut()
-  } catch (err) {
-    // signOut is a local op and rarely rejects; if it does, fall through to
-    // the wipe + reload rather than swallowing the rejection on a closed
-    // dialog (the reload re-runs the wizard bootstrap).
-    console.error("startOver: signOut failed", err)
-  }
+  // Failed or hung, fall through to the reload: it ends a badge's session by
+  // itself, and until then the kiosk is stuck on this page.
+  await attempt("signOut", deps.signOut)
   if (deps.bridgeAvailable) {
-    try {
-      await deps.resetSession()
-    } catch (err) {
-      console.error("startOver: bridge.resetSession failed", err)
-    }
+    await attempt("bridge.resetSession", deps.resetSession)
   }
   await tapsChecked()
   if (isBadgeTakingOver()) return

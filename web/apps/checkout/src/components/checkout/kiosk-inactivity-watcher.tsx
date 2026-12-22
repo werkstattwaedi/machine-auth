@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { useWizardContext } from "./wizard-context"
+import { getKioskSessionState } from "./kiosk-session-guard"
 import { KioskIdleDialog, useIdleDialog } from "./kiosk-idle-dialog"
 import type { CheckoutPerson } from "./use-checkout-state"
 import type { CheckoutItemLocal } from "@/components/usage/inline-rows"
@@ -106,6 +107,7 @@ export function KioskInactivityWatcher() {
   return (
     <KioskIdleDialog
       open={open}
+      nothingStarted={open && getKioskSessionState().onGreeting}
       onContinue={() => setOpen(false)}
       onReset={() => {
         setOpen(false)

@@ -1,6 +1,7 @@
 // Copyright Offene Werkstatt Wädenswil
 // SPDX-License-Identifier: MIT
 
+import { ArrowRight, Check } from "lucide-react"
 import type { KioskGreeting } from "@oww/shared"
 import { cn } from "@modules/lib/utils"
 import "./greeting-stage.css"
@@ -26,15 +27,38 @@ export function greetingButtonClass(variant: "start" | "secondary"): string {
   )
 }
 
+type LabelProps = Pick<KioskGreeting, "countdownSeconds">
+
+/** The buttons' contents, with the icons they have on the Besuch step. */
+export function StartLabel({ countdownSeconds }: LabelProps) {
+  return (
+    <span className="gst-button-label">
+      <Check aria-hidden />
+      {greetingButtonLabels(countdownSeconds).start}
+    </span>
+  )
+}
+export function SecondaryLabel({ countdownSeconds }: LabelProps) {
+  return (
+    <span className="gst-button-label">
+      {greetingButtonLabels(countdownSeconds).secondary}
+      {countdownSeconds !== null && <ArrowRight aria-hidden />}
+    </span>
+  )
+}
+
 /** The footer as a picture, for the editor's preview. */
 export function GreetingButtonsPreview({
   countdownSeconds,
 }: Pick<KioskGreeting, "countdownSeconds">) {
-  const labels = greetingButtonLabels(countdownSeconds)
   return (
     <>
-      <span className={greetingButtonClass("secondary")}>{labels.secondary}</span>
-      <span className={greetingButtonClass("start")}>{labels.start}</span>
+      <span className={greetingButtonClass("secondary")}>
+        <SecondaryLabel countdownSeconds={countdownSeconds} />
+      </span>
+      <span className={greetingButtonClass("start")}>
+        <StartLabel countdownSeconds={countdownSeconds} />
+      </span>
     </>
   )
 }

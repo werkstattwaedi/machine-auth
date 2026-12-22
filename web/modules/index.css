@@ -213,6 +213,15 @@
     html:has([data-app-shell]) {
       scrollbar-gutter: auto;
     }
+    /* A dialog's backdrop can't cover the gutter and would leave a bright
+       strip on both sides. Being symmetric, it can go without moving the
+       page, as long as the lock doesn't pad for a scrollbar either. */
+    html:has(body[data-scroll-locked]) {
+      scrollbar-gutter: auto;
+    }
+    html body[data-scroll-locked] {
+      margin-right: 0 !important;
+    }
   }
 }
 

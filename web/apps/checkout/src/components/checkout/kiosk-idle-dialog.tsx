@@ -88,10 +88,13 @@ export function useIdleDialog(
 
 export function KioskIdleDialog({
   open,
+  nothingStarted = false,
   onContinue,
   onReset,
 }: {
   open: boolean
+  /** Over the greeting: there is no visit to go on with. */
+  nothingStarted?: boolean
   onContinue: () => void
   onReset: () => void
 }) {
@@ -107,18 +110,22 @@ export function KioskIdleDialog({
             Bist du noch da?
           </AlertDialogTitle>
           <AlertDialogDescription>
-            Es war eine Weile ruhig. Möchtest du deinen Besuch fortsetzen?
+            {nothingStarted
+              ? "Es wurde noch kein Besuch gestartet."
+              : "Es war eine Weile ruhig. Möchtest du deinen Besuch fortsetzen?"}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogAction variant="outline" onClick={onContinue}>
-            Besuch fortsetzen
+            {nothingStarted ? "Ja, weiter" : "Besuch fortsetzen"}
           </AlertDialogAction>
           <AutoActionButton
             durationMs={IDLE_POPUP_AUTO_CLOSE_SECONDS * 1000}
             onAction={onReset}
+            // Not the greeting's own button, which starts a visit.
+            muted={nothingStarted}
           >
-            Neuen Besuch starten
+            {nothingStarted ? "Abmelden" : "Neuen Besuch starten"}
           </AutoActionButton>
         </AlertDialogFooter>
       </AlertDialogContent>

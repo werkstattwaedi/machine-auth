@@ -15,7 +15,10 @@ import {
   GREETING_WALL_TIMING,
   GreetingWall,
   isWallUp,
+  type MovingPhase,
 } from "@modules/components/greeting/greeting-wall"
+import { wallParam, wallTint } from "@modules/components/greeting/wall-address"
+import { settlesWithin } from "@modules/lib/settles-within"
 import { getKioskTokenUser, subscribeKioskSession } from "@modules/lib/token-auth"
 import { useBridge } from "@modules/lib/use-bridge"
 import { GreetingActions } from "./greeting-actions"
@@ -33,6 +36,18 @@ import type { StartOverHints } from "./start-over"
 import { useStartVisit } from "./use-start-visit"
 import { useWizardContext } from "./wizard-context"
 import { openCheckoutLanding } from "./wizard-gate"
+
+/** From «Zu meinem Besuch» until the page takes clicks. */
+const CLICK_GUARD_MS = 600
+
+const START_SCREEN_FONTS_MS = 1_000
+const startScreenFonts = async () => {
+  await Promise.all(
+    ["700 16px Bitter", '400 16px "Roboto Slab"'].map((font) =>
+      document.fonts?.load(font),
+    ),
+  )
+}
 
 interface KioskGreetingProps {
   /** The header menu of the person being greeted. */
@@ -63,11 +78,15 @@ function GreetingLayer({ menu, children }: KioskGreetingProps) {
     subscribeKioskSession,
     getKioskTokenUser,
   )
+  // The wall this page was loaded with.
+  const [tint] = useState(() => wallTint(search.wall))
   const badgeField = useRef<HTMLDivElement>(null)
   const personCard = useRef<HTMLDivElement>(null)
 
   const [stored, setFlow] = useState<GreetingFlow>(() =>
-    initialFlow(search.wall !== undefined && !!ctx.picc),
+    initialFlow(
+      search.wall === undefined ? null : ctx.picc ? "badge" : "start",
+    ),
   )
   // In render, not in an effect: the page must never show the check-in for a
   // moment between the tap and the greeting.
@@ -119,7 +138,9 @@ function GreetingLayer({ menu, children }: KioskGreetingProps) {
     active: isWallUp(phase),
     countdownRunning: phase === "greeting" && countdownRunning,
     unstarted: phase === "greeting" || phase === "visit",
-    onGreeting: phase === "greeting" || phase === "switching",
+    onGreeting:
+      phase === "greeting" || phase === "switching" || phase === "bare",
+    wall: wallParam(greeting?.tint ?? tint),
     onHandOff: () =>
       setFlow((f) => ({
         ...f,
@@ -149,30 +170,46 @@ function GreetingLayer({ menu, children }: KioskGreetingProps) {
     const held = performance.now() - pressedAt
     holdTimer.current = setTimeout(
       // For the next person's page the wall stays.
-      () => goFrom("greeting", isBadgeTakingOver() ? "switching" : "leaving"),
+      () => goFrom("greeting", isBadgeTakingOver() ? "switching" : "bare"),
       Math.max(0, GREETING_WALL_TIMING.startedHold - held),
     )
   }
   const onSecondary = () => {
     if (greeting?.countdownSeconds === null) {
       resetWith({ triedHint: firstName })
-      goFrom("greeting", "leaving")
+      goFrom("greeting", "bare")
     } else {
       goFrom("greeting", "visit")
     }
   }
 
-  const onPhaseEnd = (ended: "greeting" | "leaving" | "visit" | "card") => {
+  // The new page's own fonts, or the start screen would come up in others
+  // and change under the wall leaving it.
+  useEffect(() => {
+    if (phase !== "bare" || hints) return
+    let current = true
+    void settlesWithin(startScreenFonts(), START_SCREEN_FONTS_MS).then(() => {
+      if (current) goFrom("bare", "leaving")
+    })
+    return () => {
+      current = false
+    }
+  }, [phase, hints])
+
+  const onPhaseEnd = (ended: MovingPhase) => {
     if (ended === "greeting") return
-    // With hints the kiosk is reset. The wall stays `leaving` until then, or
-    // the check-in would show for a moment.
-    if (ended === "leaving" && hints) void ctx.startOver(hints)
-    else goFrom(ended, "idle")
+    if (ended === "bare") {
+      // Reset under the bare wall: the fresh page starts with the same one
+      // and takes it back into its badge field.
+      if (hints) void ctx.startOver({ ...hints, wall: wallParam(greeting?.tint) })
+      return
+    }
+    goFrom(ended, "idle")
   }
 
   // Both parameters are for this one tap: gone from the address once used.
   const told = flow.startedBy !== null && search.started !== undefined
-  const wallUsed = search.wall !== undefined && phase !== "switching"
+  const wallUsed = search.wall !== undefined && phase !== "switching" && phase !== "bare"
   useEffect(() => {
     if (!told && !wallUsed) return
     // From the address as it is by then: the next tap may already be in it.
@@ -189,6 +226,20 @@ function GreetingLayer({ menu, children }: KioskGreetingProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [told, wallUsed])
 
+  // The page's footer comes up right under the button just pressed: the second
+  // click of a double click must not land on it.
+  const [clickGuard, setClickGuard] = useState(false)
+  if (phase === "visit" && !clickGuard) setClickGuard(true)
+  const guardOver = clickGuard && phase !== "visit"
+  useEffect(() => {
+    if (!guardOver) return
+    const timer = setTimeout(
+      () => setClickGuard(false),
+      CLICK_GUARD_MS - GREETING_WALL_TIMING.visit,
+    )
+    return () => clearTimeout(timer)
+  }, [guardOver])
+
   const layer = useMemo(
     () => ({
       ...NO_GREETING,
@@ -202,9 +253,10 @@ function GreetingLayer({ menu, children }: KioskGreetingProps) {
 
   return (
     <KioskGreetingContext value={layer}>
-      <div inert={isWallUp(phase)}>{children}</div>
+      <div inert={isWallUp(phase) || clickGuard}>{children}</div>
       <GreetingWall
         phase={phase}
+        tint={tint}
         greeting={greeting}
         greetingKey={flow.tap}
         field={badgeField}
@@ -219,7 +271,7 @@ function GreetingLayer({ menu, children }: KioskGreetingProps) {
               onSecondary={onSecondary}
               onStop={stopCountdown}
               stopped={!countdownRunning}
-              busy={busy || phase !== "greeting"}
+              busy={busy || ctx.openCheckoutLoading || phase !== "greeting"}
             />
           )
         }

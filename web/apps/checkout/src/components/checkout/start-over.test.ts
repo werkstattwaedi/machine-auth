@@ -15,7 +15,7 @@ import {
   holdResetFor,
   TAP_CHECK_TIMEOUT_MS,
 } from "./page-replacement"
-import { runStartOver } from "./start-over"
+import { RESET_STEP_TIMEOUT_MS, runStartOver } from "./start-over"
 import {
   APPROVAL_REPORT_FLUSH_MS,
   trackTerminalReport,
@@ -70,6 +70,29 @@ describe("runStartOver", () => {
       expect(deps.reload).toHaveBeenCalledWith("/checkin")
       // Or every later reset in this file waits for it too.
       finishReport()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("reloads anyway when a step hangs", async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    try {
+      const never = () => new Promise<void>(() => {})
+      const deps = makeDeps({
+        signOut: never,
+        bridgeAvailable: true,
+        resetSession: never,
+        kiosk: true,
+        startedHint: "Zoë",
+        wall: "f6edd8",
+      })
+      void runStartOver(deps)
+      await vi.advanceTimersByTimeAsync(2 * RESET_STEP_TIMEOUT_MS)
+      expect(deps.reload).toHaveBeenCalledWith(
+        "/checkin?kiosk&started=Zo%C3%AB&wall=f6edd8",
+      )
     } finally {
       vi.useRealTimers()
     }

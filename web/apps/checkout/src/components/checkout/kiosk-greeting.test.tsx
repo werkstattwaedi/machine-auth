@@ -106,7 +106,7 @@ const COUNTDOWN = GREETING_WALL_TIMING.greeting + 5_000
 /** The steps of a start that went through; React renders between them. */
 async function leave() {
   await after(GREETING_WALL_TIMING.startedHold)
-  await after(GREETING_WALL_TIMING.leaving)
+  await after(GREETING_WALL_TIMING.bare)
 }
 
 beforeEach(() => {
@@ -144,17 +144,22 @@ describe("KioskGreeting", () => {
     expect(screen.getByText("start screen").closest("[inert]")).not.toBeNull()
   })
 
-  it("starts by itself, goes back to the badge field, then resets", async () => {
+  it("starts by itself, then resets under the bare wall", async () => {
     greet()
     await after(COUNTDOWN - 1)
     expect(ctx.persistPersons).not.toHaveBeenCalled()
     await after(1)
     expect(ctx.persistPersons).toHaveBeenCalledOnce()
     await after(GREETING_WALL_TIMING.startedHold)
-    expect(wall()).toBe("leaving")
+    expect(wall()).toBe("bare")
     expect(ctx.startOver).not.toHaveBeenCalled()
-    await after(GREETING_WALL_TIMING.leaving)
-    expect(ctx.startOver).toHaveBeenCalledExactlyOnceWith({ startedHint: "Andrea" })
+    await after(GREETING_WALL_TIMING.bare)
+    expect(ctx.startOver).toHaveBeenCalledExactlyOnceWith({
+      startedHint: "Andrea",
+      wall: "f6edd8",
+    })
+    await after(60_000)
+    expect(wall()).toBe("bare")
     // Until the reload the check-in must not show.
     expect(screen.getByText("start screen")).toBeTruthy()
   })
@@ -245,9 +250,12 @@ describe("KioskGreeting", () => {
     await after(60_000)
     expect(ctx.persistPersons).not.toHaveBeenCalled()
     fireEvent.click(button("secondary"))
-    await after(GREETING_WALL_TIMING.leaving)
+    await after(GREETING_WALL_TIMING.bare)
     expect(ctx.persistPersons).not.toHaveBeenCalled()
-    expect(ctx.startOver).toHaveBeenCalledExactlyOnceWith({ triedHint: "Andrea" })
+    expect(ctx.startOver).toHaveBeenCalledExactlyOnceWith({
+      triedHint: "Andrea",
+      wall: "f6edd8",
+    })
   })
 
   it("a second badge starts the visit and keeps the wall; nothing else resets", async () => {
@@ -268,6 +276,30 @@ describe("KioskGreeting", () => {
     expect(wall()).toBe("greeting")
     await after(COUNTDOWN * 2)
     expect(ctx.persistPersons).toHaveBeenCalledOnce()
+  })
+
+  it("after a reset, takes the wall back into the start screen", async () => {
+    mockSearch = { kiosk: "", started: "Andrea", wall: "f6edd8" }
+    ctx = { ...ctx, picc: "", tagAuthLoading: false }
+    render(ui())
+    expect(wall()).toBe("bare")
+    const root = screen.getByTestId("greeting-wall")
+    expect(root.style.getPropertyValue("--tint")).toBe("#f6edd8")
+    await after(0)
+    expect(wall()).toBe("leaving")
+    await after(GREETING_WALL_TIMING.leaving)
+    expect(wall()).toBe("idle")
+  })
+
+  it("the page takes no click right after «Zu meinem Besuch»", async () => {
+    greet()
+    fireEvent.click(button("secondary"))
+    const page = () => screen.getByText("check-in").closest("[inert]")
+    await after(GREETING_WALL_TIMING.visit)
+    expect(wall()).toBe("idle")
+    expect(page()).not.toBeNull()
+    await after(400)
+    expect(page()).toBeNull()
   })
 
   it("on the second badge's page, says whose visit started and tidies the address", () => {

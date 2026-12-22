@@ -8,7 +8,7 @@
  * stage in a `ScaledStage`.
  */
 
-import { useEffect, useRef, useState } from "react"
+import { Fragment, useEffect, useRef, useState } from "react"
 import type { CSSProperties, ReactNode } from "react"
 import { Check } from "lucide-react"
 import type { KioskGreeting } from "@oww/shared"
@@ -43,7 +43,9 @@ export function GreetingStage({ menu, ...content }: GreetingStageProps) {
   )
 }
 
-export function tintStyle(greeting: KioskGreeting | null): CSSProperties {
+export function tintStyle(
+  greeting: Pick<KioskGreeting, "tint"> | null,
+): CSSProperties {
   return greeting ? ({ "--tint": greeting.tint } as CSSProperties) : {}
 }
 
@@ -57,6 +59,19 @@ export function GreetingHeader({ menu }: { menu?: ReactNode }) {
       />
     </div>
   )
+}
+
+/** «Guete Morge, Lena!»: a line break goes after the comma if it can. Without
+ * one it may still fall anywhere between the words. */
+function titleParts(title: string): ReactNode {
+  const parts = title.split(/(?<=,) /)
+  if (parts.length === 1) return title
+  return parts.map((part, index) => (
+    <Fragment key={index}>
+      {index > 0 && " "}
+      <span className="gst-title-part">{part}</span>
+    </Fragment>
+  ))
 }
 
 /** The stage's footer ends at the bottom of the screen. */
@@ -83,7 +98,7 @@ export function GreetingContent({
       )}
       <div className="gst-text">
         <h1 ref={titleRef} className="gst-title">
-          {title}
+          {titleParts(title)}
         </h1>
         {line && <p className="gst-line">{line}</p>}
       </div>

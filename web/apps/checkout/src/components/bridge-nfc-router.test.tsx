@@ -165,6 +165,10 @@ afterEach(() => {
 
 const TAG_URL = "https://id.example.ch/?picc=PICC1&cmac=CMAC1"
 
+/** Until a tap's lookup, and all that follows from it, is through: every step
+ * is a promise, so none of them outlasts a turn of the event loop. */
+const settle = () => act(() => new Promise((resolve) => setTimeout(resolve)))
+
 function tap(url?: string) {
   act(() => {
     tagCallback?.({ physicalUid: "uid1", ...(url ? { url } : {}) })
@@ -175,10 +179,15 @@ describe("BridgeNfcRouter", () => {
   it("navigates straight to /checkin when the session is pristine", () => {
     render(<BridgeNfcRouter />)
     tap(TAG_URL)
-    expect(mockNavigate).toHaveBeenCalledWith({
-      to: "/checkin",
-      search: { picc: "PICC1", cmac: "CMAC1", kiosk: "" },
-      replace: true,
+    expect(mockNavigate).toHaveBeenCalledOnce()
+    const { to, search, replace } = mockNavigate.mock.calls[0][0]
+    expect({ to, replace }).toEqual({ to: "/checkin", replace: true })
+    // Whose visit was started is still to be told, if it is still there.
+    expect(search({ kiosk: "", tried: "A", wall: "", started: "Bo" })).toEqual({
+      picc: "PICC1",
+      cmac: "CMAC1",
+      kiosk: "",
+      started: "Bo",
     })
     expect(screen.queryByRole("alertdialog")).toBeNull()
   })
@@ -259,7 +268,8 @@ describe("BridgeNfcRouter", () => {
     })
     render(<BridgeNfcRouter />)
     tap(TAG_URL)
-    expect(await screen.findByTestId("badge-purchase-stub")).toBeTruthy()
+    await settle()
+    expect(screen.getByTestId("badge-purchase-stub")).toBeTruthy()
     expect(mockResetSession).not.toHaveBeenCalled()
     expect(mockNavigate).not.toHaveBeenCalled()
   })
@@ -306,7 +316,7 @@ describe("BridgeNfcRouter", () => {
     render(<BridgeNfcRouter />)
     tap(TAG_URL)
     tap() // not even an unreadable-tag toast
-    await act(async () => {})
+    await settle()
     expect(mockProbeTag).not.toHaveBeenCalled()
     expect(mockResetSession).not.toHaveBeenCalled()
     expect(mockNavigate).not.toHaveBeenCalled()
@@ -323,7 +333,7 @@ describe("BridgeNfcRouter", () => {
     })
     render(<BridgeNfcRouter />)
     tap(TAG_URL)
-    await act(async () => {})
+    await settle()
     expect(mockToastInfo).toHaveBeenCalledWith(
       "Bitte schliesse zuerst die Zahlung am Terminal ab.",
     )
@@ -442,7 +452,8 @@ describe("BridgeNfcRouter", () => {
     })
     render(<BridgeNfcRouter />)
     tap(TAG_URL)
-    expect(await screen.findByTestId("badge-purchase-stub")).toBeTruthy()
+    await settle()
+    expect(screen.getByTestId("badge-purchase-stub")).toBeTruthy()
     // No switch dialog, no navigation — the running session is untouched.
     expect(screen.queryByText("Benutzer wechseln?")).toBeNull()
     expect(mockNavigate).not.toHaveBeenCalled()
@@ -461,7 +472,8 @@ describe("BridgeNfcRouter", () => {
     })
     render(<BridgeNfcRouter />)
     tap(TAG_URL)
-    expect(await screen.findByTestId("badge-purchase-stub")).toBeTruthy()
+    await settle()
+    expect(screen.getByTestId("badge-purchase-stub")).toBeTruthy()
     expect(quoteEffectVouchers).toEqual(["voucher-1"])
 
     // The second physical tap of the SAME badge advances the SDM counter, so
@@ -471,7 +483,7 @@ describe("BridgeNfcRouter", () => {
       data: { tokenId: "04aa", registered: false, badgeVoucher: "voucher-2" },
     })
     tap(TAG_URL)
-    await act(async () => {})
+    await settle()
     expect(mockProbeTag).toHaveBeenCalledTimes(2)
     // Offer identity preserved: the dialog still holds the first voucher and
     // its voucher-keyed quote effect fired exactly once (no spinner reset).
@@ -493,13 +505,14 @@ describe("BridgeNfcRouter", () => {
     })
     render(<BridgeNfcRouter />)
     tap(TAG_URL)
-    expect(await screen.findByTestId("badge-purchase-stub")).toBeTruthy()
+    await settle()
+    expect(screen.getByTestId("badge-purchase-stub")).toBeTruthy()
 
     mockProbeTag.mockResolvedValueOnce({
       data: { tokenId: "04bb", registered: false, badgeVoucher: "voucher-2" },
     })
     tap(TAG_URL)
-    await act(async () => {})
+    await settle()
     // The offer switched to the new badge and a new quote was fetched for it.
     expect(screen.getByTestId("badge-purchase-stub").textContent).toBe(
       "04bb:voucher-2",
@@ -692,6 +705,7 @@ describe("a tap whose lookup is answered later than something else happens", () 
     identified: true,
     holderFirstName: "Andrea",
     onGreeting: true,
+    wall: "f6edd8",
   }
   beforeEach(() => {
     vi.stubGlobal("location", { ...window.location, replace })
@@ -700,7 +714,6 @@ describe("a tap whose lookup is answered later than something else happens", () 
     vi.unstubAllGlobals()
     replace.mockReset()
   })
-  const settle = () => act(() => new Promise((resolve) => setTimeout(resolve)))
 
   it("asks when the countdown was left for the check-in meanwhile", async () => {
     mockSessionState
@@ -725,6 +738,46 @@ describe("a tap whose lookup is answered later than something else happens", () 
     expect(mockStartPendingVisit).not.toHaveBeenCalled()
     expect(screen.queryByRole("alertdialog")).toBeNull()
     expect(replace).not.toHaveBeenCalled()
+  })
+
+  it("ignores the holder's own badge on their running visit too", async () => {
+    holderTokenId = "t1"
+    mockSessionState.mockReturnValue({
+      ...PRISTINE,
+      identified: true,
+      preservable: true,
+    })
+    render(<BridgeNfcRouter />)
+    tap(TAG_URL)
+    await settle()
+    expect(screen.queryByRole("alertdialog")).toBeNull()
+    expect(replace).not.toHaveBeenCalled()
+  })
+
+  it("on a finished checkout their own badge starts over", async () => {
+    holderTokenId = "t1"
+    mockSessionState.mockReturnValue({
+      ...PRISTINE,
+      identified: true,
+      committed: true,
+    })
+    render(<BridgeNfcRouter />)
+    tap(TAG_URL)
+    await vi.waitFor(() => expect(replace).toHaveBeenCalledOnce())
+  })
+
+  it("a newer tap closes what an older one had opened", async () => {
+    mockSessionState.mockReturnValue({ ...PRISTINE, preservable: true })
+    mockProbeTag.mockResolvedValueOnce({
+      data: { tokenId: "t9", registered: false, badgeVoucher: "v" },
+    })
+    render(<BridgeNfcRouter />)
+    tap(TAG_URL)
+    expect(await screen.findByTestId("badge-signin-first-dialog")).toBeTruthy()
+    tap(TAG_URL)
+    await settle()
+    expect(screen.queryByTestId("badge-signin-first-dialog")).toBeNull()
+    expect(screen.getAllByRole("alertdialog")).toHaveLength(1)
   })
 
   // The wipe has signed the last person out already: the page looks unused.
@@ -801,7 +854,7 @@ describe("a tap whose lookup is answered later than something else happens", () 
       started.resolve("Andrea")
       await settle()
       expect(replace).toHaveBeenCalledExactlyOnceWith(
-        "/checkin?kiosk=&picc=P2&cmac=C&started=Andrea&wall=",
+        "/checkin?kiosk=&picc=P2&cmac=C&started=Andrea&wall=f6edd8",
       )
     })
 
@@ -876,9 +929,9 @@ describe("confirmTagSwitch", () => {
       tag: { picc: "P2", cmac: "C2" },
       resetSession: vi.fn().mockResolvedValue(undefined),
       reload,
-      keepWall: true,
+      wall: "f6edd8",
     })
-    expect(reload).toHaveBeenCalledWith("/checkin?kiosk=&picc=P2&cmac=C2&wall=")
+    expect(reload).toHaveBeenCalledWith("/checkin?kiosk=&picc=P2&cmac=C2&wall=f6edd8")
   })
 
   it("wipes the bridge session then reloads into /checkin with the new params", async () => {

@@ -242,7 +242,8 @@ test.describe("a second badge", () => {
     expect(await getCheckoutDocs()).toHaveLength(0)
   })
 
-  for (const delay of [0, 300, 480]) {
+  // Before the page is gone; one tapped while the next loads can't be read.
+  for (const delay of [0, 100]) {
     test(`${delay} ms after 'Nur ausprobiert': is greeted, not lost`, async ({
       page,
     }) => {
@@ -478,11 +479,52 @@ for (const emptied of [false, true]) {
   })
 }
 
+test("on a running visit, changes count at once, here and from elsewhere", async ({
+  page,
+}) => {
+  const db = getAdminFirestore()
+  const userRef = db.doc(`users/${NFC_USER_ID}`)
+  const person = {
+    name: "NFC Tester",
+    email: "",
+    userType: "erwachsen",
+    usageType: "regular",
+    userRef,
+  }
+  const visit = await db.collection("checkouts").add({
+    userId: userRef,
+    status: "open",
+    usageType: "regular",
+    created: Timestamp.now(),
+    workshopsVisited: [],
+    persons: [person],
+    modifiedBy: null,
+    modifiedAt: Timestamp.now(),
+    firebaseUid: null,
+  })
+  await tap(page)
+  const usage = page.getByTestId("identity-strip").getByRole("combobox")
+  await expect(usage).toBeVisible(ARRIVES)
+  // Used up: loaded again, the address could only be refused.
+  await expect(page).not.toHaveURL(/picc=/)
+
+  await usage.click()
+  await page.getByRole("option").nth(1).click()
+  const stored = async () => (await visit.get()).data()!.persons[0].usageType
+  await expect.poll(stored).not.toBe("regular")
+
+  const chosen = await usage.textContent()
+
+  await visit.update({ persons: [person], usageType: "regular" })
+  await expect(usage).not.toHaveText(chosen!)
+  expect(await stored()).toBe("regular")
+})
+
 test("the wall is there before the page's code", async ({ page }) => {
   await page.route("**/src/main.tsx", () => {})
-  await page.goto("/checkin?kiosk&picc=a&cmac=b&wall", { waitUntil: "commit" })
+  await page.goto("/checkin?kiosk&picc=a&cmac=b&wall=f6edd8", { waitUntil: "commit" })
   await expect(page.locator("#root")).toBeAttached()
-  await expect.poll(() => paintedAt(page, 640, 100)).toEqual([77, 189, 198])
+  await expect.poll(() => paintedAt(page, 640, 100)).toEqual([246, 237, 216])
   expect(await paintedAt(page, 640, 700)).toEqual([255, 255, 255])
 })
 
@@ -598,6 +640,33 @@ test.describe("screenshots", () => {
     await tap(page)
     await shoot(page, "greeting-wimpel.png")
   })
+
+  for (const layout of ["standard", "wimpel"] as const) {
+    test(`the text ends before the picture: ${layout}`, async ({ page }) => {
+      await withGreeting(page, {
+        layout,
+        title: "Guete Morge, Maximilian-Alexander!",
+        line: "Hüt isch en guete Tag zum öppis Neus usprobiere, und wenn's nöd klappt, chunsch morn eifach nomal verbi.",
+        illustrationSvg: PICTURE,
+        howto: null,
+      })
+      await tap(page)
+      await expect(greetingWall(page)).toBeVisible(ARRIVES)
+      await expect(greetingWall(page).locator(".gst-art img")).toBeVisible(ARRIVES)
+      await page.evaluate(() => document.fonts.ready)
+      const gap = await page.evaluate(() => {
+        const text = document.createRange()
+        text.selectNodeContents(document.querySelector(".gst-text")!)
+        const right = Math.max(
+          ...[...text.getClientRects()].map((rect) => rect.right),
+        )
+        const art = document.querySelector(".gst-art")!.getBoundingClientRect()
+        // No seeded picture begins further left than this (of its 320 units).
+        return art.left + (25 / 320) * art.width - right
+      })
+      expect(gap).toBeGreaterThan(20)
+    })
+  }
 
   test("a badge's first tap", async ({ page }) => {
     await resetBadge(NFC_TAG_UID, { firstTap: true })

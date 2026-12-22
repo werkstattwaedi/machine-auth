@@ -37,7 +37,8 @@ function RootLayout() {
           <KioskPcGate>
             <Outlet />
           </KioskPcGate>
-          <Toaster {...TOASTS_ABOVE_FOOTER} />
+          {/* In the app's font; sonner brings the system's. */}
+          <Toaster {...TOASTS_ABOVE_FOOTER} className="toaster group font-body!" />
           <ClientVersionGate />
           <MarkerIO app="checkout" />
         </KioskElevationProvider>

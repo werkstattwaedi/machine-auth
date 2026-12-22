@@ -56,6 +56,9 @@ export interface KioskSessionState {
    * while the money still moves.
    */
   paymentInProgress: boolean
+  /** The running visit's screen holds something not stored yet: a person's
+   * line not filled in, or a write still on its way. */
+  unsaved?: boolean
   /**
    * The greeting's "Besuch starten" is filling, or a start is in flight. A
    * badge tap then starts this visit first (`startPendingVisit`) and
@@ -69,8 +72,10 @@ export interface KioskSessionState {
    * believe their visit started.
    */
   onCheckinScreen: boolean
-  /** The greeting's wall is up: the next badge's page starts with it too. */
+  /** The greeting's wall is up. */
   onGreeting: boolean
+  /** Its colour, for the next badge's page to start with it too. */
+  wall?: string
   /** First name of the identified visitor, for the switch copy. */
   holderFirstName: string | null
 }
@@ -78,7 +83,7 @@ export interface KioskSessionState {
 /** The part of the session snapshot that the greeting or /checkin adds. */
 export type CheckinScreenState = Pick<
   KioskSessionState,
-  "autoStartPending" | "onCheckinScreen" | "onGreeting" | "holderFirstName"
+  "autoStartPending" | "onCheckinScreen" | "onGreeting" | "wall" | "holderFirstName"
 >
 
 type WizardSessionState = Omit<KioskSessionState, keyof CheckinScreenState>

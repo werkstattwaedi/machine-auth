@@ -9,7 +9,8 @@
  *
  * Purely driven by `phase`. The usual ways through it:
  *
- *   idle → loading → greeting → leaving → idle        visit started
+ *   idle → loading → greeting → bare                  visit started
+ *                        new page: bare → leaving → idle
  *                    greeting → visit → idle          «Zu meinem Besuch»
  *                    greeting → switching → greeting  second badge (KIO-6)
  *          loading → card → idle                      a visit is running
@@ -35,6 +36,7 @@ export type GreetingWallPhase =
   | "loading"
   | "greeting"
   | "switching"
+  | "bare"
   | "visit"
   | "card"
   | "leaving"
@@ -48,6 +50,8 @@ export const GREETING_WALL_TIMING = {
   artDelay: 130,
   /** Everything has arrived: the countdown may start. */
   greeting: 420,
+  /** Only the wall is left: the page may be replaced. */
+  bare: 200,
   /** The wall is back in the badge field and gone. */
   leaving: 510,
   /** The page covers the wall. */
@@ -58,10 +62,15 @@ export const GREETING_WALL_TIMING = {
   startedHold: 250,
 } as const
 
+/** `idle` after `visit`, in greeting-wall.css. */
+const STRIP_FADE_MS = 220
+
 export interface GreetingWallProps {
   phase: GreetingWallPhase
   /** Taken over on entering `greeting`; may be null in every other phase. */
   greeting: KioskGreeting | null
+  /** The wall's colour as long as there is no greeting. */
+  tint?: string
   /** One per tap: a new one replaces the content (and restarts the picture)
    * even when the same person gets the same greeting. */
   greetingKey: string
@@ -76,7 +85,7 @@ export interface GreetingWallProps {
   onPhaseEnd?: (phase: MovingPhase) => void
 }
 
-type MovingPhase = "greeting" | "leaving" | "visit" | "card"
+export type MovingPhase = "greeting" | "bare" | "leaving" | "visit" | "card"
 
 function isMoving(phase: GreetingWallPhase): phase is MovingPhase {
   return phase in GREETING_WALL_TIMING
@@ -85,6 +94,7 @@ function isMoving(phase: GreetingWallPhase): phase is MovingPhase {
 export function GreetingWall({
   phase,
   greeting,
+  tint,
   greetingKey,
   field,
   card,
@@ -148,6 +158,15 @@ export function GreetingWall({
   }, [phase, greetingKey])
 
   const wallIsUp = isWallUp(phase)
+  // The page's own header lies under a strip of wall that is still fading.
+  const [headerStays, setHeaderStays] = useState(false)
+  if (phase === "visit" && !headerStays) setHeaderStays(true)
+  const headerFades = headerStays && phase !== "visit"
+  useEffect(() => {
+    if (!headerFades) return
+    const timer = setTimeout(() => setHeaderStays(false), STRIP_FADE_MS)
+    return () => clearTimeout(timer)
+  }, [headerFades])
   const verifying = phase === "loading" || phase === "switching"
 
   return (
@@ -157,7 +176,7 @@ export function GreetingWall({
       data-testid="greeting-wall"
       data-phase={phase}
       data-via={trail.via}
-      style={tintStyle(shown?.greeting ?? null)}
+      style={tintStyle(shown?.greeting ?? (tint ? { tint } : null))}
     >
       <div className="gst-bench" />
       <div className="gst-wall" />
@@ -172,11 +191,11 @@ export function GreetingWall({
         />
       )}
       <Loader className="gst-loader" />
-      <Loader className="gst-loader gst-loader-big" />
+      <Loader className="gst-loader gst-loader-next" />
       <div role="status" className="sr-only">
         {verifying && "Badge erkannt. Deine Daten werden geladen."}
       </div>
-      {wallIsUp && <GreetingHeader menu={menu} />}
+      {(wallIsUp || headerStays) && <GreetingHeader menu={menu} />}
     </div>
   )
 }
