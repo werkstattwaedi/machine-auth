@@ -8,7 +8,7 @@ Merged on 2026-12-21 from three sessions: the plan, the UI and the artwork. This
 | `kiosk-welcome/greetings/greetings.json` | Greeting catalog v4: the seed for Firestore: 45 rules with 72 texts, 28 pictures |
 | `kiosk-welcome/prototype/motive.html` | The pictures (https://claude.ai/artifact/6onMbzwvFjo9Nw9nF5fRko). Source of the motif code |
 | `kiosk-welcome/prototype/ablauf.html` | The playable flow from the start screen and back (https://claude.ai/artifact/TzTMCZk5U8jKC2dKnzeyo9) |
-| `kiosk-welcome/prototype/editor.html` | The admin editor, clickable mockup (https://claude.ai/artifact/XxJEa6qbRkgoPrXYYG6AYb), agreed 2026-12-21. Built from `editor.src.html` with `build-editor.py <lucide-react icons dir>` |
+| `kiosk-welcome/prototype/editor.src.html` | The admin editor, clickable mockup (https://claude.ai/artifact/XxJEa6qbRkgoPrXYYG6AYb), agreed 2026-12-21. `build-editor.py <lucide-react icons dir>` builds the page from it |
 | `kiosk-welcome/prototype/layout.html` | The layout comparison, Werkbank chosen (https://claude.ai/artifact/P8WNLhG6arSjjZo9YJid4R) |
 
 `ablauf.html` and `layout.html` carry a copy of the motif code (first motif `<style>` and `<script>`). After changing a picture in `motive.html`, replace both blocks there too.
