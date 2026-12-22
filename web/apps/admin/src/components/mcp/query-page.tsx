@@ -74,7 +74,9 @@ function Query({ initial }: { initial: McpQueryPage }) {
   return (
     <div className="max-w-4xl">
       <PageHeader title={page.title} />
-      <p className="mb-6 text-sm text-muted-foreground">{page.description}</p>
+      {(!page.result || picking) && (
+        <p className="mb-6 text-sm text-muted-foreground">{page.description}</p>
+      )}
       {page.result && !picking ? (
         <div className="space-y-6">
           <div
@@ -90,7 +92,12 @@ function Query({ initial }: { initial: McpQueryPage }) {
           <Card>
             <CardContent className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="font-heading text-lg font-bold">{page.result.filledWith}</h2>
+                <div className="min-w-0">
+                  <h2 className="font-heading text-lg font-bold">{page.result.filledWith}</h2>
+                  <p className="text-sm text-muted-foreground wrap-anywhere">
+                    {page.result.filledWithEmail}
+                  </p>
+                </div>
                 <Button variant="outline" size="sm" onClick={() => setPicking(true)}>
                   Andere Person wählen
                 </Button>

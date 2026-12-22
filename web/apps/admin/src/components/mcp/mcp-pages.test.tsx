@@ -254,6 +254,7 @@ const FILLED: McpQueryPage = {
   ...QUERY,
   result: {
     filledWith: "Zoë Müller",
+    filledWithEmail: "zoe@example.com",
     table: {
       columns: [{ label: "Rechnung" }, { label: "Betrag", align: "right" }],
       rows: [[[{ text: "RE-1", real: true }], []]],

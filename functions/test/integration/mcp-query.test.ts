@@ -739,6 +739,7 @@ describe("MCP queries (integration)", function () {
       expect(result.text).not.to.match(/Erika|Muster|member1/);
 
       expect(shown!.result!.filledWith).to.equal("Erika Muster");
+      expect(shown!.result!.filledWithEmail).to.contain("@");
       // The record's own column is left out: it would repeat the number.
       expect(cells(shown!)).to.deep.equal([
         ["RE-4200001", "12.50", "Erika Muster"],

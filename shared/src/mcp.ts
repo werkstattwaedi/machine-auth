@@ -125,6 +125,8 @@ export interface McpQueryPage {
 export interface McpQueryPageResult {
   /** Who the person chose. */
   filledWith: string
+  /** Tells two people of the same name apart. */
+  filledWithEmail: string | null
   table: McpTable
 }
 

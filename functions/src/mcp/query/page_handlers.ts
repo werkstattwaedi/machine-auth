@@ -58,7 +58,15 @@ async function queryPage(query: PersonQuery, access: AccountAccess): Promise<Mcp
   const truncated = result.more || result.incomplete;
   const table = await tableForPage(prepared, result.docs, codec, check, { truncated });
   const [name] = await resolveTexts([codec.record(person.path)!], codec, check);
-  return { ...page, result: { filledWith: name[0].text, table } };
+  const email = (await person.get()).get("email");
+  return {
+    ...page,
+    result: {
+      filledWith: name[0].text,
+      filledWithEmail: typeof email === "string" ? email : null,
+      table,
+    },
+  };
 }
 
 export const mcpQueryHandlers: McpHandlers<McpQueryMethod> = {

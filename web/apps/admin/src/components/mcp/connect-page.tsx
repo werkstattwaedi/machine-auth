@@ -131,7 +131,7 @@ function Approval({ request }: { request: McpAuthRequestInfo }) {
 
           <div
             role="note"
-            className="flex items-start gap-3 rounded-md bg-oww-gold-light p-3 text-sm text-oww-gold-text-muted"
+            className="flex items-start gap-3 rounded-md bg-oww-gold-light p-3 text-sm text-foreground"
           >
             <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
             <div className="space-y-2">
@@ -148,6 +148,11 @@ function Approval({ request }: { request: McpAuthRequestInfo }) {
             </div>
           </div>
 
+          {step === "google" && (
+            <p role="status" className="text-sm">
+              Bestätige noch mit Google, dass du es bist.
+            </p>
+          )}
           {step === "link" && (
             <p role="status" className="text-sm">
               Dein OWW-Konto ist noch nicht mit Google verknüpft.

@@ -560,7 +560,8 @@ export function registerTools(server: McpServer, { principal, config }: McpToolC
         "Saves a page of text and tables and returns a link to it. Write handles where names or " +
         "other hidden values belong; the page replaces each with the current real value, for " +
         "signed-in people who may see it. You don't get to see the page. Text is shown as it is: " +
-        "no Markdown, HTML, links or images. The page disappears with the session.",
+        "no Markdown, HTML, links or images. So format it for people: German column labels, " +
+        "dates like 17.09.2026, amounts like 126.50. The page disappears with the session.",
       inputSchema: z.object({
         session: z.string().max(64).describe("The session the handles come from."),
         title: z.string().min(1).max(200),
