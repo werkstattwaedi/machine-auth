@@ -10,6 +10,7 @@ import { Badge } from "@modules/components/ui/badge"
 import { PageLoading } from "@modules/components/page-loading"
 import { EmptyState } from "@modules/components/empty-state"
 import { FileText } from "lucide-react"
+import { changedFields, entryName } from "@/lib/audit-entry"
 
 interface AuditLogPanelProps {
   /** Filter by collection name */
@@ -59,6 +60,7 @@ export function AuditLogPanel({ collection: filterCollection, docId: filterDocId
             {OPERATION_LABELS[entry.operation] ?? entry.operation}
           </Badge>
           <div className="flex-1 min-w-0">
+            {entryName(entry) && <span className="mr-2 text-xs">{entryName(entry)}</span>}
             <span className="font-mono text-xs text-muted-foreground">
               {entry.collection}/{entry.docId}
             </span>
@@ -80,13 +82,6 @@ export function AuditLogPanel({ collection: filterCollection, docId: filterDocId
 }
 
 function renderChangedFields(before: Record<string, unknown>, after: Record<string, unknown>): string {
-  const changed: string[] = []
-  const allKeys = new Set([...Object.keys(before), ...Object.keys(after)])
-  for (const key of allKeys) {
-    if (key === "modifiedBy" || key === "modifiedAt") continue
-    if (JSON.stringify(before[key]) !== JSON.stringify(after[key])) {
-      changed.push(key)
-    }
-  }
+  const changed = changedFields(before, after)
   return changed.length > 0 ? `Geändert: ${changed.join(", ")}` : "Keine Änderungen"
 }

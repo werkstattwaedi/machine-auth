@@ -11,6 +11,7 @@ import {
   ClipboardList,
   Cpu,
   FileText,
+  Hand,
   History,
   Package,
   Receipt,
@@ -33,6 +34,7 @@ const navItems: AuthenticatedLayoutNavItem[] = [
   { to: "/invoices", label: "Rechnungen", icon: Receipt },
   { to: "/visits", label: "Besuche", icon: ClipboardList },
   { to: "/usages", label: "Nutzungen", icon: History },
+  { to: "/greetings", label: "Grüsse", icon: Hand },
   { to: "/audit", label: "Audit-Log", icon: FileText },
   // What runs where right now (ADR-0045 phase 3).
   { to: "/versions", label: "Versionen", icon: Server },

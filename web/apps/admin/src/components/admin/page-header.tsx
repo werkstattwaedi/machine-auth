@@ -14,8 +14,8 @@ interface PageHeaderProps {
 
 export function PageHeader({ title, backTo, backLabel, action }: PageHeaderProps) {
   return (
-    <div className="flex items-center justify-between mb-8">
-      <div className="flex items-center gap-3">
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 mb-8">
+      <div className="flex min-w-0 items-center gap-3">
         {backTo && (
           <Link
             to={backTo}
@@ -25,7 +25,7 @@ export function PageHeader({ title, backTo, backLabel, action }: PageHeaderProps
             <span className="sr-only">{backLabel ?? "Zurück"}</span>
           </Link>
         )}
-        <h1 className="text-2xl font-bold">
+        <h1 className="min-w-0 text-2xl font-bold wrap-anywhere">
           <span className="decoration-cog-teal underline decoration-2 underline-offset-6">
             {title}
           </span>
