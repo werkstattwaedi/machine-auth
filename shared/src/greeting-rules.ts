@@ -234,7 +234,7 @@ const CONDITIONS: {
   dayNumber: {
     isValid: (value): value is number[] =>
       isIntegerList(value, 1, MAX_GREETING_DAY_NUMBER, 50),
-    hint: "Mindestens eine ganze Zahl ab 1 angeben",
+    hint: "Ganze Zahlen von 1 bis 10'000 angeben",
     matches: (value, ctx) => value.includes(ctx.dayNumber),
     describe: (value) => `${anyOf(value.map((n) => `${n}.`))} Tag in der Werkstatt`,
   },
