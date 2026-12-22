@@ -7,7 +7,7 @@
 // the upload's channel). Unmatched payments stay listed for manual
 // handling.
 
-import { createFileRoute } from "@tanstack/react-router"
+import { createFileRoute, Link } from "@tanstack/react-router"
 import { useMemo, useState } from "react"
 import { orderBy, limit } from "firebase/firestore"
 import { useCollection } from "@modules/lib/firestore"
@@ -26,6 +26,7 @@ import { BulkBar } from "@/components/admin/bulk-bar"
 import { StatCards } from "@/components/admin/stat-cards"
 import {
   matchStatement,
+  PAID_VIA_OF_STATEMENT,
   parseStatementFile,
   type MatchResult,
   type ParsedStatement,
@@ -101,12 +102,14 @@ function StatementImportPage() {
           referenceNumber: b.referenceNumber,
           amount: b.amount ?? 0,
           paid: !!b.paidAt,
+          paidVia: b.paidVia,
           cancelled: !!b.cancelledAt,
           supersededByReference: successor
             ? formatBillReference(successor)
             : null,
         }
       }),
+      parsed.kind,
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [parsed, bills])
@@ -134,7 +137,7 @@ function StatementImportPage() {
     if (!result || !parsed || !canBook) return
     // The upload's channel decides the booked payment method: bank
     // exports book as e-banking, RaiseNow (TWINT) exports as raisenow.
-    const paidVia = parsed.kind === "raisenow" ? "raisenow" : "ebanking"
+    const paidVia = PAID_VIA_OF_STATEMENT[parsed.kind]
     try {
       if (result.matched.length > 0) {
         // Chunks past the server's per-call cap — a statement covering a
@@ -256,6 +259,11 @@ function StatementImportPage() {
               },
               { label: "Bereits bezahlt", value: result.alreadyPaid.length },
               {
+                label: "Doppelt bezahlt",
+                value: result.paidTwice.length,
+                tone: result.paidTwice.length ? "text-destructive" : undefined,
+              },
+              {
                 label: "Storniert",
                 value: result.cancelledBill.length,
                 tone: result.cancelledBill.length ? "text-destructive" : undefined,
@@ -332,6 +340,51 @@ function StatementImportPage() {
                               zugeordnet
                             </Badge>
                           )}
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })}
+                </TableBody>
+              </Table>
+            </Card>
+          )}
+
+          {result.paidTwice.length > 0 && (
+            <Card className="px-4 py-2" data-testid="paid-twice">
+              <h3 className="px-2 pt-3 text-sm font-semibold text-destructive">
+                Doppelt bezahlt — prüfen und rückerstatten
+              </h3>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Einzahler</TableHead>
+                    <TableHead>Rechnung</TableHead>
+                    <TableHead>Valuta</TableHead>
+                    <TableHead className="text-right">Betrag</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {result.paidTwice.map((m, i) => {
+                    const bill = bills.find((b) => b.id === m.bill.id)
+                    return (
+                      <TableRow key={i}>
+                        <TableCell>{m.entry.debtorName ?? "–"}</TableCell>
+                        <TableCell className="font-mono text-xs">
+                          <Link
+                            to="/invoices/$billId"
+                            params={{ billId: m.bill.id }}
+                            className="underline"
+                          >
+                            {bill ? formatBillReference(bill) : m.bill.id}
+                          </Link>
+                        </TableCell>
+                        <TableCell className="tabular-nums">
+                          {m.entry.bookingDateMs
+                            ? formatDate(Timestamp.fromMillis(m.entry.bookingDateMs))
+                            : "–"}
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {formatCHF(m.entry.amount)}
                         </TableCell>
                       </TableRow>
                     )

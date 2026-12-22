@@ -1,7 +1,7 @@
 // Copyright Offene Werkstatt Wädenswil
 // SPDX-License-Identifier: MIT
 
-import type { StatementPeriod } from "@oww/shared"
+import type { AdminPaidVia, PaidVia, StatementPeriod } from "@oww/shared"
 
 /**
  * Client-side statement parsing + matching for the Rechnungen statement
@@ -30,6 +30,12 @@ export interface StatementEntry {
 
 /** Which channel the statement covers — determines the booked `paidVia`. */
 export type StatementKind = "camt" | "raisenow"
+
+/** What a statement's payments are booked as. */
+export const PAID_VIA_OF_STATEMENT: Readonly<Record<StatementKind, AdminPaidVia>> = {
+  camt: "ebanking",
+  raisenow: "raisenow",
+}
 
 /** Statement-level metadata + credit entries. */
 export interface ParsedStatement {
@@ -308,6 +314,8 @@ export interface MatchableBill {
   referenceNumber: number
   amount: number
   paid: boolean
+  /** How a paid bill's money came; missing on old ones. */
+  paidVia?: PaidVia | null
   /** Voided by an admin (ADR-0042); a payment on it needs manual booking. */
   cancelled?: boolean
   /** Display reference of the corrected re-issue, when one exists. */
@@ -327,6 +335,12 @@ export interface MatchResult {
   /** Payments whose bill is already marked paid (re-imported statement). */
   alreadyPaid: StatementMatch[]
   /**
+   * Payments on a bill whose money already came another way (online by
+   * Wallee, say): paid twice, to be refunded. Wallee's side can't alert this
+   * when its payment was first (ADR-0055), so the import is where it shows.
+   */
+  paidTwice: StatementMatch[]
+  /**
    * Payments needing manual handling: no usable/known reference, or a
    * second payment referencing a bill already matched by an earlier
    * entry (double payment — booking it would silently vanish).
@@ -343,12 +357,14 @@ export interface MatchResult {
 export function matchStatement(
   entries: StatementEntry[],
   bills: MatchableBill[],
+  kind: StatementKind,
 ): MatchResult {
   const byReference = new Map(bills.map((b) => [b.referenceNumber, b]))
   const matchedBillIds = new Set<string>()
   const result: MatchResult = {
     matched: [],
     alreadyPaid: [],
+    paidTwice: [],
     unmatched: [],
     cancelledBill: [],
   }
@@ -371,8 +387,8 @@ export function matchStatement(
     if (bill.cancelled) {
       result.cancelledBill.push(match)
     } else if (bill.paid) {
-
-      result.alreadyPaid.push(match)
+      const sameChannel = !bill.paidVia || bill.paidVia === PAID_VIA_OF_STATEMENT[kind]
+      ;(sameChannel ? result.alreadyPaid : result.paidTwice).push(match)
     } else if (matchedBillIds.has(bill.id)) {
       // Same invoice paid twice within one statement: only the first
       // payment books; surface the duplicate for the treasurer instead

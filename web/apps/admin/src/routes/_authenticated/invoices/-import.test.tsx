@@ -74,6 +74,13 @@ describe("statement import", () => {
     )
   })
 
+  it("shows a bank payment on a bill already paid online as paid twice", async () => {
+    bills = [{ ...bills[0], paidAt: new Date(), paidVia: "wallee_web" }]
+    await upload(true)
+    expect(await screen.findByTestId("paid-twice")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Zahlungen buchen" })).toBeNull()
+  })
+
   it("completes a statement without a match", async () => {
     await upload(false)
     await userEvent.click(await screen.findByRole("button", { name: "Abgleich abschliessen" }))
