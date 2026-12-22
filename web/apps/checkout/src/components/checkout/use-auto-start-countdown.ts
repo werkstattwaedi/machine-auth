@@ -22,7 +22,7 @@ export const FROZEN_PERCENT = 40
 const DIALOG_SELECTOR = '[role="dialog"], [role="alertdialog"]'
 
 /** Not scroll: on the greeting screen that is never the person's doing. */
-const STOPPING_EVENTS = ["pointerdown", "keydown"] as const
+export const STOPPING_EVENTS = ["pointerdown", "keydown"] as const
 
 export interface AutoStartCountdown {
   /** True while the countdown runs (not yet fired or stopped). */

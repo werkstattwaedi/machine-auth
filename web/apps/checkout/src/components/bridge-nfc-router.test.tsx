@@ -34,7 +34,8 @@ import type { NfcTagEvent } from "@modules/lib/use-bridge"
 
 const mockNavigate = vi.fn()
 const mockLocation = { pathname: "/checkin" }
-vi.mock("@tanstack/react-router", () => ({
+vi.mock("@tanstack/react-router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/react-router")>()),
   useNavigate: () => mockNavigate,
   useLocation: () => mockLocation,
 }))
@@ -74,6 +75,11 @@ vi.mock("@modules/lib/firebase-context", () => ({
   useFirebaseAuth: () => mockAuth,
 }))
 
+let holderTokenId: string | null = null
+vi.mock("@modules/lib/token-auth", () => ({
+  getKioskTokenUser: () => (holderTokenId ? { tokenId: holderTokenId } : null),
+}))
+
 // probeTag callable — registered by default; individual tests flip it.
 const mockProbeTag = vi.fn()
 vi.mock("@modules/lib/rpc", () => ({
@@ -109,6 +115,10 @@ vi.mock("./checkout/badge-purchase-dialog", async () => {
 })
 
 import { BridgeNfcRouter, confirmTagSwitch } from "./bridge-nfc-router"
+import {
+  announceReset,
+  forgetPageReplacementForTest,
+} from "./checkout/page-replacement"
 
 const PRISTINE = {
   preservable: false,
@@ -119,6 +129,7 @@ const PRISTINE = {
   paymentInProgress: false,
   autoStartPending: false,
   onCheckinScreen: false,
+  onGreeting: false,
   holderFirstName: null as string | null,
 }
 const mockSessionState = vi.fn().mockReturnValue(PRISTINE)
@@ -147,6 +158,8 @@ afterEach(() => {
   quoteEffectVouchers.length = 0
   tagCallback = null
   mockAuth.currentUser = null
+  holderTokenId = null
+  forgetPageReplacementForTest()
   mockLocation.pathname = "/checkin"
 })
 
@@ -661,7 +674,99 @@ describe("BridgeNfcRouter — kiosk check-in switch rules (issue #732)", () => {
   })
 })
 
+describe("a tap whose lookup is answered later than something else happens", () => {
+  const replace = vi.fn()
+  const greeted = {
+    ...PRISTINE,
+    identified: true,
+    holderFirstName: "Andrea",
+    onGreeting: true,
+  }
+  beforeEach(() => {
+    vi.stubGlobal("location", { ...window.location, replace })
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    replace.mockReset()
+  })
+  const settle = () => act(() => new Promise((resolve) => setTimeout(resolve)))
+
+  it("asks when the countdown was left for the check-in meanwhile", async () => {
+    mockSessionState
+      .mockReturnValueOnce({ ...greeted, autoStartPending: true })
+      .mockReturnValue({ ...greeted, onGreeting: false, onCheckinScreen: true })
+    render(<BridgeNfcRouter />)
+    tap(TAG_URL)
+    expect(await screen.findByRole("alertdialog")).toBeTruthy()
+    expect(mockStartPendingVisit).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["counting down", { autoStartPending: true }],
+    ["stopped, or a first badge", { onCheckinScreen: true }],
+  ])("ignores the greeted badge itself: %s", async (_name, over) => {
+    holderTokenId = "t1"
+    mockSessionState.mockReturnValue({ ...greeted, ...over })
+    render(<BridgeNfcRouter />)
+    tap(TAG_URL)
+    await settle()
+    expect(mockProbeTag).toHaveBeenCalledOnce()
+    expect(mockStartPendingVisit).not.toHaveBeenCalled()
+    expect(screen.queryByRole("alertdialog")).toBeNull()
+    expect(replace).not.toHaveBeenCalled()
+  })
+
+  // The wipe has signed the last person out already: the page looks unused.
+  it("during a reset: a page of its own, which tells whose visit started", async () => {
+    holderTokenId = "t0"
+    announceReset({ startedHint: "Andrea" })
+    holderTokenId = null
+    render(<BridgeNfcRouter />)
+    tap(TAG_URL)
+    await vi.waitFor(() =>
+      expect(replace).toHaveBeenCalledExactlyOnceWith(
+        "/checkin?kiosk=&picc=PICC1&cmac=CMAC1&started=Andrea",
+      ),
+    )
+    expect(mockNavigate).not.toHaveBeenCalled()
+  })
+
+  it("during the reset of that very badge: nothing", async () => {
+    holderTokenId = "t1"
+    announceReset({ triedHint: "Andrea" })
+    holderTokenId = null
+    render(<BridgeNfcRouter />)
+    tap(TAG_URL)
+    await settle()
+    expect(replace).not.toHaveBeenCalled()
+    expect(mockNavigate).not.toHaveBeenCalled()
+  })
+})
+
 describe("confirmTagSwitch", () => {
+  it("leaves the page to a newer badge", async () => {
+    const reload = vi.fn()
+    const resetSession = vi.fn().mockResolvedValue(undefined)
+    await Promise.all(
+      ["P2", "P3"].map((picc) =>
+        confirmTagSwitch({ tag: { picc, cmac: "C" }, resetSession, reload }),
+      ),
+    )
+    expect(reload).toHaveBeenCalledExactlyOnceWith(
+      "/checkin?kiosk=&picc=P3&cmac=C",
+    )
+  })
+
+  it("marks a badge's digits as text", async () => {
+    const reload = vi.fn()
+    await confirmTagSwitch({
+      tag: { picc: "a1", cmac: "12345678901234e5" },
+      resetSession: vi.fn().mockResolvedValue(undefined),
+      reload,
+    })
+    expect(reload.mock.lastCall![0]).toContain("cmac=%2212345678901234e5%22")
+  })
+
   it("carries the started hint into the reload target", async () => {
     const reload = vi.fn()
     await confirmTagSwitch({

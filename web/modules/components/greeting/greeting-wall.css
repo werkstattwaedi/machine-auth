@@ -346,3 +346,9 @@ html:has(.gst-overlay:not([data-phase="idle"])) {
     transition-delay: 0s !important;
   }
 }
+
+/* A start that failed is told by a toast, at the bottom right: above the
+   footer, not on top of the button to try again with. */
+body:has(.gst-overlay[data-phase="greeting"]) [data-sonner-toaster] {
+  --offset-bottom: 106px !important;
+}

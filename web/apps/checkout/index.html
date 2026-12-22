@@ -12,6 +12,8 @@
       /* A second badge tapped over the greeting's wall loads this page anew
          (#872): paint the wall at once, so that it seems to stay. */
       html.greeting-wall-first {
+        /* Nothing on the page yet: without a height there is nothing to paint. */
+        min-height: 100vh;
         background: linear-gradient(#4dbdc6 66.667%, #fff 0);
       }
     </style>
