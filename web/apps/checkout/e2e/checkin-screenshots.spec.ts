@@ -167,6 +167,16 @@ test.describe("Check-in step screenshots", () => {
     // Wait for billing address fields to appear
     await expect(person1.getByText("Rechnungsadresse")).toBeVisible()
     await settleLayout(page)
+    if (isMobile) {
+      // Unfolding the address may shift the page by a few pixels.
+      // "Firma" now also labels an address field.
+      await firma
+        .first()
+        .evaluate((el) =>
+          el.scrollIntoView({ block: "center", behavior: "instant" }),
+        )
+      await settleLayout(page)
+    }
 
     await expect(page).toHaveScreenshot("checkin-two-persons-company.png")
   })
@@ -244,7 +254,10 @@ test.describe("Check-in step screenshots", () => {
     await expect(page).toHaveScreenshot("checkin-logged-in.png")
   })
 
-  test("two persons scrolled — sticky nav bar at bottom", async ({ page }) => {
+  test("two persons scrolled — sticky nav bar at bottom", async ({
+    page,
+    isMobile,
+  }) => {
     await goToCheckin(page)
     await openGuestSection(page)
 
@@ -254,6 +267,16 @@ test.describe("Check-in step screenshots", () => {
 
     // Scroll down so content above the fold is visible and sticky nav is at bottom
     await page.evaluate(() => window.scrollBy(0, 300))
+    if (isMobile) {
+      // Where the click left the page varies by a few pixels.
+      await settleLayout(page)
+      await page
+        .getByRole("heading", { name: "Person 2" })
+        .evaluate((el) =>
+          el.scrollIntoView({ block: "center", behavior: "instant" }),
+        )
+      await settleLayout(page)
+    }
 
     // Capture viewport only — shows sticky buttons anchored to viewport bottom
     await expect(page).toHaveScreenshot("checkin-scrolled-sticky-nav.png")
