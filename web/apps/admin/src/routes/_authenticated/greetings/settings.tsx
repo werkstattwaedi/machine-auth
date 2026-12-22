@@ -22,6 +22,7 @@ import { QueryError } from "@modules/components/query-error"
 import { Input } from "@modules/components/ui/input"
 import { Label } from "@modules/components/ui/label"
 import { Textarea } from "@modules/components/ui/textarea"
+import { cn } from "@modules/lib/utils"
 import { ActionButton, HintText } from "@/components/admin/hint"
 import { ConflictNotice, UnsavedChangesGuard } from "@/components/greeting/edit-guards"
 import { useEditorName } from "@/components/greeting/use-editor-name"
@@ -127,14 +128,18 @@ function SettingsForm({
         </ActionButton>
       }
     >
-      <UnsavedChangesGuard dirty={form.dirty} />
+      <UnsavedChangesGuard dirty={form.dirty} saving={save.loading} />
       {form.conflict && (
         <ConflictNotice
           message={`${editorName} hat die Einstellungen inzwischen geändert.`}
           onTakeStored={form.takeStored}
         />
       )}
-      <div className="grid max-w-[760px] gap-4">
+      <div
+        // What is typed during a save would be neither saved nor kept.
+        inert={save.loading}
+        className={cn("grid max-w-[760px] gap-4", save.loading && "opacity-60")}
+      >
         <Section title="Anleitung für Neue">
           <Textarea
             rows={3}

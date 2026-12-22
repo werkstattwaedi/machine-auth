@@ -236,9 +236,11 @@ export const CONDITION_DEFAULTS: { [K in keyof GreetingWhen]-?: NonNullable<Gree
  */
 export function isEditableCondition(key: string, value: unknown): boolean {
   if (greetingConditionProblem(key, value) === null) return true
-  if (key === "weekday" || key === "dayNumber") {
-    return Array.isArray(value) && value.every((v) => Number.isInteger(v) && v >= 1)
-      && (key === "dayNumber" || value.every((v) => v <= 7))
+  if (key === "weekday") {
+    return Array.isArray(value) && value.every((v) => Number.isInteger(v) && v >= 1 && v <= 7)
+  }
+  if (key === "dayNumber") {
+    return Array.isArray(value) && value.every((v) => typeof v === "number")
   }
   if (key === "hour") {
     return (
@@ -250,9 +252,13 @@ export function isEditableCondition(key: string, value: unknown): boolean {
   return false
 }
 
+/**
+ * The numbers as typed, NaN for what is none: it stays in the draft, so that
+ * the rule check refuses it instead of "10.5" quietly becoming 10 and 5.
+ */
 export function parseDayNumbers(input: string): number[] {
-  const numbers = input.split(/[^0-9]+/).filter(Boolean).map(Number)
-  return [...new Set(numbers)].filter((n) => n > 0)
+  const entries = input.replace(/(\d)['’](?=\d)/g, "$1").split(/[\s,;]+/).filter(Boolean)
+  return [...new Set(entries.map((entry) => (/^\d+$/.test(entry) ? Number(entry) : NaN)))]
 }
 
 export function toggleWeekday(weekdays: number[], day: number): number[] {
@@ -347,6 +353,11 @@ export interface RankGroup<T> {
   rules: T[]
 }
 
+/** For sorting; a malformed stored doc may lack its name. */
+export function byName(a: { name: string }, b: { name: string }): number {
+  return String(a.name ?? "").localeCompare(String(b.name ?? ""), "de-CH", { numeric: true })
+}
+
 /** By rank, then by name; a rank this build doesn't know still gets a group. */
 export function groupByRank<T extends ListedRule>(rules: readonly T[]): RankGroup<T>[] {
   const byRank = new Map<number, T[]>()
@@ -358,9 +369,7 @@ export function groupByRank<T extends ListedRule>(rules: readonly T[]): RankGrou
     .map(([rank, group]) => ({
       rank,
       label: GREETING_RANKS[rank] ?? `Vorrang ${rank}`,
-      rules: group.sort((a, b) =>
-        String(a.name).localeCompare(String(b.name), "de-CH", { numeric: true }),
-      ),
+      rules: group.sort(byName),
     }))
 }
 

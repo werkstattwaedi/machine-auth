@@ -13,16 +13,24 @@ import { useGreetingContent, type StoredRule } from "@/components/greeting/use-g
 import { GreetingEditor } from "@/components/greeting/greeting-editor"
 import { useGreetingCall } from "@/components/greeting/use-greeting-call"
 import { ruleToDraft, unknownRuleReason } from "@/lib/greeting-draft"
+import { useMounted } from "@/lib/use-mounted"
 
 export const Route = createFileRoute("/_authenticated/greetings/$ruleId")({
   component: function RulePage() {
     const { ruleId } = Route.useParams()
+    const [reloads, setReloads] = useState(0)
     // Keyed: the editor's state belongs to one rule.
-    return <Rule key={ruleId} id={ruleId} />
+    return (
+      <Rule
+        key={`${ruleId} ${reloads}`}
+        id={ruleId}
+        onReload={() => setReloads((n) => n + 1)}
+      />
+    )
   },
 })
 
-function Rule({ id }: { id: string }) {
+function Rule({ id, onReload }: { id: string; onReload: () => void }) {
   const { rules } = useGreetingContent()
   const stored = rules.find((rule) => rule.id === id)
   // What the editing began with: the rule may be deleted elsewhere meanwhile,
@@ -39,12 +47,13 @@ function Rule({ id }: { id: string }) {
     )
   }
   if (!initial) return <UnreadableRule rule={opened} />
-  return <GreetingEditor id={id} initial={initial} stored={stored} />
+  return <GreetingEditor id={id} initial={initial} stored={stored} onReload={onReload} />
 }
 
 /** A doc the form has no fields for (ADM-24): it can only be deleted. */
 function UnreadableRule({ rule }: { rule: StoredRule }) {
   const navigate = useNavigate()
+  const mounted = useMounted()
   const [confirming, setConfirming] = useState(false)
   const remove = useGreetingCall<{ id: string }>("deleteGreetingRule", {
     errorMessage: "Gruss konnte nicht gelöscht werden",
@@ -88,7 +97,9 @@ function UnreadableRule({ rule }: { rule: StoredRule }) {
         onConfirm={() =>
           void remove
             .call({ id: rule.id })
-            .then(() => navigate({ to: "/greetings" }))
+            .then(() => {
+              if (mounted.current) void navigate({ to: "/greetings" })
+            })
             .catch(() => {})
         }
       />

@@ -1,7 +1,7 @@
 // Copyright Offene Werkstatt Wädenswil
 // SPDX-License-Identifier: MIT
 
-import { useMemo, type ReactNode } from "react"
+import { useMemo, useState, type ReactNode } from "react"
 import { useDb } from "@modules/lib/firebase-context"
 import { useCollection } from "@modules/lib/firestore"
 import {
@@ -10,6 +10,7 @@ import {
 } from "@modules/lib/firestore-helpers"
 import { PageLoading } from "@modules/components/page-loading"
 import { QueryError } from "@modules/components/query-error"
+import { byName } from "@/lib/greeting-draft"
 import { GreetingContentContext } from "./use-greeting-content"
 
 /**
@@ -25,15 +26,21 @@ export function GreetingContentProvider({ children }: { children: ReactNode }) {
       rules: rules.data,
       illustrations: new Map(
         [...pictures.data]
-          .sort((a, b) => a.name.localeCompare(b.name, "de-CH", { numeric: true }))
+          .sort(byName)
           .map((picture) => [picture.id, picture]),
       ),
     }),
     [rules.data, pictures.data],
   )
 
-  if (rules.error || pictures.error) return <QueryError context="Grüsse" />
-  if (rules.loading || pictures.loading) return <PageLoading />
+  // Once loaded the pages stay, whatever becomes of the listeners: replacing
+  // them would throw away what is being edited.
+  const [loaded, setLoaded] = useState(false)
+  const error = rules.error || pictures.error
+  const loading = rules.loading || pictures.loading
+  if (!loaded && !error && !loading) setLoaded(true)
+  if (!loaded && error) return <QueryError context="Grüsse" />
+  if (!loaded && loading) return <PageLoading />
   return (
     <GreetingContentContext value={content}>{children}</GreetingContentContext>
   )

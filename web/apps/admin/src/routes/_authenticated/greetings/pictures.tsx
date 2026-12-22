@@ -12,6 +12,7 @@ import {
   UploadButton,
   type PickedFile,
 } from "@/components/greeting/picture-dialog"
+import { byName } from "@/lib/greeting-draft"
 
 export const Route = createFileRoute("/_authenticated/greetings/pictures")({
   component: PicturesPage,
@@ -23,7 +24,7 @@ function PicturesPage() {
   const usedBy = (id: string) => 
     rules
       .filter((rule) => rule.illustration === id)
-      .sort((a, b) => a.name.localeCompare(b.name, "de-CH", { numeric: true }))
+      .sort(byName)
   const picture = open && "id" in open ? illustrations.get(open.id) : undefined
 
   return (

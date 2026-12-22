@@ -82,7 +82,8 @@ export function TextEditor({
   }
 
   const insert = (placeholder: string) => {
-    const field = lastField.current ?? title.current
+    // The field of a layout that has since been changed is gone.
+    const field = lastField.current?.isConnected ? lastField.current : title.current
     if (!field) return
     const start = field.selectionStart ?? field.value.length
     const end = field.selectionEnd ?? start

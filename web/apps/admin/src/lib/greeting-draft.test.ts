@@ -164,8 +164,17 @@ describe("conditions", () => {
   })
 
   it("reads day numbers however they are separated", () => {
-    expect(parseDayNumbers("10, 25;50  10, 0,")).toEqual([10, 25, 50])
+    expect(parseDayNumbers("10, 25;50  10, 1'000,")).toEqual([10, 25, 50, 1000])
     expect(parseDayNumbers("")).toEqual([])
+  })
+
+  it("refuses day numbers there are none of, but lets them be corrected", () => {
+    for (const typed of ["10.5", "0", "-3", "10001", "10, zwölf", ""]) {
+      const dayNumber = parseDayNumbers(typed)
+      expect(isEditableCondition("dayNumber", dayNumber)).toBe(true)
+      expect(paths(draft({ when: { dayNumber } }))).toEqual(["when.dayNumber"])
+    }
+    expect(paths(draft({ when: { dayNumber: parseDayNumbers("10000") } }))).toEqual([])
   })
 
   it("toggles weekdays in order", () => {
@@ -221,6 +230,11 @@ describe("list", () => {
     ])
     expect(groups.map((g) => g.rank)).toEqual([1, 4, 9])
     expect(groups[1].rules.map((r) => r.name)).toEqual(["5. Besuch", "10. Besuch"])
+  })
+
+  it("sorts a doc without a name instead of failing", () => {
+    const nameless = { ...rule(), name: undefined } as unknown as GreetingRule
+    expect(groupByRank([rule(), nameless])[0].rules).toEqual([nameless, rule()])
   })
 
   it("puts every rule under exactly one topic", () => {

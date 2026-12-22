@@ -34,7 +34,7 @@ import {
   withMonthDay,
 } from "@/lib/greeting-draft"
 import { ChoiceSelect } from "./choice-select"
-import { MONTHS, SITUATIONS, WEATHERS, WEEKDAYS, WORKSHOPS, numbers } from "./choices"
+import { MONTHS, SITUATIONS, WEATHERS, WEEKDAYS, numbers, workshopChoices } from "./choices"
 
 type ConditionKey = keyof GreetingWhen
 type ConditionValue<K extends ConditionKey> = NonNullable<GreetingWhen[K]>
@@ -113,7 +113,7 @@ const CONTROLS: {
       label="Werkstatt"
       className="flex-1"
       value={value}
-      choices={WORKSHOPS}
+      choices={workshopChoices(value)}
       onChange={onChange}
     />
   ),
@@ -133,7 +133,7 @@ function DayNumberControl({
       <Input
         inputMode="numeric"
         aria-label="Besuchstage"
-        aria-invalid={value.length === 0}
+        aria-invalid={greetingConditionProblem("dayNumber", value) !== null}
         className="flex-1"
         value={text}
         onChange={(e) => {

@@ -60,6 +60,16 @@ describe("previewContext", () => {
     expect(ctx.now.toISOString()).toBe("2026-12-22T11:00:00.000Z")
   })
 
+  it("takes a date or number it can't read for an empty field", () => {
+    for (const date of ["12027-03-21", "275760-09-13", "2027-13-01"]) {
+      expect(previewContext(input({ date }), NOW).now).toEqual(
+        previewContext(input({ date: "" }), NOW).now,
+      )
+      expect(show(input({ date }), []).greeting.title).toBeTruthy()
+    }
+    expect(previewContext(input({ days: "1e999" }), NOW).dayNumber).toBeLessThan(Infinity)
+  })
+
   it("belongs to the evening before until 03:00, like at the kiosk", () => {
     const ctx = previewContext(input({ date: "2027-03-22", time: "01:00" }), NOW)
     expect(matchesGreetingWhen({ date: { kind: "day", day: "03-21" } }, ctx)).toBe(true)

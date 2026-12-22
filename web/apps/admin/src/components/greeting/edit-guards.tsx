@@ -13,16 +13,19 @@ import { Button } from "@modules/components/ui/button"
  */
 export function UnsavedChangesGuard({
   dirty,
+  saving,
   leaving,
 }: {
   dirty: boolean
+  /** Nothing to discard then; only closing the tab could still lose it. */
+  saving: boolean
   /** Set right before a navigation that follows a save or a delete. */
   leaving?: RefObject<boolean>
 }) {
-  const blocks = () => dirty && !leaving?.current
+  const unsaved = () => dirty && !leaving?.current
   const blocker = useBlocker({
-    shouldBlockFn: blocks,
-    enableBeforeUnload: blocks,
+    shouldBlockFn: () => unsaved() && !saving,
+    enableBeforeUnload: unsaved,
     withResolver: true,
   })
   return (

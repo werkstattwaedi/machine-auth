@@ -26,6 +26,17 @@ function svgFile(name: string, svg: string) {
   return { name, mimeType: "image/svg+xml", buffer: Buffer.from(svg) }
 }
 
+/** Holds the calls of the page back until the returned function is called. */
+async function holdCalls(page: Page): Promise<() => void> {
+  let release = () => {}
+  const released = new Promise<void>((resolve) => (release = resolve))
+  await page.route("**/catalogCall", async (route) => {
+    if (route.request().method() === "POST") await released
+    await route.continue()
+  })
+  return release
+}
+
 test.describe("Grüsse", () => {
   test.beforeEach(async ({ page }) => {
     await clearCollections("loginCodes")
@@ -260,6 +271,106 @@ test.describe("Grüsse", () => {
       .toBe(28.5)
     await expect(saveButton(page)).toHaveAttribute("aria-disabled", "true")
     await expect(page.getByLabel("Hitze")).toHaveValue("28.5")
+  })
+
+  test("while a save runs, the form keeps still and leaving is free", async ({ page }) => {
+    await page.goto("/greetings/evening-1")
+    await page.getByLabel("Zeile").fill("gspeicheret")
+    const release = await holdCalls(page)
+    await saveButton(page).click()
+    await expect(saveButton(page)).toBeDisabled()
+    await page.getByLabel("Zeile").click({ force: true })
+    await page.keyboard.type("verlore")
+    await expect(page.getByLabel("Zeile")).toHaveValue("gspeicheret")
+
+    // No question, and no way back once the answer arrives.
+    await page.getByRole("link", { name: "Zurück zu den Grüssen" }).click()
+    await page.getByRole("link", { name: "Bilder" }).click()
+    await expect(page.getByRole("button", { name: /Werkzeugwand/ })).toBeVisible()
+    release()
+    await expect(page.getByText("Gruss gespeichert")).toBeVisible()
+    await expect(page).toHaveURL(/\/greetings\/pictures$/)
+    expect((await stored("evening-1"))?.texts[0].line).toBe("gspeicheret")
+  })
+
+  test("settings: typing during a save is no conflict with oneself", async ({ page }) => {
+    await page.goto("/greetings/settings")
+    await page.getByLabel("Hitze").fill("28")
+    const release = await holdCalls(page)
+    await saveButton(page).click()
+    await expect(saveButton(page)).toBeDisabled()
+    await page.getByLabel("Hitze").click({ force: true })
+    await page.keyboard.type("5")
+    release()
+    await expect(page.getByText("Einstellungen gespeichert")).toBeVisible()
+    await expect(page.getByLabel("Hitze")).toHaveValue("28")
+    await expect(page.getByRole("alert")).toHaveCount(0)
+    await expect(saveButton(page)).toHaveAttribute("aria-disabled", "true")
+  })
+
+  test("the list's switch moves once", async ({ page }) => {
+    await page.goto("/greetings")
+    const toggle = page.getByTestId("greeting-row-holz").getByRole("switch")
+    await toggle.evaluate((element) => {
+      const seen: (string | null)[] = []
+      Object.assign(window, { seen })
+      new MutationObserver(() => {
+        const state = element.getAttribute("aria-checked")
+        if (state !== seen.at(-1)) seen.push(state)
+      }).observe(element, { attributes: true })
+    })
+    const release = await holdCalls(page)
+    await toggle.click()
+    await expect(toggle).not.toBeChecked()
+    release()
+    await expect(page.getByText("«Holz» ausgeschaltet")).toBeVisible()
+    await expect.poll(async () => (await stored("holz"))?.active).toBe(false)
+    // Time for a late snapshot to flip it back.
+    await page.waitForTimeout(500)
+    expect(await page.evaluate(() => (window as unknown as { seen: unknown }).seen)).toEqual([
+      "false",
+    ])
+
+    // A refused write goes back.
+    await page.unroute("**/catalogCall")
+    await page.route("**/catalogCall", (route) => route.abort())
+    await toggle.click()
+    await expect(toggle).not.toBeChecked()
+    await expect(toggle).toBeEnabled()
+  })
+
+  test("another admin's newer build stores what this form can't show", async ({ page }) => {
+    await page.goto("/greetings/evening-1")
+    await page.getByLabel("Zeile").fill("vo mir")
+    await getAdminFirestore().doc("greeting_rules/evening-1").update({ texts: "neu" })
+    await page.getByRole("button", { name: "Neuen Stand laden" }).click()
+    await expect(page.getByLabel("Zeile")).toHaveCount(0)
+    await expect(page.getByRole("alert")).toBeVisible()
+  })
+
+  test("picture dialog: asks before discarding, sends own changes only", async ({ page }) => {
+    await page.goto("/greetings/pictures")
+    const dialog = page.getByRole("dialog")
+    const discard = page.getByRole("alertdialog")
+    await page.getByRole("button", { name: /Werkzeugwand/ }).click()
+    await dialog.getByLabel("Name").fill("Wand")
+    await page.keyboard.press("Escape")
+    await discard.getByRole("button", { name: "Abbrechen" }).click()
+    await expect(dialog.getByLabel("Name")).toHaveValue("Wand")
+    await dialog.getByRole("link", { name: "Feierabend" }).click()
+    await discard.getByRole("button", { name: "Abbrechen" }).click()
+    await expect(page).toHaveURL(/\/pictures$/)
+
+    // The colour somebody else chose meanwhile survives the new name.
+    const ref = getAdminFirestore().doc("greeting_illustrations/default")
+    await ref.update({ tint: "#dde8e2" })
+    await dialog.getByRole("button", { name: "Speichern" }).click()
+    await expect(dialog).toHaveCount(0)
+    expect((await ref.get()).data()).toMatchObject({ name: "Wand", tint: "#dde8e2" })
+
+    await page.getByRole("button", { name: /^Hobel/ }).click()
+    await page.keyboard.press("Escape")
+    await expect(dialog).toHaveCount(0)
   })
 
   test("nothing scrolls sideways on a phone", async ({ page }) => {

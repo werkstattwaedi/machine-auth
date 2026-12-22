@@ -26,6 +26,7 @@ import { Label } from "@modules/components/ui/label"
 import { ActionButton } from "@/components/admin/hint"
 import { svgDataUrl } from "@/lib/still-svg"
 import { useGreetingContent, type StoredIllustration, type StoredRule } from "./use-greeting-content"
+import { UnsavedChangesGuard } from "./edit-guards"
 import { useGreetingCall } from "./use-greeting-call"
 
 /** The server's limit; checked here too, so that a photo isn't sent first. */
@@ -89,13 +90,18 @@ export function PictureDialog({
 }) {
   const { illustrations } = useGreetingContent()
   const [file, setFile] = useState(initialFile ?? null)
-  const [name, setName] = useState(
+  // Own edits only: an untouched field follows what another admin stores.
+  const [opened] = useState(picture)
+  const [own, setOwn] = useState<{ name?: string; tint?: string }>({})
+  const name =
+    own.name ??
     picture?.name ??
-      initialFile?.name.replace(/\.svg$/i, "").slice(0, GREETING_LIMITS.illustrationName) ??
-      "",
-  )
-  const [tint, setTint] = useState(picture?.tint ?? DEFAULT_GREETING_TINT)
-  const [confirming, setConfirming] = useState(false)
+    initialFile?.name.replace(/\.svg$/i, "").slice(0, GREETING_LIMITS.illustrationName) ??
+    ""
+  const tint = own.tint ?? picture?.tint ?? DEFAULT_GREETING_TINT
+  const newName = own.name !== undefined && own.name.trim() !== opened?.name
+  const newTint = own.tint !== undefined && own.tint !== opened?.tint
+  const [confirming, setConfirming] = useState<"delete" | "discard" | null>(null)
   const save = useGreetingCall<{ id?: string; name: string; svg?: string; tint?: string }>(
     "saveGreetingIllustration",
     {
@@ -127,8 +133,7 @@ export function PictureDialog({
     () => (svg ? svgDataUrl(fillGreetingIllustration(svg, { name: "", n: 50 })) : null),
     [svg],
   )
-  const changed =
-    !picture || file !== null || name.trim() !== picture.name || tint !== picture.tint
+  const changed = !picture || file !== null || newName || newTint
   const unavailable = !name.trim()
     ? "Name fehlt"
     : file?.problem
@@ -144,11 +149,11 @@ export function PictureDialog({
   const doSave = async () => {
     try {
       await save.call({
-        name: name.trim(),
         // Only what was changed here, so that somebody else's new drawing
-        // survives a rename.
+        // or name survives; the call always wants a name.
+        name: newName || !picture ? name.trim() : picture.name,
         ...(picture ? { id: picture.id } : {}),
-        ...(!picture || tint !== picture.tint ? { tint } : {}),
+        ...(!picture || newTint ? { tint } : {}),
         ...(file ? { svg: file.svg } : {}),
       })
     } catch {
@@ -167,7 +172,14 @@ export function PictureDialog({
   }
 
   return (
-    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (open || busy) return
+        if (changed) setConfirming("discard")
+        else onClose()
+      }}
+    >
       <DialogContent
         aria-describedby={undefined}
         className="max-h-[calc(100vh-2.5rem)] auto-rows-max overflow-y-auto sm:max-w-[560px]"
@@ -197,10 +209,11 @@ export function PictureDialog({
             id="picture-name"
             maxLength={GREETING_LIMITS.illustrationName}
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            disabled={busy}
+            onChange={(e) => setOwn({ ...own, name: e.target.value })}
           />
         </div>
-        <fieldset className="grid gap-1.5">
+        <fieldset disabled={busy} className="grid gap-1.5">
           <legend className="mb-1.5 text-sm font-medium">Wandfarbe</legend>
           <div className="flex flex-wrap gap-2">
             {tints.map((option, i) => (
@@ -215,7 +228,7 @@ export function PictureDialog({
                   className="sr-only"
                   aria-label={`Farbe ${i + 1}`}
                   checked={option === tint}
-                  onChange={() => setTint(option)}
+                  onChange={() => setOwn({ ...own, tint: option })}
                 />
                 {option === tint && <Check className="size-4" aria-hidden />}
               </label>
@@ -245,7 +258,7 @@ export function PictureDialog({
               variant="outline"
               disabled={busy}
               unavailable={usedBy.length > 0 ? "Wird noch verwendet" : null}
-              onClick={() => setConfirming(true)}
+              onClick={() => setConfirming("delete")}
             >
               <Trash2 />
               Löschen
@@ -261,14 +274,24 @@ export function PictureDialog({
         </div>
         {picture && (
           <ConfirmDialog
-            open={confirming}
-            onOpenChange={setConfirming}
+            open={confirming === "delete"}
+            onOpenChange={(open) => !open && setConfirming(null)}
             title={`«${picture.name}» löschen?`}
             confirmLabel="Löschen"
             destructive
             onConfirm={() => void doDelete()}
           />
         )}
+        <ConfirmDialog
+          open={confirming === "discard"}
+          onOpenChange={(open) => !open && setConfirming(null)}
+          title="Änderungen verwerfen?"
+          confirmLabel="Verwerfen"
+          destructive
+          onConfirm={onClose}
+        />
+        {/* For the links to the rules and the browser's back button. */}
+        <UnsavedChangesGuard dirty={changed} saving={busy} />
       </DialogContent>
     </Dialog>
   )

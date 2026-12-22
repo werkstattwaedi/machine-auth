@@ -9,10 +9,10 @@
  */
 
 import {
-  BUILT_IN_FIRST_BADGE,
-  BUILT_IN_GREETING,
   DEFAULT_GREETING_TINT,
   GREETING_LAYOUTS,
+  MAX_GREETING_DAY_NUMBER,
+  builtInGreeting,
   fillGreeting,
   fillGreetingIllustration,
   matchingGreetingRules,
@@ -80,7 +80,13 @@ export function workshopInstant(date: string, time: string): Date {
 }
 
 export function previewDays(input: PreviewInput): number {
-  return Math.max(0, Math.floor(Number(input.days)) || 0)
+  const days = Math.floor(Number(input.days)) || 0
+  return Math.min(Math.max(0, days), MAX_GREETING_DAY_NUMBER - 1)
+}
+
+/** Chrome's date field takes years of up to six digits, which no Date parses. */
+function isDate(date: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(date))
 }
 
 /**
@@ -107,7 +113,10 @@ export function previewContext(input: PreviewInput, now: Date): GreetingContext 
   const days = previewDays(input)
   return {
     userId: "preview",
-    now: workshopInstant(input.date || workshopDate(now), input.time || "12:00"),
+    now: workshopInstant(
+      isDate(input.date) ? input.date : workshopDate(now),
+      /^\d{2}:\d{2}$/.test(input.time) ? input.time : "12:00",
+    ),
     dayNumber: days + 1,
     situation: previewSituation(input),
     weather: input.weather ? [input.weather] : [],
@@ -136,9 +145,10 @@ export function previewGreeting(
   const pick = pickGreeting(ctx, content.rules)
   const first = ctx.situation === "firstBadge"
   const newcomer = ctx.dayNumber <= NEWCOMER_DAYS
+  const builtIn = builtInGreeting(ctx.situation)
   const greeting = toKioskGreeting({
-    layout: pick?.rule.layout ?? (first ? "steps" : "standard"),
-    text: pick?.text ?? (first ? BUILT_IN_FIRST_BADGE : BUILT_IN_GREETING),
+    layout: pick?.rule.layout ?? builtIn.layout,
+    text: pick?.text ?? builtIn.text,
     illustration: pick?.rule.illustration
       ? content.illustrations.get(pick.rule.illustration)
       : undefined,

@@ -1,6 +1,7 @@
 // Copyright Offene Werkstatt Wädenswil
 // SPDX-License-Identifier: MIT
 
+import { useState } from "react"
 import { createFileRoute, Link } from "@tanstack/react-router"
 import { describeGreetingWhen, type GreetingRule } from "@oww/shared"
 import { ChevronRight, Plus, TriangleAlert } from "lucide-react"
@@ -105,6 +106,11 @@ function RuleRow({ rule }: { rule: StoredRule }) {
   const save = useGreetingCall<{ id: string; rule: GreetingRule }>("saveGreetingRule", {
     errorMessage: "Gruss konnte nicht umgeschaltet werden",
   })
+  // Shown from the click until the write has arrived. The answer to the call
+  // and the snapshot come in either order, so neither alone ends it.
+  const [target, setTarget] = useState<{ active: boolean; before: string } | null>(null)
+  const stamp = JSON.stringify(rule.modifiedAt ?? null)
+  if (target && (rule.active === target.active || stamp !== target.before)) setTarget(null)
   const unknown = unknownRuleReason(rule)
   const n = sampleNumber(rule)
   const texts = printableTexts(rule)
@@ -113,9 +119,11 @@ function RuleRow({ rule }: { rule: StoredRule }) {
   const toggle = async (active: boolean) => {
     const draft = ruleToDraft(rule)
     if (!draft) return
+    setTarget({ active, before: stamp })
     try {
       await save.call({ id: rule.id, rule: draftToRule({ ...draft, active }) })
     } catch {
+      setTarget(null)
       return
     }
     toast.success(`«${rule.name}» ${active ? "eingeschaltet" : "ausgeschaltet"}`)
@@ -170,8 +178,7 @@ function RuleRow({ rule }: { rule: StoredRule }) {
       <span className="relative z-10 flex max-sm:col-start-3 max-sm:row-span-2 max-sm:row-start-1">
         <ActionSwitch
           aria-label={`${rule.name} eingeschaltet`}
-          // Where it is going while the save is under way.
-          checked={save.loading ? !rule.active : rule.active}
+          checked={target?.active ?? rule.active}
           disabled={save.loading}
           unavailable={unknown}
           onCheckedChange={(active) => void toggle(active)}

@@ -23,6 +23,7 @@ import {
 } from "@modules/components/ui/dropdown-menu"
 import { Input } from "@modules/components/ui/input"
 import { Label } from "@modules/components/ui/label"
+import { cn } from "@modules/lib/utils"
 import { FilterPills } from "@/components/admin/filter-pills"
 import { ActionButton, ActionSwitch, HintText } from "@/components/admin/hint"
 import { PageHeader } from "@/components/admin/page-header"
@@ -41,6 +42,7 @@ import {
   type RuleDraft,
 } from "@/lib/greeting-draft"
 import { toKioskGreeting } from "@/lib/greeting-preview"
+import { useMounted } from "@/lib/use-mounted"
 import { useStoredDraft } from "@/lib/use-stored-draft"
 import { ChoiceSelect } from "./choice-select"
 import { ConditionBuilder } from "./condition-builder"
@@ -66,6 +68,7 @@ export function GreetingEditor({
   initial,
   stored,
   isCopy = false,
+  onReload,
 }: {
   /** Absent for a new rule. */
   id?: string
@@ -74,6 +77,8 @@ export function GreetingEditor({
   stored?: StoredRule
   /** A copy is worth saving as it stands. */
   isCopy?: boolean
+  /** Start over from the stored doc, also when this form can't show it. */
+  onReload?: () => void
 }) {
   const navigate = useNavigate()
   const { illustrations } = useGreetingContent()
@@ -93,12 +98,16 @@ export function GreetingEditor({
   )
   const form = useStoredDraft(storedDraft, initial, busy)
   const { draft, setDraft } = form
+  // Another admin's newer build may store what this one has no fields for.
+  const unreadable = stored !== undefined && !storedDraft && !busy
+  const conflict = form.conflict || unreadable
   const change = (part: Partial<RuleDraft>) => setDraft({ ...draft, ...part })
   const dirty = form.dirty || isCopy
 
   // The own snapshot arrives before the answer to the call: from the click on,
   // a rule that disappears was deleted here.
   const leaving = useRef(false)
+  const mounted = useMounted()
   const [deleting, setDeleting] = useState(false)
   const gone = id !== undefined && !stored && !deleting
   const editorName = useEditorName(stored?.modifiedBy)
@@ -117,6 +126,7 @@ export function GreetingEditor({
   const pictureHover = usePlayOnHover()
 
   const leave = () => {
+    if (!mounted.current) return
     leaving.current = true
     void navigate({ to: "/greetings" })
   }
@@ -150,7 +160,7 @@ export function GreetingEditor({
 
   return (
     <div>
-      <UnsavedChangesGuard dirty={dirty} leaving={leaving} />
+      <UnsavedChangesGuard dirty={dirty} saving={busy} leaving={leaving} />
       <PageHeader
         title={title}
         backTo="/greetings"
@@ -160,6 +170,7 @@ export function GreetingEditor({
             <ActionSwitch
               id="greeting-active"
               checked={draft.active}
+              disabled={busy}
               onCheckedChange={(active) => change({ active })}
             />
             <Label htmlFor="greeting-active" className="font-normal">
@@ -168,7 +179,12 @@ export function GreetingEditor({
             {id && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="outline" size="icon" aria-label="Weitere Aktionen">
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    aria-label="Weitere Aktionen"
+                    disabled={busy}
+                  >
                     <Ellipsis />
                   </Button>
                 </DropdownMenuTrigger>
@@ -192,7 +208,7 @@ export function GreetingEditor({
             <ActionButton
               unavailable={unavailable}
               disabled={busy}
-              onClick={() => (form.conflict ? setConfirming("overwrite") : void doSave())}
+              onClick={() => (conflict ? setConfirming("overwrite") : void doSave())}
             >
               {busy && <Loader2 className="animate-spin" />}
               Speichern
@@ -201,7 +217,7 @@ export function GreetingEditor({
         }
       />
 
-      {(gone || form.conflict) && (
+      {(gone || conflict) && (
         <div className="mb-4">
           <ConflictNotice
             message={
@@ -209,7 +225,7 @@ export function GreetingEditor({
                 ? "Dieser Gruss wurde inzwischen gelöscht."
                 : `${editorName} hat diesen Gruss inzwischen geändert.`
             }
-            onTakeStored={form.conflict ? form.takeStored : undefined}
+            onTakeStored={unreadable ? onReload : conflict ? form.takeStored : undefined}
           />
         </div>
       )}
@@ -259,7 +275,12 @@ export function GreetingEditor({
 
         {/* Remounted when the draft was replaced from outside: fields with a
             text state of their own would keep the old one. */}
-        <div key={form.epoch} className="grid min-w-0 gap-4">
+        <div
+          key={form.epoch}
+          // What is typed during a save would be neither saved nor kept.
+          inert={busy}
+          className={cn("grid min-w-0 gap-4", busy && "opacity-60")}
+        >
           <Section>
             <div className="grid gap-3.5 sm:grid-cols-2">
               <div className="grid min-w-0 content-start gap-1.5">

@@ -78,6 +78,7 @@ function PreviewPage() {
                 <Input
                   id={id}
                   type="date"
+                  max="9999-12-31"
                   value={input.date}
                   onChange={(e) => change({ date: e.target.value })}
                 />

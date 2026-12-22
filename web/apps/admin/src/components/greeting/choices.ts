@@ -6,6 +6,7 @@ import {
   GREETING_WEATHER_LABELS,
   WORKSHOP_IDS,
   WORKSHOP_LABELS,
+  isWorkshopId,
   type GreetingSituation,
   type GreetingWeather,
 } from "@oww/shared"
@@ -22,6 +23,13 @@ export const WEATHERS: Choice<GreetingWeather>[] = choicesOf(GREETING_WEATHER_LA
 export const WORKSHOPS: Choice<string>[] = WORKSHOP_IDS.filter(
   (id) => id !== "diverses",
 ).map((id) => ({ value: id, label: WORKSHOP_LABELS[id] }))
+
+/** With the stored one, should it be one that isn't offered. */
+export function workshopChoices(stored: string): Choice<string>[] {
+  if (WORKSHOPS.some(({ value }) => value === stored)) return WORKSHOPS
+  const label = isWorkshopId(stored) ? WORKSHOP_LABELS[stored] : stored
+  return [...WORKSHOPS, { value: stored, label }]
+}
 
 export const WEEKDAYS = [
   "Montag",
