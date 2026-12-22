@@ -14,7 +14,6 @@ import type {
 import {
   businessDayKey,
   isWorkshopId,
-  type GreetingSituation,
   type WorkshopId,
 } from "@oww/shared";
 import type { CheckoutStatus } from "../types/firestore_entities";
@@ -32,15 +31,8 @@ export interface OwnVisit {
   workshops: readonly string[];
 }
 
-/** Everything the choice of a greeting may depend on, for one tap. */
-export interface GreetingContext {
-  userId: string;
-  firstName: string;
-  /** The moment of the tap. */
-  now: Date;
-  /** Business day of the tap, "YYYY-MM-DD" (03:00 Europe/Zurich). */
-  day: string;
-  situation?: GreetingSituation;
+/** What a person's visits say about today's one. */
+export interface VisitSummary {
   /** Distinct days before today on a checkout of the own account. */
   presenceDays: number;
   /** `presenceDays` + 1: which day this is, today included. */
@@ -88,8 +80,13 @@ export async function loadOwnVisits(
   return snap.docs.filter((doc) => !isRenewalInvoice(doc)).map((doc) => ({
     status: doc.get("status") as CheckoutStatus,
     created: (doc.get("created") as Timestamp | null)?.toDate() ?? null,
-    workshops: (doc.get("workshopsVisited") as string[] | undefined) ?? [],
+    workshops: workshopsOf(doc.get("workshopsVisited")),
   }));
+}
+
+/** Client-written, so its shape is not to be relied on during a tap. */
+function workshopsOf(stored: unknown): string[] {
+  return Array.isArray(stored) ? stored : [];
 }
 
 /**
@@ -100,7 +97,7 @@ export async function loadOwnVisits(
 export function summarizeVisits(
   visits: readonly OwnVisit[],
   now: Date
-): Pick<GreetingContext, "day" | "presenceDays" | "dayNumber" | "topWorkshop"> {
+): VisitSummary {
   const day = businessDayKey(now);
   const byDay = new Map<string, OwnVisit[]>();
   for (const visit of visits) {
@@ -110,7 +107,6 @@ export function summarizeVisits(
     byDay.set(key, [...(byDay.get(key) ?? []), visit]);
   }
   return {
-    day,
     presenceDays: byDay.size,
     dayNumber: byDay.size + 1,
     topWorkshop: topWorkshop(byDay),

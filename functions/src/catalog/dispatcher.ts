@@ -4,7 +4,7 @@
 /**
  * `catalogCall` — grouped callable for the catalog / price-list domain (#277).
  * Routes upsertCatalogItem / getPriceListPdfUrl / previewCatalogImport /
- * applyCatalogImport.
+ * applyCatalogImport and the kiosk greetings' admin methods (#872).
  */
 
 import { onCall } from "firebase-functions/v2/https";
@@ -15,12 +15,24 @@ import {
   previewCatalogImportHandler,
   applyCatalogImportHandler,
 } from "./import_catalog";
+import {
+  deleteGreetingIllustrationHandler,
+  deleteGreetingRuleHandler,
+  saveGreetingIllustrationHandler,
+  saveGreetingRuleHandler,
+  saveGreetingSettingsHandler,
+} from "../greetings/admin_handlers";
 
 const HANDLERS: Record<string, RpcHandler> = {
   upsertCatalogItem: upsertCatalogItemHandler,
   getPriceListPdfUrl: getPriceListPdfUrlHandler,
   previewCatalogImport: previewCatalogImportHandler,
   applyCatalogImport: applyCatalogImportHandler,
+  saveGreetingRule: saveGreetingRuleHandler,
+  deleteGreetingRule: deleteGreetingRuleHandler,
+  saveGreetingIllustration: saveGreetingIllustrationHandler,
+  deleteGreetingIllustration: deleteGreetingIllustrationHandler,
+  saveGreetingSettings: saveGreetingSettingsHandler,
 };
 
 // 1 GiB + longer timeout: a full-catalog import parses an xlsx in memory and

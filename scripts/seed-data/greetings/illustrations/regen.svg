@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="ga a-regen" viewBox="0 0 320 240">
+<style>
+.ga { --pop: cubic-bezier(.34, 1.56, .64, 1); --out: cubic-bezier(.22, .9, .3, 1); --calm: cubic-bezier(.45, 0, .55, 1); --in: cubic-bezier(.55, 0, 1, .45);
+overflow: hidden; animation: ga-in .35s var(--out) both; }
+.ga .open, .ga .ripple { transform-box: fill-box; transform-origin: center; }
+.a-regen .open { transform-origin: center bottom; animation: n-open .7s var(--pop) .25s both; }
+.ga .fall { animation: n-fall 1.8s var(--in) infinite; }
+.a-regen .ripple { animation: n-ripple 1.8s var(--out) .9s infinite; }
+@keyframes ga-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes n-open { from { transform: scale(.15, .8); } }
+@keyframes n-fall { 0% { transform: translateY(0); opacity: 1; } 55% { transform: translateY(34px); opacity: 0; } 56% { transform: translateY(-22px); opacity: 0; } 100% { transform: translateY(0); opacity: 1; } }
+@keyframes n-ripple { 0%, 100% { transform: scale(1); opacity: 1; } 70% { transform: scale(1.9); opacity: 0; } 71% { transform: scale(.2); opacity: 0; } }
+</style>
+<ellipse cx="160" cy="200" rx="92" ry="8" fill="#cbdaef"/><ellipse class="ripple" cx="176" cy="200" rx="34" ry="4" fill="none" stroke="#8baddc" stroke-width="3"/>
+<path d="M160 100V178a12 12 0 0 0 24 0" fill="none" stroke="#495768" stroke-width="7" stroke-linecap="round"/>
+<g class="open">
+<rect x="156" y="34" width="8" height="18" rx="4" fill="#495768"/>
+<path d="M74 130C74 82 112 46 160 46S246 82 246 130Q224.500 113 203 130Q181.500 113 160 130Q138.500 113 117 130Q95.500 113 74 130Z" fill="#8baddc"/>
+<path d="M117 130C117 92 134 62 160 46C186 62 203 92 203 130Q181.500 113 160 130Q138.500 113 117 130Z" fill="#a8c2e5"/>
+<path d="M160 46C186 62 203 92 203 130Q181.500 113 160 130Z" fill="#cbdaef"/>
+<path d="M160 46C210 46 246 82 246 130Q224.500 113 203 130C203 92 186 62 160 46Z" fill="#738db2"/>
+</g>
+<g transform="translate(58 74) scale(1)"><path class="fall" d="M0-11C5-3 8 1 8 5A8 8 0 0 1-8 5C-8 1-5-3 0-11Z" fill="#8baddc" style="animation-delay:-0.80s"/></g><g transform="translate(98 40) scale(0.8)"><path class="fall" d="M0-11C5-3 8 1 8 5A8 8 0 0 1-8 5C-8 1-5-3 0-11Z" fill="#738db2" style="animation-delay:-1.30s"/></g><g transform="translate(222 36) scale(0.9)"><path class="fall" d="M0-11C5-3 8 1 8 5A8 8 0 0 1-8 5C-8 1-5-3 0-11Z" fill="#8baddc" style="animation-delay:-1.00s"/></g><g transform="translate(268 80) scale(1)"><path class="fall" d="M0-11C5-3 8 1 8 5A8 8 0 0 1-8 5C-8 1-5-3 0-11Z" fill="#738db2" style="animation-delay:-1.60s"/></g><g transform="translate(50 138) scale(0.8)"><path class="fall" d="M0-11C5-3 8 1 8 5A8 8 0 0 1-8 5C-8 1-5-3 0-11Z" fill="#738db2" style="animation-delay:-1.90s"/></g><g transform="translate(272 148) scale(0.85)"><path class="fall" d="M0-11C5-3 8 1 8 5A8 8 0 0 1-8 5C-8 1-5-3 0-11Z" fill="#8baddc" style="animation-delay:-1.20s"/></g>
+<g transform="translate(74 150) scale(0.7)"><path class="fall" d="M0-11C5-3 8 1 8 5A8 8 0 0 1-8 5C-8 1-5-3 0-11Z" fill="#8baddc" style="animation-delay:-2.10s"/></g><g transform="translate(246 152) scale(0.7)"><path class="fall" d="M0-11C5-3 8 1 8 5A8 8 0 0 1-8 5C-8 1-5-3 0-11Z" fill="#738db2" style="animation-delay:-2.50s"/></g></svg>

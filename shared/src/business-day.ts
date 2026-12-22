@@ -109,6 +109,14 @@ export function businessDayKey(
   return formatKey(year, month, day)
 }
 
+/** The hour (0–23) the workshop's clock shows at `date`. */
+export function workshopHour(
+  date: Date,
+  timeZone: string = WORKSHOP_TIMEZONE,
+): number {
+  return zonedParts(date, timeZone).hour
+}
+
 /** True iff `a` and `b` fall on the same workshop business day. */
 export function isSameBusinessDay(
   a: Date,

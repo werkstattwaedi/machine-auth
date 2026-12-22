@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="ga a-frost" viewBox="0 0 320 240">
+<style>
+.ga { --pop: cubic-bezier(.34, 1.56, .64, 1); --out: cubic-bezier(.22, .9, .3, 1); --calm: cubic-bezier(.45, 0, .55, 1); --in: cubic-bezier(.55, 0, 1, .45);
+overflow: hidden; animation: ga-in .35s var(--out) both; }
+.ga .icicle, .ga .merc, .ga .cryst { transform-box: fill-box; transform-origin: center; }
+.ga .cryst { animation: n-grow .55s var(--pop) both; }
+.a-frost .merc { transform-origin: center bottom; animation: n-merc 1.3s var(--calm) .4s both; }
+.a-frost .icicle { transform-origin: center top; animation: n-ici .8s var(--out) 1.5s both; }
+.a-frost .cap { animation: n-cap .6s var(--pop) 1.3s both; }
+.a-frost .shiver { animation: n-shiver .5s linear 2.5s 2 both; }
+@keyframes ga-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes n-grow { from { opacity: 0; transform: scale(0); } }
+@keyframes n-merc { from { transform: scaleY(2.5); } }
+@keyframes n-ici { from { transform: scaleY(0); } }
+@keyframes n-cap { from { opacity: 0; transform: translateY(-20px); } }
+@keyframes n-shiver { 0%, 100% { transform: translateX(0); } 20%, 60% { transform: translateX(-2px); } 40%, 80% { transform: translateX(2px); } }
+</style><ellipse cx="160" cy="202" rx="44" ry="6" fill="#495768" opacity=".28"/>
+<g transform="translate(76 96) scale(1.15)"><g class="cryst" style="animation-delay:1.50s" fill="none" stroke="#8baddc" stroke-width="4.500" stroke-linecap="round"><path transform="rotate(0)" d="M0 0V-24M0-14L-7-21M0-14L7-21"/><path transform="rotate(60)" d="M0 0V-24M0-14L-7-21M0-14L7-21"/><path transform="rotate(120)" d="M0 0V-24M0-14L-7-21M0-14L7-21"/><path transform="rotate(180)" d="M0 0V-24M0-14L-7-21M0-14L7-21"/><path transform="rotate(240)" d="M0 0V-24M0-14L-7-21M0-14L7-21"/><path transform="rotate(300)" d="M0 0V-24M0-14L-7-21M0-14L7-21"/></g></g><g transform="translate(246 74) scale(0.9)"><g class="cryst" style="animation-delay:1.80s" fill="none" stroke="#8baddc" stroke-width="4.500" stroke-linecap="round"><path transform="rotate(0)" d="M0 0V-24M0-14L-7-21M0-14L7-21"/><path transform="rotate(60)" d="M0 0V-24M0-14L-7-21M0-14L7-21"/><path transform="rotate(120)" d="M0 0V-24M0-14L-7-21M0-14L7-21"/><path transform="rotate(180)" d="M0 0V-24M0-14L-7-21M0-14L7-21"/><path transform="rotate(240)" d="M0 0V-24M0-14L-7-21M0-14L7-21"/><path transform="rotate(300)" d="M0 0V-24M0-14L-7-21M0-14L7-21"/></g></g><g transform="translate(240 146) scale(0.65)"><g class="cryst" style="animation-delay:2.10s" fill="none" stroke="#8baddc" stroke-width="4.500" stroke-linecap="round"><path transform="rotate(0)" d="M0 0V-24M0-14L-7-21M0-14L7-21"/><path transform="rotate(60)" d="M0 0V-24M0-14L-7-21M0-14L7-21"/><path transform="rotate(120)" d="M0 0V-24M0-14L-7-21M0-14L7-21"/><path transform="rotate(180)" d="M0 0V-24M0-14L-7-21M0-14L7-21"/><path transform="rotate(240)" d="M0 0V-24M0-14L-7-21M0-14L7-21"/><path transform="rotate(300)" d="M0 0V-24M0-14L-7-21M0-14L7-21"/></g></g>
+<g class="shiver">
+<path class="icicle" d="M120 160H136L128 180Z" fill="#cbdaef"/><path class="icicle" d="M136 160H152L144 194Z" fill="#a8c2e5"/><path class="icicle" d="M152 160H168L160 182Z" fill="#cbdaef"/><path class="icicle" d="M168 160H184L176 190Z" fill="#a8c2e5"/><path class="icicle" d="M184 160H200L192 176Z" fill="#cbdaef"/>
+<rect x="114" y="40" width="92" height="124" rx="12" fill="#ffe6a0"/><rect x="114" y="152" width="92" height="12" rx="6" fill="#cdb46a"/>
+<rect x="146" y="54" width="28" height="90" rx="14" fill="#ffffff"/><circle cx="160" cy="134" r="17" fill="#ffffff"/>
+<rect class="merc" x="155.500" y="108" width="9" height="28" fill="#e77676"/><circle cx="160" cy="134" r="11" fill="#e77676"/>
+<path d="M180 66H190M180 80H190M180 108H190M180 122H190" stroke="#776a43" stroke-width="3" stroke-linecap="round"/><path d="M180 94H196" stroke="#495768" stroke-width="5" stroke-linecap="round"/>
+<path d="M130.93 100.25Q129.05 100.25 127.89 99.48Q126.73 98.71 126.21 97.19Q125.69 95.67 125.69 93.41Q125.69 91.07 126.22 89.49Q126.75 87.92 127.96 87.12Q129.17 86.32 131.14 86.32Q133.14 86.32 134.26 87.08Q135.38 87.84 135.84 89.34Q136.31 90.84 136.31 93.08Q136.31 95.42 135.76 97.02Q135.21 98.61 134.03 99.43Q132.85 100.25 130.93 100.25ZM130.99 97.78Q131.77 97.78 132.18 97.27Q132.59 96.77 132.73 95.75Q132.87 94.74 132.89 93.2Q132.89 91.66 132.75 90.69Q132.61 89.72 132.21 89.26Q131.81 88.79 131.05 88.79Q130.27 88.79 129.84 89.29Q129.41 89.8 129.26 90.79Q129.11 91.79 129.11 93.31Q129.11 94.81 129.25 95.8Q129.39 96.79 129.81 97.28Q130.23 97.78 130.99 97.78Z" fill="#495768"/>
+<path class="cap" d="M108 50C104 32 124 26 136 31 144 20 168 20 176 30 192 24 216 30 212 50 208 60 198 58 196 50 192 46 186 48 184 54 180 60 172 58 170 50H140C138 58 128 60 126 52 122 48 120 60 114 58Z" fill="#cbdaef"/>
+</g></svg>

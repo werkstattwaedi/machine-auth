@@ -198,7 +198,7 @@ export const SUBJECT_DATA_MAP: SubjectDataEntry[] = [
   },
   {
     collection: "audit_log",
-    piiFields: ["before/after full doc copies of the nine audited collections"],
+    piiFields: ["before/after full doc copies of the eleven audited collections"],
     legalBasis: "Legitimate interest (operational audit)",
     retention: `${RETENTION_YEARS} years after timestamp`,
     trim: { ageField: "timestamp", retentionYears: RETENTION_YEARS },
@@ -282,6 +282,20 @@ export const SUBJECT_DATA_MAP: SubjectDataEntry[] = [
   },
   {
     collection: "catalog",
+    piiFields: ["none"],
+    legalBasis: "—",
+    retention: "Operational",
+    erasure: "none",
+  },
+  {
+    collection: "greeting_rules",
+    piiFields: ["none (texts with a first-name placeholder, never a name)"],
+    legalBasis: "—",
+    retention: "Operational",
+    erasure: "none",
+  },
+  {
+    collection: "greeting_illustrations",
     piiFields: ["none"],
     legalBasis: "—",
     retention: "Operational",

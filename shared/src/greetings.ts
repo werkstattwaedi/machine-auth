@@ -106,9 +106,9 @@ export interface KioskGreeting {
 }
 
 export const GREETING_RANKS: Record<number, string> = {
-  1: "Erstes Badge",
+  1: "Erster Badge",
   2: "Mitgliedschaft",
-  3: "Neues Badge",
+  3: "Neuer Badge",
   4: "Meilensteine",
   5: "Welttage",
   6: "Wetter",

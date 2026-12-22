@@ -34,6 +34,10 @@ import type {
   CheckoutItemDoc,
   ConfigDoc,
   DeviceStatusDoc,
+  GreetingIllustrationDoc,
+  GreetingRuleDoc,
+  GreetingSettingsDoc,
+  GreetingWeatherDoc,
   MachineDoc,
   MachineReportDoc,
   MacoDoc,
@@ -314,6 +318,55 @@ export function catalogReferencesRef(
     "config",
     "catalog-references",
   ) as DocumentReference<CatalogReferencesDoc>
+}
+
+/** Typed handle to the singleton `config/greetings` document (#872). */
+export function greetingSettingsRef(
+  db: Firestore,
+): DocumentReference<GreetingSettingsDoc> {
+  return doc(db, "config", "greetings") as DocumentReference<GreetingSettingsDoc>
+}
+
+/** Typed handle to the singleton `config/greetingWeather` document (#872). */
+export function greetingWeatherRef(
+  db: Firestore,
+): DocumentReference<GreetingWeatherDoc> {
+  return doc(db, "config", "greetingWeather") as DocumentReference<GreetingWeatherDoc>
+}
+
+// ── kiosk greetings (#872) ───────────────────────────────────────────────
+
+export function greetingRulesCollection(
+  db: Firestore,
+): CollectionReference<GreetingRuleDoc> {
+  return collection(db, "greeting_rules") as CollectionReference<GreetingRuleDoc>
+}
+
+export function greetingRuleRef(
+  db: Firestore,
+  id: string,
+): DocumentReference<GreetingRuleDoc> {
+  return doc(db, "greeting_rules", id) as DocumentReference<GreetingRuleDoc>
+}
+
+export function greetingIllustrationsCollection(
+  db: Firestore,
+): CollectionReference<GreetingIllustrationDoc> {
+  return collection(
+    db,
+    "greeting_illustrations",
+  ) as CollectionReference<GreetingIllustrationDoc>
+}
+
+export function greetingIllustrationRef(
+  db: Firestore,
+  id: string,
+): DocumentReference<GreetingIllustrationDoc> {
+  return doc(
+    db,
+    "greeting_illustrations",
+    id,
+  ) as DocumentReference<GreetingIllustrationDoc>
 }
 
 // ── memberships ──────────────────────────────────────────────────────────

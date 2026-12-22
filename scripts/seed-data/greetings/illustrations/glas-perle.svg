@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="ga a-glas-perle" viewBox="0 0 320 240">
+<style>
+.ga { --pop: cubic-bezier(.34, 1.56, .64, 1); --out: cubic-bezier(.22, .9, .3, 1); --calm: cubic-bezier(.45, 0, .55, 1); --in: cubic-bezier(.55, 0, 1, .45);
+overflow: hidden; animation: ga-in .35s var(--out) both; }
+.ga .tw { transform-box: fill-box; transform-origin: center; }
+.ga .tw { animation: ga-twin .45s var(--pop) both, ga-tw 3.2s var(--calm) infinite; }
+.ga .beadgrow { transform-box: fill-box; transform-origin: center; }
+.a-glas-perle .beadgrow { transform-box: view-box; transform-origin: 192px 72px; animation: n-bead 1.8s var(--calm) .5s both; }
+.a-glas-perle .turn { animation: n-turn 1.2s linear .3s 3 both; }
+.a-glas-perle .rod { animation: n-rod 2.2s var(--calm) .3s both; }
+.a-glas-perle .flick { transform-origin: 0 -44px; animation: n-flick .7s var(--calm) infinite; }
+@keyframes ga-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes ga-twin { from { opacity: 0; transform: scale(0); } }
+@keyframes ga-tw { 0%, 100% { opacity: 1; transform: scale(1) rotate(0); } 50% { opacity: .35; transform: scale(.65) rotate(45deg); } }
+@keyframes n-bead { from { transform: scale(.35, .3); } }
+@keyframes n-turn { to { transform: translateY(58px); } }
+@keyframes n-rod { 0% { transform: translate(30px, -16px); } 25%, 80% { transform: translate(-6px, 4px); } 100% { transform: translate(0, 0); } }
+@keyframes n-flick { 0%, 100% { transform: scale(1); } 50% { transform: scale(.94, 1.04); } }
+</style>
+<ellipse cx="112" cy="200" rx="62" ry="6" fill="#6e413f" opacity=".28"/>
+<defs><clipPath id="beadg1"><ellipse cx="192" cy="72" rx="33" ry="29"/></clipPath></defs>
+<rect x="62" y="182" width="84" height="15" rx="5" fill="#515c5d"/>
+<path d="M92 182L112 150" stroke="#82979c" stroke-width="16"/>
+<g transform="translate(112 152) rotate(41)"><rect x="-14" y="-34" width="28" height="52" rx="5" fill="#9ebac0"/><rect x="2" y="-34" width="12" height="52" rx="5" fill="#82979c"/><rect x="-18" y="-44" width="36" height="13" rx="4" fill="#515c5d"/>
+<g class="flick" ><path d="M-15-44C-24-78-8-96 0-128 8-96 24-78 15-44Z" fill="#a8c2e5"/><path d="M-9-44C-14-66-4-80 0-100 4-80 14-66 9-44Z" fill="#cbdaef"/><path d="M-5-44C-7-56-2-62 0-72 2-62 7-56 5-44Z" fill="#ffffff"/></g></g>
+<path d="M92 72H292" stroke="#515c5d" stroke-width="5" stroke-linecap="round"/><path d="M252 72H292" stroke="#cdb46a" stroke-width="13" stroke-linecap="round"/>
+<g class="rod"><path d="M206 46L262 16" stroke="#ffde80" stroke-width="12" stroke-linecap="round"/></g>
+<g class="beadgrow"><ellipse cx="192" cy="72" rx="33" ry="29" fill="#e77676"/>
+<g clip-path="url(#beadg1)"><g class="turn"><g transform="translate(0 -58)"><path d="M156 68Q165 58 174 68T192 68T210 68T228 68" fill="none" stroke="#ffde80" stroke-width="7"/><circle cx="164" cy="88" r="5.500" fill="#afe1e5"/><circle cx="183" cy="88" r="5.500" fill="#afe1e5"/><circle cx="202" cy="88" r="5.500" fill="#afe1e5"/><circle cx="221" cy="88" r="5.500" fill="#afe1e5"/></g><g transform="translate(0 0)"><path d="M156 68Q165 58 174 68T192 68T210 68T228 68" fill="none" stroke="#ffde80" stroke-width="7"/><circle cx="164" cy="88" r="5.500" fill="#afe1e5"/><circle cx="183" cy="88" r="5.500" fill="#afe1e5"/><circle cx="202" cy="88" r="5.500" fill="#afe1e5"/><circle cx="221" cy="88" r="5.500" fill="#afe1e5"/></g><g transform="translate(0 58)"><path d="M156 68Q165 58 174 68T192 68T210 68T228 68" fill="none" stroke="#ffde80" stroke-width="7"/><circle cx="164" cy="88" r="5.500" fill="#afe1e5"/><circle cx="183" cy="88" r="5.500" fill="#afe1e5"/><circle cx="202" cy="88" r="5.500" fill="#afe1e5"/><circle cx="221" cy="88" r="5.500" fill="#afe1e5"/></g></g>
+<path d="M159 84Q192 122 225 84V110H159Z" fill="#bb6262" opacity=".45"/></g>
+<path d="M171 60Q178 51 188 50" fill="none" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/></g>
+<g transform="translate(142 40) scale(0.8)"><path class="tw" d="M0 -10 C1 -3 3 -1 10 0 C3 1 1 3 0 10 C-1 3 -3 1 -10 0 C-3 -1 -1 -3 0 -10Z" fill="#e77676" style="animation-delay:2.4s"/></g></svg>

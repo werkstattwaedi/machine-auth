@@ -307,6 +307,18 @@ breaks the kiosk self-service badge purchase. The public seed
 data comes from the operations repo's catalog fixtures, so add the badge
 item there before deploying this feature.
 
+### Kiosk greetings (#872)
+
+Write the initial greetings and pictures (creates only what is missing;
+needs ADC). Without them the kiosk greets with a built-in text and no picture:
+
+```bash
+npx tsx scripts/seed-greetings.ts --env <staging|prod> --dry-run
+npx tsx scripts/seed-greetings.ts --env <staging|prod>
+```
+
+From then on admins edit them under «Grüsse» in the admin app.
+
 ### Workspace groups: Freiwilligengruppe / Interne Nutzung (ADR-0053)
 
 Who may check in as *Freiwilligengruppe* or *Interne Nutzung* comes from two

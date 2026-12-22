@@ -550,9 +550,28 @@ service cloud.firestore {
     }
 
     // Config collection (pricing, etc.)
+    // Except the kiosk greetings' docs (#872): the catalogCall methods and
+    // the weather refresh are their only writers (a client write would skip
+    // the validation and the version bump), and only the editor reads them —
+    // the kiosk gets its greeting with the tap.
+    function isGreetingConfig(configId) {
+      return configId in ['greetings', 'greetingsVersion', 'greetingWeather'];
+    }
     match /config/{configId} {
-      allow read: if true;
-      allow write: if isAdmin();
+      allow read: if !isGreetingConfig(configId) || isAdmin();
+      allow write: if isAdmin() && !isGreetingConfig(configId);
+    }
+
+    // Kiosk greetings (#872): written by the catalogCall methods only, which
+    // check what rules can't (conditions, placeholders, the SVG). A kiosk
+    // session reads neither; its greeting arrives with the tap.
+    match /greeting_rules/{ruleId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+    match /greeting_illustrations/{illustrationId} {
+      allow read: if isAdmin();
+      allow write: if false;
     }
 
     // Import state — server-side only (import-job cursors, etc.)
