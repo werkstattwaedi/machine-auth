@@ -666,6 +666,8 @@ export async function installFakeKioskBridge(
       features: ["nfc"],
       bearer: async () => null,
       resetSession: async () => {
+        // A test may hold the wipe, to look at the page meanwhile.
+        await w.__fakeWipe
         const n = Number(sessionStorage.getItem("fakeBridgeResets") ?? 0)
         sessionStorage.setItem("fakeBridgeResets", String(n + 1))
       },

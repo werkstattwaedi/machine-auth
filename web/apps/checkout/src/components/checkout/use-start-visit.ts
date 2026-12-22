@@ -42,10 +42,8 @@ export interface StartVisitScreen {
   countdownRunning?: boolean
   /** An identified person is here and has started nothing (KIO-6). */
   unstarted: boolean
-  /** The greeting's wall is up; a second badge keeps it. */
+  /** The greeting's wall is up. */
   onGreeting?: boolean
-  /** Its colour, for the address. */
-  wall?: string
   /** A second badge starts the pending visit, and may fail to. */
   onHandOff?: () => void
   onHandOffFailed?: () => void
@@ -162,7 +160,6 @@ export function useStartVisit(screen: StartVisitScreen) {
           autoStartPending,
           onCheckinScreen: screen.unstarted && !autoStartPending,
           onGreeting: !!screen.onGreeting,
-          wall: screen.onGreeting ? (screen.wall ?? "") : undefined,
           holderFirstName: firstName,
         }
       },

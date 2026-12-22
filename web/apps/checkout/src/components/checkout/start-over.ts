@@ -20,6 +20,7 @@ import {
   tapsChecked,
   wipeStep,
 } from "./page-replacement"
+import { leaveStill, readyForStill } from "./page-still"
 import { saveEditsBeforeWipe } from "./kiosk-session-guard"
 import { flushTerminalReport } from "./pending-terminal-report"
 
@@ -38,11 +39,8 @@ export interface StartOverDeps {
   startedHint?: string | null
   /** The visit was just cancelled (KIO-40): the start screen says so. */
   cancelledHint?: boolean
-  /** First name of someone who only tried their new badge (KIO-37). */
+  /** First name of someone who left the greeting without a visit (KIO-37). */
   triedHint?: string | null
-  /** The greeting's wall is up, in this colour: the fresh page takes it back
-   * into the badge field. */
-  wall?: string
   /** The person chose to throw the visit's edits away: don't store them. */
   discard?: boolean
 }
@@ -50,20 +48,19 @@ export interface StartOverDeps {
 /** What the start screen says after a reset. */
 export type StartOverHints = Pick<
   StartOverDeps,
-  "startedHint" | "cancelledHint" | "triedHint" | "wall" | "discard"
+  "startedHint" | "cancelledHint" | "triedHint" | "discard"
 >
 
 /** The fresh /checkin target of a reset, with the start screen's hints. */
 export function startOverTarget(
   kiosk: boolean,
-  { startedHint, cancelledHint, triedHint, wall }: StartOverHints = {},
+  { startedHint, cancelledHint, triedHint }: StartOverHints = {},
 ): string {
   const parts: string[] = []
   if (kiosk) parts.push("kiosk")
   if (startedHint) parts.push(`started=${encodeURIComponent(startedHint)}`)
   if (cancelledHint) parts.push("cancelled")
   if (triedHint) parts.push(`tried=${encodeURIComponent(triedHint)}`)
-  if (wall !== undefined) parts.push(`wall=${wall}`)
   return parts.length ? `/checkin?${parts.join("&")}` : "/checkin"
 }
 
@@ -88,8 +85,10 @@ export async function runStartOver(deps: StartOverDeps): Promise<void> {
       handsOver: true,
     })
   }
+  await readyForStill()
   await tapsChecked()
   if (isBadgeTakingOver()) return
+  leaveStill()
   pageIsReplaced()
   deps.reload(target)
 }

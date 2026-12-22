@@ -11,20 +11,23 @@ const advance = (ms: number) => act(() => vi.advanceTimersByTime(ms))
 
 function setup(countdownSeconds: 5 | 8 | null) {
   const onStart = vi.fn()
-  const onSecondary = vi.fn()
+  const onCancel = vi.fn()
+  const onToVisit = vi.fn()
   const onStop = vi.fn()
   const ui = (busy = false) => (
     <GreetingActions
       countdownSeconds={countdownSeconds}
       onStart={onStart}
-      onSecondary={onSecondary}
+      onCancel={onCancel}
+      onToVisit={onToVisit}
       onStop={onStop}
       busy={busy}
     />
   )
   const { rerender } = render(ui())
-  const [secondary, start] = screen.getAllByRole("button")
-  return { onStart, onSecondary, onStop, secondary, start, rerender, ui }
+  // First to last: cancel, to the visit (not on a first badge), start.
+  const buttons = screen.getAllByRole("button")
+  return { onStart, onCancel, onToVisit, onStop, buttons, start: buttons.at(-1)!, rerender, ui }
 }
 
 beforeEach(() => {
@@ -115,12 +118,23 @@ describe("GreetingActions", () => {
     expect(onStart).toHaveBeenCalledTimes(2)
   })
 
-  it("the other button leads away without starting", () => {
-    const { onStart, onSecondary, secondary } = setup(5)
-    fireEvent.pointerDown(secondary)
-    fireEvent.click(secondary)
+  it.each([
+    ["cancel", 0],
+    ["to the visit", 1],
+  ])("%s leads away without starting", (_name, index) => {
+    const { onStart, onCancel, onToVisit, buttons } = setup(5)
+    fireEvent.pointerDown(buttons[index])
+    fireEvent.click(buttons[index])
     advance(60_000)
-    expect(onSecondary).toHaveBeenCalledOnce()
+    expect(onCancel).toHaveBeenCalledTimes(index === 0 ? 1 : 0)
+    expect(onToVisit).toHaveBeenCalledTimes(index === 1 ? 1 : 0)
     expect(onStart).not.toHaveBeenCalled()
+  })
+
+  it("a first badge can only be started or put away", () => {
+    const { onCancel, buttons } = setup(null)
+    expect(buttons).toHaveLength(2)
+    fireEvent.click(buttons[0])
+    expect(onCancel).toHaveBeenCalledOnce()
   })
 })

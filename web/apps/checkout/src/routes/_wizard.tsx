@@ -31,10 +31,8 @@ import { useAuth, isProfileComplete } from "@modules/lib/auth"
 import { useFirebaseAuth } from "@modules/lib/firebase-context"
 import { usePricingConfig } from "@modules/lib/workshop-config"
 import {
-  GreetingWall,
   WALL_RIDER_CLASS,
 } from "@modules/components/greeting/greeting-wall"
-import { wallTint } from "@modules/components/greeting/wall-address"
 import { cn } from "@modules/lib/utils"
 import { PageLoading } from "@modules/components/page-loading"
 import { EmptyState } from "@modules/components/empty-state"
@@ -46,6 +44,7 @@ import { LegacyRedirectBanner } from "@/components/checkout/legacy-redirect-bann
 import { StartOverConfirm } from "@/components/checkout/start-over-confirm"
 import { useStartOverMenuEntry } from "@/components/checkout/start-over-menu-entry"
 import { KioskGreeting } from "@/components/checkout/kiosk-greeting"
+import { takeStillDown } from "@/components/checkout/page-still"
 import { useKioskGreeting } from "@/components/checkout/kiosk-greeting-context"
 import { KioskInactivityWatcher } from "@/components/checkout/kiosk-inactivity-watcher"
 import { NoCheckoutGate } from "@/components/checkout/no-checkout-gate"
@@ -74,11 +73,7 @@ const wizardSearchSchema = z.object({
   /** First name of the visitor whose kiosk visit was just started — the
    * start screen confirms it with a toast (issue #732). */
   started: z.optional(z.string()),
-  /** Present when this page replaces one with the greeting's wall up, for the
-   * next badge or after a reset: it starts with that wall (#872). Its
-   * colour. */
-  wall: z.optional(z.string()),
-  /** First name of someone who only tried their new badge (KIO-37). */
+  /** First name of someone who left the greeting without a visit (KIO-37). */
   tried: z.optional(z.string()),
   /** Present when a kiosk visit was just cancelled — the start screen
    * confirms that too (KIO-40). */
@@ -99,7 +94,7 @@ function WizardLayout() {
   const auth = useFirebaseAuth()
   const { user, userDoc, loading, userDocLoading, sessionKind } = useAuth()
   const shownEmail = useShownEmail()
-  const { picc, cmac, kiosk, wall } = Route.useSearch()
+  const { picc, cmac, kiosk } = Route.useSearch()
   const isKiosk = kiosk !== undefined
   const { data: pricingConfig, loading: loadingConfig, configError } =
     usePricingConfig()
@@ -118,11 +113,11 @@ function WizardLayout() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // The first paint for a second badge (index.html) is over: from here on
-  // the wall itself is there.
+  // The page before this one left a still of itself: from here on there is
+  // something to see below it.
   useEffect(() => {
-    document.documentElement.classList.remove("greeting-wall-first")
-  }, [])
+    if (!loadingConfig) void takeStillDown()
+  }, [loadingConfig])
 
   // Imported/incomplete members get the "Willkommen" onboarding as a blocking
   // overlay on top of the live checkout (not a redirect away). Tag-auth
@@ -163,16 +158,7 @@ function WizardLayout() {
   }
 
   if (loadingConfig) {
-    return isKiosk && wall !== undefined ? (
-      <GreetingWall
-        phase={picc && cmac ? "switching" : "bare"}
-        tint={wallTint(wall)}
-        greeting={null}
-        greetingKey=""
-      />
-    ) : (
-      <PageLoading />
-    )
+    return <PageLoading />
   }
 
   if (configError || !pricingConfig) {
