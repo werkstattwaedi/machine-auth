@@ -53,7 +53,7 @@ Then per environment:
     `mintTestTap` or `uploadTestUsage` are deployed in production.
 11. ⏸ **One-off steps, `after-functions`.**
 12. **Rules and indexes**: `firebase deploy --only firestore,storage`.
-13. **Hosting**, checkout and admin, plus the MCP site where
+13. **Hosting**, checkout and admin, plus the MCP app where
     `web.mcpOrigin` is set (ADR-0055). The `firebase.json` predeploy hook
     builds the web apps; staging builds with `build:staging`, so a
     staging site never ships a prod-configured bundle.
@@ -118,7 +118,7 @@ component in the record. None of them stops for one-off steps yet.
 | `deploy-kiosk.ts` | Kiosk installer build |
 | `deploy-preflight.ts` | Refuse unless both repos are on the latest `main` |
 | `release.ts` | Reuse the commit's `vYYYY.M.N` tag or cut the next one |
-| `build-version.ts` | The version every component reports; also the Vite plugin both web apps use |
+| `build-version.ts` | The version every component reports; also the Vite plugin the web apps use |
 | `deploy-steps.ts` | List the pending `docs/deploy/` steps, or print the agent prompt |
 | `deploy-record.ts` | Record a deploy or a manual ops event (`event --env … --note …`) |
 | `deploy-log.ts` | Pure log and `STATE.md` rendering behind `deploy-record.ts` |

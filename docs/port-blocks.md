@@ -26,9 +26,9 @@ test hangs forever — the auto-regen prevents that for local dev.
 On CI runners that don't clone the operations repo, the broker logs
 `[port-block] No operations config at … — falling back to checked-in
 .env.test fixtures` and copies the committed `.env.test` files
-(`functions/.env.test`, `web/apps/{checkout,admin}/.env.test`) into the
+(`functions/.env.test`, `web/apps/{checkout,admin,mcp}/.env.test`) into the
 runtime paths the emulator and Vite expect (`functions/.env.local`,
-`web/apps/{checkout,admin}/.env.development`). Any pre-existing file at
+`web/apps/{checkout,admin,mcp}/.env.development`). Any pre-existing file at
 the destination is moved to a `.port-block-backup` sibling and
 restored when the broker exits, so this is safe to invoke on a
 developer machine that happens to lack the operations repo. Nested
@@ -62,7 +62,7 @@ things must happen:
 
    ```bash
    npx tsx scripts/generate-env.ts --emit-test-files
-   git add functions/.env.test web/apps/checkout/.env.test web/apps/admin/.env.test
+   git add functions/.env.test web/apps/*/.env.test
    ```
 
 When functions code gains a new `defineSecret(...)`, its name must
@@ -119,6 +119,11 @@ emulator-exec test paths.
 | `ci-3` | +30000  | 34040     | 38180     | 39199  | 35101     |
 | `ci-4` | +40000  | 44040     | 48180     | 49199  | 45101     |
 | `ci-5` | +50000  | 54040     | 58180     | 59199  | 55101     |
+
+The Hosting emulator (5150+offset) runs only for the MCP app's e2e suite
+(ADR-0055). `scripts/port-block-hosting.ts` takes its config from the `mcp`
+target in `firebase.json`, so the tests meet the rewrites and headers that get
+deployed, on the app's e2e build (`web/apps/mcp/dist-e2e`).
 
 Each block also pins the emulator hub to 4410+offset and the logging
 emulator to 4510+offset. These are deliberately not firebase's defaults

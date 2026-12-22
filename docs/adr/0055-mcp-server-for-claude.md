@@ -6,8 +6,8 @@
 
 **Applies to:** issue #896. Built so far is the read-only part: sign-in,
 connected apps, queries, "the person fills in names" and views
-(`functions/src/mcp/`, `shared/src/mcp.ts`, the admin app's
-`components/mcp/`, Hosting target `mcp`,
+(`functions/src/mcp/`, `shared/src/mcp.ts`, the web app `web/apps/mcp/`,
+Hosting target `mcp`,
 `functions/src/privacy/subject_data_map.ts`,
 [`docs/data-protection.md`](../data-protection.md)). It is off until
 `web.mcpOrigin` is set, and the staging checks below are still open. Not built:
@@ -267,7 +267,9 @@ rules goes into a Claude skill, which grants no access.
   cold start.
 - Every admin's `users.email` is hosted by Google, or we have decided how to
   protect the others.
-- An admin without a linked Google sign-in can link it on the approval page.
+- Google's sign-in window works under the app's content security policy.
+- An admin without a linked Google sign-in is sent to the admin app, can link
+  it there, and then signs in.
 - Removing the admin role blocks the next call, and a staging token is
   refused in production.
 - An approval link sent to another person does not connect the sender's

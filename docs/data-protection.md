@@ -61,7 +61,8 @@ erasure**. So:
   30-day connection ends or the admin disconnects Claude under «Verbundene Apps». The Firestore TTL can lag by a
   day, but an expired key is no longer used; backups keep it as long as any
   other deleted document (see Residuals).
-- Real names appear only on pages of the admin app, to a signed-in admin.
+- Real names appear only on pages of our own web app at the MCP address, to an
+  admin signed in with Google.
 - An erasure request deletes the connections of the person and every stored
   query in which they were picked. Handles in old transcripts then lead
   nowhere.
