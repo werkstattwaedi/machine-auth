@@ -3,6 +3,7 @@
 
 import {
   parsePaymentMethodList,
+  type ClientType,
   type PaymentMethod,
   type PaymentMethodConfig,
 } from "@oww/shared"
@@ -16,9 +17,13 @@ import {
  * QR bill is always safe, whereas the defaults could re-enable a retired
  * integration.
  */
-function parseOrQrBillOnly(name: string, csv: string | undefined): PaymentMethod[] {
+function parseOrQrBillOnly(
+  name: string,
+  csv: string | undefined,
+  clientType: ClientType,
+): PaymentMethod[] {
   try {
-    return parsePaymentMethodList(csv)
+    return parsePaymentMethodList(csv, clientType)
   } catch (err) {
     console.error(`${name}: ${String(err)} — offering only the QR bill`)
     return ["rechnung"]
@@ -29,9 +34,11 @@ export const paymentMethodConfig: PaymentMethodConfig = {
   kiosk: parseOrQrBillOnly(
     "VITE_PAYMENT_METHODS_KIOSK",
     import.meta.env.VITE_PAYMENT_METHODS_KIOSK,
+    "kiosk",
   ),
   web: parseOrQrBillOnly(
     "VITE_PAYMENT_METHODS_WEB",
     import.meta.env.VITE_PAYMENT_METHODS_WEB,
+    "web",
   ),
 }

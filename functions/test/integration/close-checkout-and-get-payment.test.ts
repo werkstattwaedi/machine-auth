@@ -38,7 +38,7 @@ process.env.RAISENOW_PAYLINK_SOLUTION_ID =
   process.env.RAISENOW_PAYLINK_SOLUTION_ID ?? "test-solution";
 
 import { expect } from "chai";
-import { isSameBusinessDay } from "@oww/shared";
+import { isSameBusinessDay, type ClosePersonInput } from "@oww/shared";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import type { CallableRequest } from "firebase-functions/v2/https";
 import {
@@ -50,7 +50,6 @@ import {
 import {
   ALREADY_MEMBER_MESSAGE,
   closeCheckoutAndGetPaymentHandler,
-  type ClosePersonInput,
 } from "../../src/invoice/close_checkout_and_get_payment";
 import type {
   CheckoutEntity,

@@ -172,6 +172,22 @@ export const PAYMENT_CHOICE_UI: Record<PaymentChoice, PaymentChoiceUi> = {
         </>
       ) : null,
   },
+  // Paid on Wallee's page (ADR-0055). Only the server's word makes it
+  // "Bezahlt"; like at the terminal, the settlement mails the Quittung.
+  wallee_web: {
+    icon: <CreditCard className="h-5 w-5" strokeWidth={1.6} />,
+    title: PAYMENT_METHOD_INFO.wallee_web.label,
+    actionLabel: "Online bezahlen",
+    instruction: () => null,
+    commitLabel: "Online bezahlen",
+    doneStatus: "Bezahlt",
+    doneBox: ({ email }) =>
+      email ? (
+        <>
+          Die Quittung kommt per E-Mail an <strong>{email}</strong>.
+        </>
+      ) : null,
+  },
   // Not the check mark: the status line next to it already shows one.
   free: {
     icon: <PartyPopper className="h-5 w-5" strokeWidth={1.6} />,

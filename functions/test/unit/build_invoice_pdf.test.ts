@@ -359,6 +359,20 @@ describe("buildInvoicePdf — content", () => {
     expect(text).to.include("Am Zahlterminal bezahlt am 16.06.2025");
   });
 
+  it("an online payment names what was paid with, and never the terminal (ADR-0055)", async () => {
+    const data = walleeTerminalInvoice();
+    data.paymentMethod = "wallee_web";
+    data.paidVia = "wallee_web";
+    data.terminalReceiptText = null;
+    const branded = await pdfText({ ...data, terminalPaymentBrand: "TWINT" });
+    expect(branded).to.include("Quittung Self-Checkout");
+    expect(branded).to.include("Bezahlt mit TWINT am 16.06.2025");
+    expect(branded).to.not.include("Zahlteil");
+    const unbranded = await pdfText({ ...data, terminalPaymentBrand: null });
+    expect(unbranded).to.include("Online bezahlt am 16.06.2025");
+    expect(unbranded.toLowerCase()).to.not.include("terminal");
+  });
+
   it("CHF 0 bill is a Beleg with a BL- number (#780)", async () => {
     const text = await pdfText(freeZeroAmountInvoice());
     expect(text).to.include("Beleg Self-Checkout");

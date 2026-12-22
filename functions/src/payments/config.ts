@@ -6,6 +6,7 @@ import { defineString } from "firebase-functions/params";
 import {
   parsePaymentMethodList,
   isPaymentMethodEnabledAnywhere,
+  type ClientType,
   type PaymentMethod,
   type PaymentMethodConfig,
 } from "@oww/shared";
@@ -27,9 +28,9 @@ const paymentMethodsWeb = defineString("PAYMENT_METHODS_WEB", { default: "" });
  * nothing beyond the bill, whereas throwing would fail
  * closeCheckoutAndGetPayment for every method.
  */
-function parseOrQrBillOnly(name: string, csv: string): PaymentMethod[] {
+function parseOrQrBillOnly(name: string, csv: string, clientType: ClientType): PaymentMethod[] {
   try {
-    return parsePaymentMethodList(csv);
+    return parsePaymentMethodList(csv, clientType);
   } catch (err) {
     logger.error(`${name}: ${String(err)} — offering only the QR bill`);
     return ["rechnung"];
@@ -38,8 +39,8 @@ function parseOrQrBillOnly(name: string, csv: string): PaymentMethod[] {
 
 export function paymentMethodConfig(): PaymentMethodConfig {
   return {
-    kiosk: parseOrQrBillOnly("PAYMENT_METHODS_KIOSK", paymentMethodsKiosk.value()),
-    web: parseOrQrBillOnly("PAYMENT_METHODS_WEB", paymentMethodsWeb.value()),
+    kiosk: parseOrQrBillOnly("PAYMENT_METHODS_KIOSK", paymentMethodsKiosk.value(), "kiosk"),
+    web: parseOrQrBillOnly("PAYMENT_METHODS_WEB", paymentMethodsWeb.value(), "web"),
   };
 }
 

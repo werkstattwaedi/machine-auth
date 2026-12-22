@@ -24,6 +24,7 @@ describe("documentFor", () => {
 
   it("gives a payment the provider confirmed a Quittung", () => {
     expect(documentFor("wallee_terminal")).toBe("quittung")
+    expect(documentFor("wallee_web")).toBe("quittung")
   })
 
   it("keeps the QR-Rechnung and an uncommitted bill a Rechnung", () => {

@@ -39,6 +39,7 @@ const PAID_VIA_LABELS: Record<PaidVia, string> = {
   ebanking: "E-Banking",
   free: "Gratis",
   wallee_terminal: "Karte/TWINT (Terminal)",
+  wallee_web: "Karte/TWINT (online)",
 }
 
 function BillDetailPage() {

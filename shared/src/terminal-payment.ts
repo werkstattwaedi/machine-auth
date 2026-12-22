@@ -75,7 +75,7 @@ export interface TerminalPaymentResult {
 export const PAYMENT_TERMINAL_FEATURE = "payment-terminal"
 
 /**
- * Environment letter in a terminal reference. Staging and prod share one
+ * Environment letter in a payment reference. Staging and prod may share one
  * Wallee space and both receive every webhook; the letter lets each ignore
  * the other's payments.
  */

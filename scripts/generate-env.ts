@@ -142,10 +142,11 @@ const FUNCTIONS_PAYMENT: VarMapping[] = [
   { envVar: "RAISENOW_PAYLINK_SOLUTION_ID", jsonPath: "web.raisenowPaylinkSolutionId" },
   { envVar: "PAYMENT_METHODS_KIOSK", jsonPath: "web.paymentMethodsKiosk" },
   { envVar: "PAYMENT_METHODS_WEB", jsonPath: "web.paymentMethodsWeb" },
-  // Wallee terminal (ADR-0051). Space, user and terminal are shared by
-  // staging and prod; the reference prefix ("P"/"S") tells their payments
-  // apart. Any empty value switches the integration off. The auth key is
-  // the WALLEE_AUTH_KEY secret.
+  // Wallee (ADR-0051, ADR-0055). Environments may share a space; the
+  // reference prefix ("P"/"S") tells their payments apart, and "P" makes the
+  // server refuse simulated online payments. An empty terminal id switches
+  // off the terminal only, any other empty value Wallee altogether. The
+  // auth key is the WALLEE_AUTH_KEY secret.
   { envVar: "WALLEE_SPACE_ID", jsonPath: "wallee.spaceId" },
   { envVar: "WALLEE_USER_ID", jsonPath: "wallee.userId" },
   { envVar: "WALLEE_TERMINAL_ID", jsonPath: "wallee.terminalId" },
@@ -348,9 +349,11 @@ function generateEnvContent(
     for (const { envVar, jsonPath } of section.vars) {
       const value =
         envVar in overrides ? overrides[envVar] : resolveValue(config, jsonPath);
-      // A typo in a payment-method list must fail here, before a deploy,
-      // not hide a payment tab (web) or reject every ack (functions).
-      if (envVar.includes("PAYMENT_METHODS_")) parsePaymentMethodList(value);
+      // A mistake in a payment-method list must fail here, before a deploy,
+      // not hide a payment button (web) or refuse every close (functions).
+      if (envVar.includes("PAYMENT_METHODS_")) {
+        parsePaymentMethodList(value, envVar.endsWith("_KIOSK") ? "kiosk" : "web");
+      }
       lines.push(`${envVar}=${value}`);
     }
     lines.push("");

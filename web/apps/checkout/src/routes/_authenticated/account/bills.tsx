@@ -1,7 +1,7 @@
 // Copyright Offene Werkstatt Wädenswil
 // SPDX-License-Identifier: MIT
 
-import { BILL_DOCUMENT_INFO, billDocumentOf, isCollectedBeleg } from "@oww/shared"
+import { BILL_DOCUMENT_INFO, billDocumentOf, isCollectedBeleg, isOpenBill } from "@oww/shared"
 import { createFileRoute } from "@tanstack/react-router"
 import { useAuth, type UserDoc } from "@modules/lib/auth"
 import { useCollection, useDocument } from "@modules/lib/firestore"
@@ -27,7 +27,7 @@ import { awaitingPaymentAmount } from "@modules/lib/awaiting-payment"
 import { ChevronRight, FileText, Download, Loader2 } from "lucide-react"
 import { useId, useMemo, useState, type ReactNode } from "react"
 import { firstOfNextMonth } from "@/components/checkout/payment-methods"
-import { groupBills, isOpenBill, workshopNames, type BillRow } from "@/lib/bill-groups"
+import { groupBills, workshopNames, type BillRow } from "@/lib/bill-groups"
 
 export const Route = createFileRoute("/_authenticated/account/bills")({
   component: BillsPage,
@@ -39,6 +39,7 @@ const paidViaLabel: Record<PaidVia, string | null> = {
   raisenow: "TWINT",
   ebanking: "E-Banking",
   wallee_terminal: "Karte/TWINT",
+  wallee_web: "Online",
 }
 
 type FilterKey = "all" | "open" | "paid"

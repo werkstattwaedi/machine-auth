@@ -44,6 +44,7 @@ import {
   formatTerminalReference,
   isMachineItem,
   parseTerminalReference,
+  type ClosePersonInput,
 } from "@oww/shared";
 import type {
   CheckoutEntity,
@@ -59,7 +60,6 @@ import {
   payerFromPersons,
   priceOpenCheckout,
   resolveExistingClose,
-  type ClosePersonInput,
 } from "./close_checkout_and_get_payment";
 import { allocateBill } from "./create_bill";
 import { assertPaymentMethodAllowed } from "./commit_payment_method";
@@ -136,7 +136,7 @@ export const prepareTerminalPaymentHandler = async (
     throw new HttpsError("unauthenticated", "Sign-in required");
   }
   const config = walleeConfig();
-  if (!config) {
+  if (!config?.terminalId) {
     throw new HttpsError("failed-precondition", "Das Terminal ist nicht eingerichtet.");
   }
   const isAnonymous = isAnonymousCaller(request);
@@ -425,7 +425,9 @@ export function classifyTransaction(
 ): SettleOutcome | null {
   if (!WALLEE_PAID_STATES.has(transaction.state)) return "ignored";
   if (transaction.userInterfaceType !== "TERMINAL") return "ignored";
-  if (transaction.terminalId !== config.terminalId) return "ignored";
+  if (config.terminalId === null || transaction.terminalId !== config.terminalId) {
+    return "ignored";
+  }
   const ref = parseTerminalReference(transaction.merchantReference);
   if (!ref) return "unmatched";
   if (ref.env !== config.referenceEnv) return "other-environment";

@@ -49,11 +49,6 @@ export function groupBills(bills: readonly BillRow[]): GroupedBills {
   return { upcoming, groups: [...groups.values()] }
 }
 
-/** Outstanding and payable on its own — never a Beleg for the Sammelrechnung. */
-export function isOpenBill(bill: BillDoc): boolean {
-  return !isCollectedBeleg(bill) && !bill.paidAt && !bill.cancelledAt
-}
-
 export function workshopNames(checkout: Pick<CheckoutDoc, "workshopsVisited"> | undefined): string {
   return (checkout?.workshopsVisited ?? [])
     .map((w) => (isWorkshopId(w) ? WORKSHOP_LABELS[w] : w))

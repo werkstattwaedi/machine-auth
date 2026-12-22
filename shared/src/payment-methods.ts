@@ -6,9 +6,8 @@
  * bill can be settled through.
  *
  * Method ids name the *integration*, not the payment brand: TWINT is
- * reachable through the RaiseNow paylink today and through the Wallee
- * terminal next, so a brand id would stop saying which path the customer
- * took. Method-specific behaviour (receipt vs. invoice, Beleg routing,
+ * reachable through the RaiseNow paylink, the Wallee terminal and Wallee's
+ * payment page, so a brand id wouldn't say which path the customer took. Method-specific behaviour (receipt vs. invoice, Beleg routing,
  * membership gating) is read from `PAYMENT_METHOD_INFO` — add new methods
  * here rather than as string literals at the call sites.
  */
@@ -18,6 +17,7 @@ export const PAYMENT_METHODS = [
   "monthly",
   "raisenow",
   "wallee_terminal",
+  "wallee_web",
 ] as const
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number]
 
@@ -39,9 +39,14 @@ export interface PaymentMethodInfo {
    * The payment provider confirms the payment, so the bill is born paid
    * (`paidAt` set) instead of carrying the customer's promise to pay. Such a
    * method never closes a checkout from the client: the provider's
-   * confirmation does (ADR-0051, Wallee terminal).
+   * confirmation does (ADR-0051, ADR-0055).
    */
   confirmsPayment: boolean
+  /**
+   * Sends the person to the provider's page in their own browser, so the
+   * shared kiosk can never offer it (`parsePaymentMethodList`).
+   */
+  ownDeviceOnly: boolean
 }
 
 export const PAYMENT_METHOD_INFO: Readonly<
@@ -53,6 +58,7 @@ export const PAYMENT_METHOD_INFO: Readonly<
     isAggregated: false,
     requiresMembership: false,
     confirmsPayment: false,
+    ownDeviceOnly: false,
   },
   monthly: {
     label: "Sammelrechnung",
@@ -60,6 +66,7 @@ export const PAYMENT_METHOD_INFO: Readonly<
     isAggregated: true,
     requiresMembership: true,
     confirmsPayment: false,
+    ownDeviceOnly: false,
   },
   raisenow: {
     label: "TWINT",
@@ -67,6 +74,7 @@ export const PAYMENT_METHOD_INFO: Readonly<
     isAggregated: false,
     requiresMembership: false,
     confirmsPayment: false,
+    ownDeviceOnly: false,
   },
   wallee_terminal: {
     label: "Karte / TWINT",
@@ -74,6 +82,15 @@ export const PAYMENT_METHOD_INFO: Readonly<
     isAggregated: false,
     requiresMembership: false,
     confirmsPayment: true,
+    ownDeviceOnly: false,
+  },
+  wallee_web: {
+    label: "Online bezahlen",
+    paidDuringCheckout: true,
+    isAggregated: false,
+    requiresMembership: false,
+    confirmsPayment: true,
+    ownDeviceOnly: true,
   },
 }
 
@@ -93,17 +110,23 @@ export function isPaidDuringCheckout(
 
 /**
  * Channels through which a bill's money actually arrived (`bills.paidVia`).
- * `free` is server-only (zero-amount bills); `wallee_terminal` only the
- * terminal settlement writes, never an admin.
+ * `free` is server-only (zero-amount bills); the Wallee ones only the
+ * settlement writes, never an admin.
  */
-export const PAID_VIA = ["raisenow", "ebanking", "free", "wallee_terminal"] as const
+export const PAID_VIA = [
+  "raisenow",
+  "ebanking",
+  "free",
+  "wallee_terminal",
+  "wallee_web",
+] as const
 export type PaidVia = (typeof PAID_VIA)[number]
 
 /**
  * Where the checkout runs. The kiosk is the shared workshop terminal
  * (Electron, ADR-0041); `web` is a customer's own phone or laptop.
  * Payment integrations are enabled per client type — the Wallee terminal
- * only exists at the kiosk.
+ * only exists at the kiosk, Wallee's payment page only on `web`.
  */
 export const CLIENT_TYPES = ["kiosk", "web"] as const
 export type ClientType = (typeof CLIENT_TYPES)[number]
@@ -116,13 +139,14 @@ export const DEFAULT_PAYMENT_METHODS: readonly PaymentMethod[] = [
 ]
 
 /**
- * Parses an operations-config method list (comma-separated ids). Empty
- * means "not configured" and yields the defaults; an unknown
- * id throws, so a typo in the config fails the deploy instead of silently
- * hiding a payment method.
+ * Parses one client type's operations-config method list (comma-separated
+ * ids). Empty means "not configured" and yields the defaults; an unknown
+ * id, or one this client type can't use, throws, so a mistake in the config
+ * fails the deploy instead of silently hiding a payment method.
  */
 export function parsePaymentMethodList(
-  csv: string | null | undefined
+  csv: string | null | undefined,
+  clientType: ClientType
 ): PaymentMethod[] {
   const ids = (csv ?? "")
     .split(",")
@@ -133,6 +157,9 @@ export function parsePaymentMethodList(
   for (const id of ids) {
     if (!isPaymentMethod(id)) {
       throw new Error(`Unknown payment method "${id}" in configured list "${csv}"`)
+    }
+    if (clientType === "kiosk" && PAYMENT_METHOD_INFO[id].ownDeviceOnly) {
+      throw new Error(`Payment method "${id}" can't be offered at the kiosk`)
     }
     if (!methods.includes(id)) methods.push(id)
   }

@@ -17,7 +17,7 @@
  * Sammelrechnung, a visit paid during the checkout on the customer's word
  * (the RaiseNow TWINT paylink) or a CHF 0 one; keying the monthly run on
  * `document == "beleg"` would charge the TWINT visit twice. A Quittung
- * confirms a payment the provider verified (the Wallee terminal, ADR-0051).
+ * confirms a payment the provider verified (Wallee, ADR-0051 and ADR-0055).
  *
  * Bills minted before ADR-0052 carry neither field, only the legacy `kind`
  * ("beleg" = waits for the Sammelrechnung). The `…Of` resolvers fall back
@@ -176,6 +176,16 @@ export function awaitsSammelrechnung(bill: BillDocumentFields): boolean {
   return isCollectedBeleg(bill) && !bill.aggregatedIntoBillRef && !bill.cancelledAt
 }
 
+/** What `isOpenBill` reads on top of the document fields. */
+export interface OpenBillFields extends BillDocumentFields {
+  paidAt?: unknown
+}
+
+/** Outstanding and due on its own — never a Beleg for the Sammelrechnung. */
+export function isOpenBill(bill: OpenBillFields): boolean {
+  return !isCollectedBeleg(bill) && !bill.paidAt && !bill.cancelledAt
+}
+
 /**
  * The mail that announces a bill (ADR-0046). A Beleg for the Sammelrechnung
  * ("charge queued"), one for a payment the customer made during the
@@ -196,7 +206,7 @@ export function billMailFor(
     case "sammelrechnung":
       return "sammelrechnung"
     case "quittung":
-      // The Wallee terminal's verified payment, or an earlier RaiseNow bill.
+      // A payment Wallee verified, or an earlier RaiseNow bill.
       return "receipt"
     case "rechnung":
       return "invoice"
