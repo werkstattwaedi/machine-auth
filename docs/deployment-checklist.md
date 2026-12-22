@@ -416,7 +416,9 @@ needs, in this order:
    person comes back to. **Only production gets the prefix `P`:** it takes
    real money only, every other prefix simulated money only.
 3. **The `WALLEE_AUTH_KEY` secret** and the **webhook registration**, as for
-   the terminal (steps 2 and 3 above).
+   the terminal (steps 2 and 3 above). Run the registration script even
+   when the terminal is already in use: it adds the states only an online
+   payment has.
 4. **Offer it:** add `wallee_web` to `web.paymentMethodsWeb`,
    `npm run generate-env`, deploy functions and hosting. The kiosk list
    refuses it.
