@@ -32,7 +32,7 @@ async function goToWorkshops(page: Page) {
 /** Navigate to checkout summary (step 3) with no items */
 async function goToSummary(page: Page) {
   await goToWorkshops(page)
-  const checkoutBtn = page.getByRole("button", { name: "Zum Checkout" })
+  const checkoutBtn = page.getByRole("button", { name: "Zum Check Out" })
   await checkoutBtn.scrollIntoViewIfNeeded()
   await checkoutBtn.click()
   await expect(page.getByText("Dein Besuch")).toBeVisible()
@@ -106,7 +106,7 @@ async function goToSummaryWithItems(
   await page.getByRole("button", { name: "Schliessen" }).click()
   await expect(page.locator(`[data-slot="sheet-overlay"]`)).toBeHidden()
 
-  const checkoutBtn = page.getByRole("button", { name: "Zum Checkout" })
+  const checkoutBtn = page.getByRole("button", { name: "Zum Check Out" })
   await checkoutBtn.scrollIntoViewIfNeeded()
   await checkoutBtn.click()
   await expect(page.getByText("Dein Besuch")).toBeVisible()
@@ -153,7 +153,7 @@ async function goToSignedInSummary(page: Page, usageType?: string) {
   await expect(page.getByText("Werkstätten wählen")).toBeVisible()
 
   // Go to summary
-  const checkoutBtn = page.getByRole("button", { name: "Zum Checkout" })
+  const checkoutBtn = page.getByRole("button", { name: "Zum Check Out" })
   await checkoutBtn.scrollIntoViewIfNeeded()
   await checkoutBtn.click()
   await expect(page.getByText("Dein Besuch")).toBeVisible()
@@ -506,7 +506,7 @@ test.describe("Checkout step screenshots", () => {
     await page.locator("h1").first().click()
     await expect(block.getByText("CHF 60.00")).toBeVisible({ timeout: 10_000 })
 
-    const checkoutBtn = page.getByRole("button", { name: "Zum Checkout" })
+    const checkoutBtn = page.getByRole("button", { name: "Zum Check Out" })
     await checkoutBtn.scrollIntoViewIfNeeded()
     await checkoutBtn.click()
     await expect(page.getByText("Dein Besuch")).toBeVisible()
@@ -772,7 +772,7 @@ test.describe("Checkout step screenshots", () => {
     await expect(page.locator(`[data-slot="sheet-overlay"]`)).toBeHidden()
 
     // Go to summary
-    const checkoutBtn = page.getByRole("button", { name: "Zum Checkout" })
+    const checkoutBtn = page.getByRole("button", { name: "Zum Check Out" })
     await checkoutBtn.scrollIntoViewIfNeeded()
     await checkoutBtn.click()
     await expect(page.getByText("Dein Besuch")).toBeVisible()
@@ -818,7 +818,7 @@ test.describe("Checkout step screenshots", () => {
       timeout: 10_000,
     })
     await expect(page.getByText("Werkstätten wählen")).toBeHidden()
-    const checkoutBtn = page.getByRole("button", { name: "Zum Checkout" })
+    const checkoutBtn = page.getByRole("button", { name: "Zum Check Out" })
     await checkoutBtn.scrollIntoViewIfNeeded()
     await checkoutBtn.click()
     await expect(page.getByText("Dein Besuch")).toBeVisible()
@@ -856,7 +856,7 @@ test.describe("Checkout step screenshots", () => {
     // Mixed cart: the seeded workshop item keeps a section selected, so the
     // add-chips row titles "Weitere Werkstätten".
     await expect(page.getByText("Weitere Werkstätten")).toBeVisible()
-    const checkoutBtn = page.getByRole("button", { name: "Zum Checkout" })
+    const checkoutBtn = page.getByRole("button", { name: "Zum Check Out" })
     await checkoutBtn.scrollIntoViewIfNeeded()
     await checkoutBtn.click()
     await expect(page.getByText("Dein Besuch")).toBeVisible()

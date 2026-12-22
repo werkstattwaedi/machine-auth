@@ -1,6 +1,7 @@
 // Copyright Offene Werkstatt Wädenswil
 // SPDX-License-Identifier: MIT
 
+import { toast } from "sonner"
 import {
   createContext,
   useContext,
@@ -783,6 +784,12 @@ export function WizardProvider({
   const persistPersons = useCallback(async (opts?: {
     persons?: CheckoutPerson[]
   }) => {
+    // The buttons wait for this query; should a caller not, refuse rather
+    // than open a second checkout beside one that hasn't arrived yet.
+    if (openCheckoutLoading) {
+      toast.error("Dein Besuch lädt noch. Versuche es gleich nochmals.")
+      throw new Error("open checkout still loading")
+    }
     const roster = opts?.persons ?? persons
     const personDocs = roster.map((p) => personLocalToDoc(p, db))
     // The server re-derives it at close; kept current while open because
@@ -823,6 +830,7 @@ export function WizardProvider({
     persons,
     ownerId,
     openCheckout,
+    openCheckoutLoading,
     fsMutation,
     db,
     identifiedUserRef,

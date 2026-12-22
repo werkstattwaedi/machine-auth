@@ -4,7 +4,7 @@
 /**
  * NoCheckoutGate — mounted by the wizard layout on /visit and /checkout
  * when no open checkout exists. Single-action dialog:
- *   - Always offers "Zum Check-In"
+ *   - Always offers "Besuch starten"
  *   - Preserves the kiosk flag when navigating
  *   - Escape key is locked (no dismiss); user must click the action
  */
@@ -37,7 +37,7 @@ describe("NoCheckoutGate", () => {
     expect(screen.getByRole("alertdialog")).toBeTruthy()
     expect(screen.getByText("Kein offener Besuch")).toBeTruthy()
     expect(
-      screen.getByRole("button", { name: "Zum Check-In" }),
+      screen.getByRole("button", { name: "Besuch starten" }),
     ).toBeTruthy()
   })
 
@@ -51,7 +51,7 @@ describe("NoCheckoutGate", () => {
     mockUseWizardContext.mockReturnValue({ kiosk: false })
     const user = userEvent.setup()
     render(<NoCheckoutGate />)
-    await user.click(screen.getByRole("button", { name: "Zum Check-In" }))
+    await user.click(screen.getByRole("button", { name: "Besuch starten" }))
     expect(mockNavigate).toHaveBeenCalledWith({
       to: "/checkin",
       search: {},
@@ -62,7 +62,7 @@ describe("NoCheckoutGate", () => {
     mockUseWizardContext.mockReturnValue({ kiosk: true })
     const user = userEvent.setup()
     render(<NoCheckoutGate />)
-    await user.click(screen.getByRole("button", { name: "Zum Check-In" }))
+    await user.click(screen.getByRole("button", { name: "Besuch starten" }))
     expect(mockNavigate).toHaveBeenCalledWith({
       to: "/checkin",
       search: { kiosk: "" },

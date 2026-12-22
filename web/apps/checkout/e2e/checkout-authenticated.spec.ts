@@ -68,7 +68,7 @@ test.describe("Authenticated checkout", () => {
     await page.getByRole("button", { name: "Weiter" }).click()
     await expect(page.getByText("Werkstätten wählen")).toBeVisible()
 
-    await page.getByRole("button", { name: "Zum Checkout" }).click()
+    await page.getByRole("button", { name: "Zum Check Out" }).click()
     await expect(page.getByText("Dein Besuch")).toBeVisible()
 
     // Everyone on Reguläre Nutzung: Nutzungsgebühren starts collapsed
@@ -207,13 +207,11 @@ test.describe("Authenticated checkout", () => {
     await page.waitForURL("**/checkin", { timeout: 10_000 })
   })
 
-  // Regression for #387: visiting the root dispatcher while the signed-in
-  // user already has an open (today) checkout must have it picked up. The bug
-  // was a one-render stale-loading race in useCollection: the open-checkout
-  // query read as "loaded, empty" on the render where the user ref first
-  // became non-null, so the dispatcher forwarded as if there was none. Today's
-  // checkout and none at all both land on /checkin since #872, so an earlier
-  // day's shows the difference.
+  // CHK-60: where "/" leads with an open checkout, by its day. The earlier
+  // day also guards #387, where the dispatcher read the open-checkout query
+  // as "loaded, empty" for one render and forwarded to /checkin. /checkin
+  // sends such a visit on to /checkout itself, so the end of the trip looks
+  // the same either way: only never passing /checkin tells them apart.
   test("root dispatcher picks up an open checkout by its day", async ({
     page,
   }) => {
@@ -246,8 +244,14 @@ test.describe("Authenticated checkout", () => {
       await getAdminFirestore().collection("checkouts").get()
     ).docs
     await open.ref.update({ created: twoDaysAgo })
+    const passed: string[] = []
+    page.on("framenavigated", (frame) => {
+      if (frame === page.mainFrame()) passed.push(new URL(frame.url()).pathname)
+    })
     await page.goto("/")
     await page.waitForURL("**/checkout", { timeout: 10_000 })
+    expect(passed).toContain("/")
+    expect(passed).not.toContain("/checkin")
 
     await clearCheckoutsDeep()
   })

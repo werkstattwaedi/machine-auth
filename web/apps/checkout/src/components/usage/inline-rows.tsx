@@ -338,7 +338,7 @@ export function WorkshopInlineSection({
   footerSlot?: React.ReactNode
   /**
    * Reports whether any always-visible field in this section currently holds
-   * an unparseable value. Lets the Kosten step block "Zum Checkout" until the
+   * an unparseable value. Lets the Kosten step block "Zum Check Out" until the
    * error is fixed. Callers should pass a stable callback keyed by workshop.
    */
   onValidityChange?: (hasError: boolean) => void

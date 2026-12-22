@@ -91,7 +91,9 @@ export function CodeEntryDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
         showCloseButton={false}
-        className="gap-0 overflow-hidden rounded-xl p-0 sm:max-w-[440px]"
+        // Not overflow-hidden: input-otp makes its field wider than the dialog
+        // for password managers, and focusing it would scroll the content left.
+        className="gap-0 overflow-clip rounded-xl p-0 sm:max-w-[440px]"
         data-testid="checkin-code-dialog"
       >
         <CodeEntryPanel

@@ -74,7 +74,7 @@ export interface KioskUserPayload {
   elevatedUntil: number | null;
   /**
    * Whether the profile is complete (ACC-2) — else the kiosk runs the
-   * welcome onboarding first, and no auto-start countdown (KIO-10). Carried
+   * welcome onboarding first, and no greeting (KIO-34). Carried
    * here because a badge tap alone may not read the users doc (#854).
    */
   profileComplete: boolean;

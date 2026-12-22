@@ -125,7 +125,7 @@ test.describe("Self-service badge purchase", () => {
     await expect(page.getByTestId("badge-block")).toHaveCount(0)
 
     // ── 4. Close the checkout → association trigger fires ──
-    await page.getByRole("button", { name: "Zum Checkout" }).click()
+    await page.getByRole("button", { name: "Zum Check Out" }).click()
     await expect(page.getByText("Dein Besuch")).toBeVisible()
     await page.getByTestId("payment-option-rechnung").click()
     await page.getByRole("button", { name: "Auf Rechnung bezahlen" }).click()

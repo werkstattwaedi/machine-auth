@@ -995,8 +995,8 @@ export function StepCheckout({
                   <AlertCircle className="mt-0.5 size-[15px] flex-none" aria-hidden />
                   <span>
                     Maschinen wurden genutzt, aber alle Personen sind als „
-                    {USAGE_TYPE_LABELS.materialbezug}“ erfasst. Wähle beim
-                    Check-In für mindestens eine Person eine andere
+                    {USAGE_TYPE_LABELS.materialbezug}“ erfasst. Wähle im
+                    Schritt „Besuch“ für mindestens eine Person eine andere
                     Nutzungsart.
                   </span>
                 </div>

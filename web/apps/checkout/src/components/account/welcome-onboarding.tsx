@@ -80,7 +80,7 @@ const NEXT_LABELS = [
   "Los geht's",
   "Weiter",
   "Akzeptieren und weiter",
-  "Zum Check-in",
+  "Zum Besuch",
 ] as const
 
 export interface ProfileFields {

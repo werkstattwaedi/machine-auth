@@ -140,6 +140,7 @@ function CheckinRoute() {
         // "Besuch starten" to "Material erfassen". A purchase-only
         // checkout keeps "Besuch starten".
         visitStarted={visitStarted}
+        visitLoading={ctx.openCheckoutLoading}
         visitOpen={!!ctx.openCheckout}
         recorded={ctx.itemsLoading ? null : ctx.items.length > 0}
         // A guest has "Von vorne beginnen" instead.
