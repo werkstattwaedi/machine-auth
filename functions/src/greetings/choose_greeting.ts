@@ -10,10 +10,8 @@
 
 import * as logger from "firebase-functions/logger";
 import {
-  BUILT_IN_FIRST_BADGE,
-  BUILT_IN_GREETING,
-  DEFAULT_GREETING_SETTINGS,
   DEFAULT_GREETING_TINT,
+  builtInGreeting,
   fillGreeting,
   fillGreetingIllustration,
   pickGreeting,
@@ -25,8 +23,12 @@ import {
   type KioskGreeting,
   type WeatherMeasurement,
 } from "@oww/shared";
-import { loadGreetingContent, type GreetingContent } from "./content";
+import { NO_GREETING_CONTENT, loadGreetingContent, type GreetingContent } from "./content";
+import { waitAtMost } from "./patience";
 import { loadGreetingWeather } from "./weather";
+
+/** Rules and pictures after an admin's change normally take a fraction of it. */
+const CONTENT_WAIT_MS = 1000;
 
 export interface GreetingPerson {
   userId: string;
@@ -43,25 +45,35 @@ export interface GreetingMaterial {
   weather: WeatherMeasurement | null;
 }
 
+/** Leads to the built-in texts. */
+export const NO_GREETING_MATERIAL: GreetingMaterial = {
+  content: NO_GREETING_CONTENT,
+  weather: null,
+};
+
 /** The part of a `KioskGreeting` that comes from the content. */
 export type ChosenGreeting = Omit<KioskGreeting, "howto" | "countdownSeconds">;
 
 /**
  * Everything a greeting needs that doesn't depend on the person. Start it at
  * the beginning of a tap and await it at the end. Never rejects: a badge tap
- * must work without curated content.
+ * must work without curated content, and quickly. Content that takes too long
+ * still ends up in the cache, for the next tap.
  */
 export async function loadGreetingMaterial(now: Date = new Date()): Promise<GreetingMaterial> {
   const [content, weather] = await Promise.all([
-    loadGreetingContent().catch((error): GreetingContent => {
-      logger.warn("greeting content unavailable, using the built-in texts", {
-        error: String(error),
-      });
-      return { rules: [], illustrations: new Map(), settings: DEFAULT_GREETING_SETTINGS };
-    }),
+    waitAtMost(
+      loadGreetingContent().catch((error) => {
+        logger.warn("greeting content unavailable, using the built-in texts", {
+          error: String(error),
+        });
+        return NO_GREETING_CONTENT;
+      }),
+      CONTENT_WAIT_MS
+    ),
     loadGreetingWeather(now),
   ]);
-  return { content, weather };
+  return { content: content ?? NO_GREETING_CONTENT, weather };
 }
 
 export function chooseGreeting(
@@ -89,9 +101,8 @@ export function chooseGreeting(
       person
     );
   }
-  return person.situation === "firstBadge"
-    ? fill("steps", BUILT_IN_FIRST_BADGE, undefined, person)
-    : fill("standard", BUILT_IN_GREETING, undefined, person);
+  const { layout, text } = builtInGreeting(person.situation);
+  return fill(layout, text, undefined, person);
 }
 
 function fill(
@@ -100,7 +111,9 @@ function fill(
   illustration: GreetingIllustration | undefined,
   person: GreetingPerson
 ): ChosenGreeting {
-  const values = { name: person.firstName ?? "", n: person.dayNumber };
+  // The person writes their own name; a tap must survive whatever is stored.
+  const name = typeof person.firstName === "string" ? person.firstName : "";
+  const values = { name, n: person.dayNumber };
   return {
     layout,
     title: fillGreeting(text.title, values),

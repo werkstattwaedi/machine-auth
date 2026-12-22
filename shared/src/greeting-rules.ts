@@ -13,6 +13,8 @@
 import { businessDayKey, workshopHour } from "./business-day"
 import { hasOwn, isIntegerIn, isPlainObject } from "./greeting-util"
 import {
+  BUILT_IN_FIRST_BADGE,
+  BUILT_IN_GREETING,
   GREETING_LAYOUTS,
   type GreetingDate,
   type GreetingLayoutId,
@@ -291,8 +293,12 @@ export function greetingConditionProblem(key: string, value: unknown): string | 
 
 /** All conditions hold. An unknown or malformed one never does. */
 export function matchesGreetingWhen(when: unknown, ctx: GreetingContext): boolean {
+  return matchesAt(when, ctx, momentOf(ctx.now))
+}
+
+/** With the moment worked out by the caller: time zones are slow, rules many. */
+function matchesAt(when: unknown, ctx: GreetingContext, moment: Moment): boolean {
   if (!isPlainObject(when)) return false
-  const moment = momentOf(ctx.now)
   return Object.keys(when).every((key) => {
     const condition = conditionFor(key)
     const value = when[key]
@@ -369,22 +375,38 @@ export function isKnownGreetingRule(rule: unknown): rule is GreetingRule {
 /**
  * Every active rule that matches, the winning rank first — the ones after it
  * are the competitors the editor's preview lists.
+ *
+ * On a badge's first screen only rules written for it take part. An everyday
+ * «Los gaht's!» would match too once the first-badge rule is switched off,
+ * and the newcomer would never learn how a visit starts (KIO-37).
  */
 export function matchingGreetingRules(
   ctx: GreetingContext,
   rules: readonly GreetingRuleWithId[]
 ): GreetingRuleWithId[] {
+  const moment = momentOf(ctx.now)
   return rules
     .filter(
-      (rule) => isKnownGreetingRule(rule) && rule.active && matchesGreetingWhen(rule.when, ctx)
+      (rule) =>
+        isKnownGreetingRule(rule) &&
+        rule.active &&
+        (ctx.situation !== "firstBadge" || rule.when.situation === "firstBadge") &&
+        matchesAt(rule.when, ctx, moment)
     )
     .sort((a, b) => a.rank - b.rank || compareStrings(a.id, b.id))
 }
 
 /**
  * The greeting for this person now, or null when no rule matches. Depends
- * only on the person, the day number and which rules match: a second tap on
- * the same day shows the same text.
+ * only on the person, the day number and the rules that match, so a second
+ * tap shows the same text unless another rule matches by then (another hour,
+ * other weather).
+ *
+ * Two visits in a row differ. Walking through the matching texts would only
+ * do that while the same rules match, which hours and weekdays keep changing.
+ * So each person's texts are split into two halves once, over all rules of
+ * the rank, for odd and for even days. What is left are days on which every
+ * matching text is in the other half.
  */
 export function pickGreeting(
   ctx: GreetingContext,
@@ -392,41 +414,91 @@ export function pickGreeting(
 ): GreetingPick | null {
   const matching = matchingGreetingRules(ctx, rules)
   if (matching.length === 0) return null
-  const walk = dailyWalk(
+  const { rank } = matching[0]
+  const ids = new Set(matching.filter((rule) => rule.rank === rank).map((rule) => rule.id))
+  const slots = splitForPerson(
     ctx.userId,
-    matching.filter((rule) => rule.rank === matching[0].rank)
-  )
-  return walk[((ctx.dayNumber % walk.length) + walk.length) % walk.length]
+    rules.filter((rule) => isKnownGreetingRule(rule) && rule.active && rule.rank === rank)
+  ).filter((slot) => ids.has(slot.pick.rule.id))
+
+  const day = Math.abs(Math.trunc(ctx.dayNumber))
+  const todays = slots.filter((slot) => slot.half === day % 2)
+  if (todays.length > 0 && todays.length < slots.length) {
+    const walk = deal(todays)
+    return walk[Math.floor(day / 2) % walk.length]
+  }
+  const walk = deal(withoutDominant(slots))
+  return walk[day % walk.length]
+}
+
+/** What to show when `pickGreeting` finds nothing (KIO-37, KIO-41). */
+export function builtInGreeting(situation: GreetingSituation | null | undefined): {
+  layout: GreetingLayoutId
+  text: GreetingText
+} {
+  return situation === "firstBadge"
+    ? { layout: "steps", text: BUILT_IN_FIRST_BADGE }
+    : { layout: "standard", text: BUILT_IN_GREETING }
+}
+
+/** One text of a rule in a person's order. */
+interface Slot {
+  pick: GreetingPick
+  key: string
+  hash: number
+  weight: number
+  half: 0 | 1
 }
 
 /**
- * The person's own order through the texts; position = day number modulo its
- * length. A text with weight w stands in it w times, never next to itself
- * (the end wraps to the start), so two days in a row differ as long as the
- * same rules match and there are at least two texts.
+ * The texts of `rules` in halves of about the same weight. A rule's own texts
+ * alternate between them: they match together, so whenever a rule with two
+ * texts matches, both halves have one.
  */
-function dailyWalk(userId: string, rules: GreetingRuleWithId[]): GreetingPick[] {
-  const slots = rules.flatMap((rule) =>
-    rule.texts.map((text, textIndex) => {
+function splitForPerson(userId: string, rules: GreetingRuleWithId[]): Slot[] {
+  const hashed = rules
+    .map((rule) => ({ rule, hash: hashString(`${userId}/${rule.id}`) }))
+    .sort((a, b) => a.hash - b.hash || compareStrings(a.rule.id, b.rule.id))
+  const total = [0, 0]
+  return hashed.flatMap(({ rule, hash }) => {
+    const weight = rule.weight ?? 1
+    let half = (total[0] === total[1] ? hash % 2 : total[0] < total[1] ? 0 : 1) as 0 | 1
+    return rule.texts.map((text, textIndex) => {
       const key = `${rule.id}#${textIndex}`
-      return {
+      const slot = {
         pick: { rule, text, textIndex },
         key,
         hash: hashString(`${userId}/${key}`),
-        weight: rule.weight ?? 1,
+        weight,
+        half,
       }
+      total[half] += weight
+      half = half === 0 ? 1 : 0
+      return slot
     })
-  )
-  // A text heavier than all others together would have to follow itself.
-  const total = slots.reduce((sum, slot) => sum + slot.weight, 0)
-  for (const slot of slots) {
-    slot.weight = Math.max(1, Math.min(slot.weight, total - slot.weight))
-  }
-  slots.sort((a, b) => b.weight - a.weight || a.hash - b.hash || compareStrings(a.key, b.key))
+  })
+}
 
+/** A text heavier than all others together would have to follow itself. */
+function withoutDominant(slots: Slot[]): Slot[] {
+  const total = slots.reduce((sum, slot) => sum + slot.weight, 0)
+  return slots.map((slot) => ({
+    ...slot,
+    weight: Math.max(1, Math.min(slot.weight, total - slot.weight)),
+  }))
+}
+
+/**
+ * The person's order through `slots`: a text with weight w stands in it w
+ * times, never next to itself (the end wraps to the start) unless it is
+ * dominant.
+ */
+function deal(slots: Slot[]): GreetingPick[] {
   // Dealing the copies, heaviest first, onto every second position and then
   // onto the gaps is what keeps the copies of one text apart.
-  const copies = slots.flatMap((slot) => Array<GreetingPick>(slot.weight).fill(slot.pick))
+  const copies = [...slots]
+    .sort((a, b) => b.weight - a.weight || a.hash - b.hash || compareStrings(a.key, b.key))
+    .flatMap((slot) => Array<GreetingPick>(slot.weight).fill(slot.pick))
   const walk = new Array<GreetingPick>(copies.length)
   let position = 0
   for (const copy of copies) {

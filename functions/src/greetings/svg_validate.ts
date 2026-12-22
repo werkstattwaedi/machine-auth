@@ -23,13 +23,17 @@ export type SvgCheck = { ok: true } | { ok: false; message: string };
 export const MAX_SVG_BYTES = 100 * 1024;
 const MAX_ELEMENTS = 2000;
 const MAX_DEPTH = 32;
-/** Elements after following every reference: `<use>` and masks multiply. */
-const MAX_RENDERED = 10_000;
-const MAX_STYLE_REFS = 500;
+/** Drawing work after following every reference, see `weigh`. */
+const MAX_WORK = 4000;
+const MAX_STOPS = 32;
+/** A stylesheet applies one value to any number of elements. */
+const MAX_CSS_VALUE = 500;
+/** `animation: a 1s, b 1s, …` on every element adds up. */
+const MAX_ANIMATIONS = 4;
+const MAX_STYLE_DEMANDS = 500;
+const MAX_RULE_REFS = 10;
 /** Above this a number is no drawing any more, but a way to stall a renderer. */
 const MAX_NUMBER = 100_000;
-/** Shorter dashes cost the renderer millions of segments. */
-const MIN_DASH = 0.1;
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const XLINK_NS = "http://www.w3.org/1999/xlink";
@@ -46,14 +50,18 @@ const PRESENTATION = `
   stroke-width stroke-linecap stroke-linejoin stroke-miterlimit
   stroke-dasharray stroke-dashoffset stroke-opacity opacity color display
   visibility overflow clip-path clip-rule mask mask-type paint-order
-  vector-effect shape-rendering text-rendering color-interpolation stop-color
+  shape-rendering text-rendering color-interpolation stop-color
   stop-opacity font-family font-size font-weight font-style font-variant
   font-stretch letter-spacing word-spacing text-anchor text-decoration
-  dominant-baseline alignment-baseline baseline-shift x y cx cy r rx ry width
-  height d`;
+  dominant-baseline alignment-baseline baseline-shift`;
+
+/** Only as attributes: from a stylesheet their cost can't be told. */
+const GEOMETRY = words(`
+  d points x y x1 y1 x2 y2 cx cy r rx ry width height dx dy`);
 
 const ATTRIBUTES = words(`${PRESENTATION}
-  id class style x1 y1 x2 y2 fx fy fr dx dy rotate points pathLength
+  ${[...GEOMETRY].join(" ")}
+  id class style fx fy fr rotate pathLength
   textLength lengthAdjust gradientUnits gradientTransform spreadMethod offset
   clipPathUnits maskUnits maskContentUnits viewBox version
   preserveAspectRatio role aria-label aria-hidden focusable data-name`);
@@ -63,7 +71,7 @@ const PLAIN_TEXT = words("id class aria-label data-name");
 
 const PROPERTIES = words(`${PRESENTATION}
   translate scale rotate font line-height text-align white-space
-  mix-blend-mode isolation animation animation-name animation-duration
+  animation animation-name animation-duration
   animation-delay animation-timing-function animation-iteration-count
   animation-direction animation-fill-mode animation-play-state
   animation-composition offset offset-path offset-distance offset-rotate
@@ -90,20 +98,31 @@ function quote(text: string): string {
   return `«${line.length > 40 ? `${line.slice(0, 40)}…` : line}»`;
 }
 
+/** What the values of one element or one CSS rule ask of the browser. */
+interface Demand {
+  /** Ids it pulls in: `href`, `url(#…)`. */
+  refs: string[];
+  /** Dashes per unit of path length; 0 = not dashed. */
+  dashes: number;
+  fontSize: number;
+}
+
+const noDemand = (): Demand => ({ refs: [], dashes: 0, fontSize: 24 });
+
 interface Node {
   name: string;
   id: string | null;
   classes: Set<string>;
   children: Node[];
-  /** Ids this element pulls in: `href`, `url(#…)`. */
-  refs: string[];
-  css: string;
+  demand: Demand;
+  text: string;
+  attributes: Map<string, string>;
 }
 
-/** A stylesheet rule that references an id; `classes: null` = any element. */
-interface StyleRef {
+/** A stylesheet rule that demands something; `classes: null` = any element. */
+interface StyleDemand {
   classes: string[] | null;
-  ref: string;
+  demand: Demand;
 }
 
 /** Reads `(#id)` at the start of `text`, the brackets of a `url`. */
@@ -116,15 +135,26 @@ function localUrl(text: string): RegExpExecArray {
 }
 
 /**
- * Checks one attribute or CSS value and returns the ids it references.
+ * Checks one attribute or CSS value and adds what it asks for to `demand`.
  * Works on the decoded value, i.e. what the browser's CSS parser gets.
  */
-function checkValue(name: string, value: string): string[] {
+function checkValue(name: string, value: string, demand: Demand): void {
   // An escape spells a function name or keyword without its letters: u\72l(.
   if (value.includes("\\")) {
     refuse(`Ein Backslash ist nicht erlaubt (in ${quote(name)}).`);
   }
-  const refs: string[] = [];
+  // `inherit`, or a variable holding it, repeats a mask on every level without
+  // naming it, and the count of the work would miss it.
+  if (name === "mask" && !/^\s*(none|url\([^)]*\))\s*$/i.test(value)) {
+    refuse("«mask» darf nur none oder url(#…) sein.");
+  }
+  if (
+    name === "clip-path" &&
+    !/^\s*(none|(url|inset|circle|ellipse|polygon)\([^()]*\))\s*$/i.test(value)
+  ) {
+    refuse("«clip-path» darf nur none, url(#…) oder eine einfache Form sein.");
+  }
+  let refers = false;
   // From each bracket back to its name: matching the name first would be
   // quadratic in a long value without brackets.
   for (let at = value.indexOf("("); at >= 0; at = value.indexOf("(", at + 1)) {
@@ -132,38 +162,49 @@ function checkValue(name: string, value: string): string[] {
     while (start > 0 && /[\w-]/.test(value[start - 1])) start--;
     const fn = value.slice(start, at).toLowerCase();
     if (fn === "url") {
-      refs.push(localUrl(value.slice(at))[2]);
+      demand.refs.push(localUrl(value.slice(at))[2]);
+      refers = true;
     } else if (fn !== "" && !FUNCTIONS.has(fn)) {
       refuse(`${quote(`${fn}()`)} ist nicht erlaubt (in ${quote(name)}).`);
     }
   }
-  if (refs.length === 0) checkNumbers(name, value);
-  return refs;
+  if (!refers) checkNumbers(name, value, demand);
 }
 
-function checkNumbers(name: string, value: string): void {
+function numbersIn(value: string): number[] {
+  return (value.match(/(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi) ?? []).map(Number);
+}
+
+function checkNumbers(name: string, value: string, demand: Demand): void {
   // Hex colours are no numbers: #100000.
-  const numbers = (
-    value.replace(/#[\w-]+/g, " ").match(/(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi) ??
-    []
-  ).map(Number);
+  const numbers = numbersIn(value.replace(/#[\w-]+/g, " "));
   if (numbers.some((n) => n > MAX_NUMBER)) {
     refuse(`Eine Zahl in ${quote(name)} ist zu gross.`);
   }
-  if (name === "stroke-dasharray" && numbers.some((n) => n > 0 && n < MIN_DASH)) {
-    refuse("Die Striche in «stroke-dasharray» sind zu kurz (mindestens 0.1).");
+  const units = value.replace(/px|e(?=[-+]?\d)/gi, "");
+  if (GEOMETRY.has(name) && name !== "d" && /[a-z]/i.test(units)) {
+    refuse(`${quote(name)} darf nur Zahlen, px oder % enthalten.`);
   }
-  if (name === "stroke-dasharray" && value.includes("(")) {
-    refuse("In «stroke-dasharray» sind nur Zahlen erlaubt.");
+  if (name === "stroke-dasharray" && !/^\s*none\s*$/i.test(value)) {
+    const sum = numbers.reduce((a, b) => a + b, 0);
+    if (!/^[\d\s.,+-]*$/.test(units) || sum === 0) {
+      refuse("«stroke-dasharray» darf nur Zahlen enthalten, nicht alle null.");
+    }
+    demand.dashes = Math.max(demand.dashes, numbers.length / sum);
   }
-  // pathLength rescales the dashes, so a huge one shortens them the same way.
-  if (name === "pathLength" && numbers.some((n) => n > 1000)) {
-    refuse("«pathLength» darf höchstens 1000 sein.");
+  if (name === "font-size" || name === "font") {
+    if (/\d(?:%|r?em|ex|ch|v\w+|cm|mm|in|pc|q|r?lh|ic|cap)/i.test(value) || value.includes("(")) {
+      refuse("Die Schriftgrösse darf nur eine Zahl in px sein.");
+    }
+    demand.fontSize = Math.max(demand.fontSize, ...numbers.map((n) => n * 1.5));
   }
 }
 
-function checkDeclarations(block: string, inKeyframes: boolean): string[] {
-  const refs: string[] = [];
+function checkDeclarations(
+  block: string,
+  inKeyframes: boolean,
+  demand: Demand
+): void {
   for (const declaration of block.split(";")) {
     if (declaration.trim() === "") continue;
     const colon = declaration.indexOf(":");
@@ -174,19 +215,33 @@ function checkDeclarations(block: string, inKeyframes: boolean): string[] {
     if (!custom && !PROPERTIES.has(name.toLowerCase())) {
       refuse(`Die CSS-Eigenschaft ${quote(name)} ist nicht erlaubt.`);
     }
+    if (value.length > MAX_CSS_VALUE) {
+      refuse(`Der Wert von ${quote(name)} ist zu lang.`);
+    }
+    // Commas inside cubic-bezier(…) don't count.
+    const items = value.replace(/\([^()]*\)/g, "").split(",").length;
+    if (/^(animation|--)/i.test(name) && items > MAX_ANIMATIONS) {
+      refuse(`${quote(name)} darf höchstens ${MAX_ANIMATIONS} Werte haben.`);
+    }
+    // On the way between two values, and beyond them with a bouncing easing,
+    // dashes get as short and text as big as they like.
+    if (inKeyframes && /^(stroke-dasharray|font|font-size)$/i.test(name)) {
+      refuse(
+        `${quote(name)} ist in @keyframes nicht erlaubt. Tipp: stroke-dashoffset oder transform bewegen.`
+      );
+    }
     // Variables made of variables double in size with every step.
     if (custom && /var\(/i.test(value)) {
       refuse(`Die CSS-Variable ${quote(name)} darf keine andere Variable verwenden.`);
     }
-    const found = checkValue(custom ? name : name.toLowerCase(), value);
+    const before = demand.refs.length;
+    checkValue(custom ? name : name.toLowerCase(), value, demand);
     // Where a variable or a keyframe ends up can't be told, so neither can
     // what the reference costs to render.
-    if (found.length > 0 && (custom || inKeyframes)) {
+    if (demand.refs.length > before && (custom || inKeyframes)) {
       refuse(`url() ist in ${custom ? "CSS-Variablen" : "@keyframes"} nicht erlaubt.`);
     }
-    refs.push(...found);
   }
-  return refs;
 }
 
 /**
@@ -233,9 +288,9 @@ function normalizeCss(css: string): string {
 
 const KEYFRAMES = /^@(?:-webkit-)?keyframes\s+[A-Za-z_-][\w-]*$/;
 
-function checkStylesheet(source: string): StyleRef[] {
+function checkStylesheet(source: string): StyleDemand[] {
   const css = normalizeCss(source);
-  const refs: StyleRef[] = [];
+  const demands: StyleDemand[] = [];
   let at = 0;
   /** Text up to the next brace, which must be `brace`. */
   const until = (brace: "{" | "}"): string => {
@@ -263,7 +318,7 @@ function checkStylesheet(source: string): StyleRef[] {
         if (!/^(?:from|to|[\d.]+%)(?:\s*,\s*(?:from|to|[\d.]+%))*$/i.test(stop)) {
           refuse(`CSS nicht lesbar bei ${quote(stop)}.`);
         }
-        checkDeclarations(until("}"), true);
+        checkDeclarations(until("}"), true, noDemand());
       }
       until("}");
       continue;
@@ -271,37 +326,109 @@ function checkStylesheet(source: string): StyleRef[] {
     if (!/^[\w\s.#*>+~,:()-]+$/.test(prelude)) {
       refuse(`Der CSS-Selektor ${quote(prelude)} ist nicht erlaubt.`);
     }
-    if (checkValue("CSS-Selektor", prelude).length > 0) {
+    const demand = noDemand();
+    checkValue("CSS-Selektor", prelude, demand);
+    if (demand.refs.length > 0) {
       refuse(`Der CSS-Selektor ${quote(prelude)} ist nicht erlaubt.`);
     }
-    for (const ref of checkDeclarations(until("}"), false)) {
-      for (const selector of prelude.split(",")) {
-        const last = selector.trim().split(/[\s>+~]+/).pop() ?? "";
-        const classes = last.match(/\.[\w-]+/g);
-        // Matching more elements than the browser does only overestimates.
-        const any = !classes || classes.length > 10 || prelude.includes("(");
-        if (refs.length >= MAX_STYLE_REFS) {
-          refuse("Das CSS verweist zu oft auf andere Elemente (url).");
-        }
-        refs.push({ classes: any ? null : classes.map((c) => c.slice(1)), ref });
+    checkDeclarations(until("}"), false, demand);
+    if (demand.refs.length === 0 && demand.dashes === 0) {
+      // The size of text only counts where it is dashed, and it inherits.
+      if (demand.fontSize > noDemand().fontSize) demands.push({ classes: [], demand });
+      continue;
+    }
+    for (const selector of prelude.split(",")) {
+      const last = selector.trim().split(/[\s>+~]+/).pop() ?? "";
+      const classes = last.match(/\.[\w-]+/g);
+      // Matching more elements than the browser does only overestimates.
+      const any = !classes || classes.length > 10 || prelude.includes("(");
+      if (demands.length >= MAX_STYLE_DEMANDS || demand.refs.length > MAX_RULE_REFS) {
+        refuse("Das CSS hat zu viele Regeln mit url() oder stroke-dasharray.");
       }
+      demands.push({ classes: any ? null : classes.map((c) => c.slice(1)), demand });
     }
   }
-  return refs;
+  return demands;
 }
 
 /**
- * Follows every reference and counts what a browser draws: twenty nested
+ * How much there is to draw in one element, without its children: 1 for a
+ * plain shape, more for long paths, text and dashes. Rough and on the high
+ * side; MAX_WORK is set so that the worst picture paints in about a second.
+ */
+function weigh(node: Node, dashes: number, fontSize: number): number {
+  const { attributes, text } = node;
+  if (node.name === "style") return 0;
+  let work = 1 + text.length / 5;
+  let size = 0;
+  for (const [name, value] of attributes) {
+    if (PLAIN_TEXT.has(name)) continue;
+    work += value.length / 50;
+    if (dashes === 0 || !GEOMETRY.has(name)) continue;
+    const numbers = numbersIn(value);
+    let sum = numbers.reduce((a, b) => a + b, 0) * (value.includes("%") ? 4 : 1);
+    // A smooth curve mirrors the last control point, which can be far away.
+    if (/[st]/i.test(value)) sum *= 1 + numbers.length / 2;
+    size += sum;
+  }
+  if (dashes > 0) {
+    const pathLength = attributes.get("pathLength");
+    // An arc is at most 2π times as long as the numbers that describe it.
+    const length =
+      pathLength !== undefined && numbersIn(pathLength).length === 1
+        ? numbersIn(pathLength)[0]
+        : size * 7 + text.length * 10 * fontSize;
+    work += (length * dashes) / 100;
+  }
+  return work;
+}
+
+/**
+ * Follows every reference and adds up what a browser draws: twenty nested
  * `<use>` pairs are a million shapes in 2 KB ("billion laughs"), and masks
  * inside masks do the same.
  */
-function checkReferences(root: Node, all: Node[], styleRefs: StyleRef[]): void {
+function checkWork(
+  root: Node,
+  all: Node[],
+  styles: StyleDemand[]
+): void {
   const byId = new Map<string, Node>();
   for (const node of all) {
     if (node.id === null) continue;
     if (byId.has(node.id)) refuse(`Die id ${quote(node.id)} kommt mehrmals vor.`);
     byId.set(node.id, node);
   }
+  const target = (id: string): Node =>
+    byId.get(id) ??
+    refuse(`Das Bild verweist auf ${quote(`#${id}`)}, das es darin nicht gibt.`);
+  const applied = new Map<Node, StyleDemand[]>(
+    all.map((node) => [
+      node,
+      styles.filter((s) => s.classes === null || s.classes.some((c) => node.classes.has(c))),
+    ])
+  );
+  const fontSize = [...styles, ...all].reduce((max, s) => Math.max(max, s.demand.fontSize), 0);
+
+  // Dashes inherit, into children and into what a <use> repeats. The finest
+  // first, so that each element is settled the first time it is reached.
+  const dashes = new Map<Node, number>();
+  const own = (node: Node) =>
+    (applied.get(node) ?? []).reduce(
+      (max, s) => Math.max(max, s.demand.dashes),
+      node.demand.dashes
+    );
+  const dashed = all.map((node) => ({ node, density: own(node) }));
+  for (const { node: start, density } of dashed.sort((a, b) => b.density - a.density)) {
+    const reach = density > 0 ? [start] : [];
+    for (let node = reach.pop(); node; node = reach.pop()) {
+      if (dashes.has(node)) continue;
+      dashes.set(node, density);
+      reach.push(...node.children);
+      if (node.name === "use") reach.push(...node.demand.refs.map(target));
+    }
+  }
+
   const cost = new Map<Node, number>();
   const open = new Set<Node>();
   const visit = (node: Node): number => {
@@ -311,21 +438,18 @@ function checkReferences(root: Node, all: Node[], styleRefs: StyleRef[]): void {
       refuse(`Die Verweise im Bild drehen sich im Kreis (bei ${quote(node.id ?? node.name)}).`);
     }
     open.add(node);
-    let sum = 1;
+    let sum = weigh(node, dashes.get(node) ?? 0, fontSize);
     for (const child of node.children) sum += visit(child);
-    const refs = node.refs.concat(
-      styleRefs
-        .filter((s) => s.classes === null || s.classes.some((c) => node.classes.has(c)))
-        .map((s) => s.ref)
-    );
-    for (const id of refs) {
-      const target = byId.get(id);
-      if (!target) refuse(`Das Bild verweist auf ${quote(`#${id}`)}, das es darin nicht gibt.`);
-      sum += visit(target);
+    for (const { demand } of [node, ...(applied.get(node) ?? [])]) {
+      for (const id of demand.refs) {
+        const node = target(id);
+        // A mask is painted into a layer of its own.
+        sum += visit(node) + (node.name === "mask" ? 10 : 0);
+      }
     }
     open.delete(node);
-    if (sum > MAX_RENDERED) {
-      refuse("Das Bild ist zu aufwendig: es wiederholt sich zu oft (use, mask oder clipPath).");
+    if (sum > MAX_WORK) {
+      refuse("Das Bild ist zu aufwendig: zu lange Pfade, zu feine Striche oder zu viele Wiederholungen (use, mask, clipPath).");
     }
     cost.set(node, sum);
     return sum;
@@ -396,24 +520,30 @@ function check(svg: string): void {
       id: tag.attributes.id?.value ?? null,
       classes: new Set(tag.attributes.class?.value.split(/\s+/)),
       children: [],
-      refs: [],
-      css: "",
+      demand: noDemand(),
+      text: "",
+      attributes: new Map(Object.values(tag.attributes).map((a) => [a.name, a.value])),
     };
     for (const attribute of Object.values(tag.attributes)) {
-      node.refs.push(...checkAttribute(name, attribute));
+      checkAttribute(name, attribute, node.demand);
     }
     if (name === "svg") {
       const box = tag.attributes.viewBox?.value.trim().split(/[\s,]+/).join(" ");
       if (box !== "0 0 320 240") refuse('Das Bild braucht viewBox="0 0 320 240".');
       root = node;
     }
-    stack[stack.length - 1]?.children.push(node);
+    const parent = stack[stack.length - 1];
+    parent?.children.push(node);
+    // Everything painted with a gradient pays for each of its stops.
+    if (name === "stop" && parent && parent.children.length > MAX_STOPS) {
+      refuse(`Ein Verlauf darf höchstens ${MAX_STOPS} Farben haben.`);
+    }
     stack.push(node);
     all.push(node);
   });
   parser.on("text", (text) => {
     const parent = stack[stack.length - 1];
-    if (parent?.name === "style") parent.css += text;
+    if (parent) parent.text += text.trim() === "" ? "" : text;
   });
   parser.on("closetag", () => void stack.pop());
 
@@ -421,28 +551,29 @@ function check(svg: string): void {
   if (!root) refuse("Die Datei ist kein SVG.");
 
   // Sheet by sheet: a browser never joins two <style> elements either.
-  const styleRefs = all
+  const styles = all
     .filter((n) => n.name === "style")
-    .flatMap((n) => checkStylesheet(n.css));
-  checkReferences(root, all, styleRefs);
+    .flatMap((n) => checkStylesheet(n.text));
+  checkWork(root, all, styles);
 }
 
 function checkAttribute(
   element: string,
-  attribute: { name: string; prefix: string; uri: string; value: string }
-): string[] {
+  attribute: { name: string; prefix: string; uri: string; value: string },
+  demand: Demand
+): void {
   const { name, prefix, uri, value } = attribute;
-  if (name === "xmlns") return []; // the element's own namespace is checked
+  if (name === "xmlns") return; // the element's own namespace is checked
   if (name === "xmlns:xlink") {
     if (value !== XLINK_NS) refuse("xmlns:xlink zeigt auf den falschen Namensraum.");
-    return [];
+    return;
   }
   if (prefix === "xmlns") {
     refuse(
       `Der Namensraum ${quote(name)} ist nicht erlaubt. Tipp: als «einfaches SVG» exportieren.`
     );
   }
-  if (name === "xml:space") return [];
+  if (name === "xml:space") return;
   if (name === "href" || (name === "xlink:href" && uri === XLINK_NS)) {
     if (!["use", "linearGradient", "radialGradient"].includes(element)) {
       refuse(`${quote(name)} ist bei <${element}> nicht erlaubt.`);
@@ -451,22 +582,24 @@ function checkAttribute(
     if (!local) {
       refuse(`${quote(name)} darf nur auf ein Element im Bild zeigen (#…), nicht auf ${quote(value)}.`);
     }
-    return [local[1]];
+    demand.refs.push(local[1]);
+    return;
   }
   if (element === "style") {
-    if (name === "type" && value === "text/css") return [];
+    if (name === "type" && value === "text/css") return;
     if (name !== "id") refuse(`Das Attribut ${quote(name)} ist bei <style> nicht erlaubt.`);
   }
   if (!ATTRIBUTES.has(name)) {
     refuse(`Das Attribut ${quote(name)} ist nicht erlaubt (bei <${element}>).`);
   }
-  if (PLAIN_TEXT.has(name)) return [];
+  if (PLAIN_TEXT.has(name)) return;
   if (name === "style") {
     const css = normalizeCss(value);
     if (/[{}@]/.test(css)) refuse("CSS nicht lesbar in einem style-Attribut.");
-    return checkDeclarations(css, false);
+    checkDeclarations(css, false, demand);
+    return;
   }
-  return checkValue(name, value);
+  checkValue(name, value, demand);
 }
 
 /** `message` is German and names the reason; it is shown to the admin as is. */

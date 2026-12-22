@@ -11,7 +11,13 @@
  * what makes the kiosk pick it up (content.ts).
  */
 
-import { getFirestore, Timestamp } from "firebase-admin/firestore";
+import {
+  getFirestore,
+  Timestamp,
+  type Query,
+  type Transaction,
+} from "firebase-admin/firestore";
+import * as logger from "firebase-functions/logger";
 import { HttpsError, type CallableRequest } from "firebase-functions/v2/https";
 import {
   DEFAULT_GREETING_TINT,
@@ -64,6 +70,25 @@ function requireValid<T>(validation: GreetingValidation<T>): T {
   });
 }
 
+/** Every instance keeps all of them in memory, and loads them during a tap. */
+const MAX_RULES = 500;
+const MAX_ILLUSTRATIONS = 200;
+
+async function requireRoom(
+  tx: Transaction,
+  collection: Query,
+  max: number,
+  message: string
+): Promise<void> {
+  const { count } = (await tx.get(collection.count())).data();
+  if (count >= max) throw new HttpsError("failed-precondition", message);
+}
+
+/** The audit entry of a delete has no actor: the doc that names one is gone. */
+function logDelete(collection: string, id: string, uid: string): void {
+  logger.info("greeting content deleted", { collection, id, uid });
+}
+
 function stamp(uid: string) {
   return { modifiedBy: uid, modifiedAt: Timestamp.now() };
 }
@@ -81,7 +106,14 @@ export const saveGreetingRuleHandler = async (
   const ref = id ? rules.doc(id) : rules.doc();
   await db.runTransaction(async (tx) => {
     const bumpVersion = await prepareGreetingsVersionBump(tx);
-    if (id && !(await tx.get(ref)).exists) {
+    if (!id) {
+      await requireRoom(
+        tx,
+        rules,
+        MAX_RULES,
+        `Mehr als ${MAX_RULES} Grüsse gehen nicht. Lösche zuerst einen, den es nicht mehr braucht.`
+      );
+    } else if (!(await tx.get(ref)).exists) {
       throw new HttpsError("not-found", "Diesen Gruss gibt es nicht mehr.");
     }
     if (rule.illustration !== null) {
@@ -101,7 +133,7 @@ export const saveGreetingRuleHandler = async (
 export const deleteGreetingRuleHandler = async (
   request: CallableRequest<unknown>
 ): Promise<{ id: string }> => {
-  requireAdmin(request);
+  const uid = requireAdmin(request);
   const id = requireId(requireObject(request.data).id);
   const db = getFirestore();
   const ref = db.collection(GREETING_RULES).doc(id);
@@ -113,6 +145,7 @@ export const deleteGreetingRuleHandler = async (
     tx.delete(ref);
     bumpVersion();
   });
+  logDelete(GREETING_RULES, id, uid);
   return { id };
 };
 
@@ -147,6 +180,12 @@ export const saveGreetingIllustrationHandler = async (
       }
       tx.update(ref, { ...meta, ...(svg === undefined ? {} : { svg }), ...stamp(uid) });
     } else {
+      await requireRoom(
+        tx,
+        pictures,
+        MAX_ILLUSTRATIONS,
+        `Mehr als ${MAX_ILLUSTRATIONS} Bilder gehen nicht. Lösche zuerst eines, das es nicht mehr braucht.`
+      );
       tx.set(ref, { tint: DEFAULT_GREETING_TINT, ...meta, svg, ...stamp(uid) });
     }
     bumpVersion();
@@ -157,7 +196,7 @@ export const saveGreetingIllustrationHandler = async (
 export const deleteGreetingIllustrationHandler = async (
   request: CallableRequest<unknown>
 ): Promise<{ id: string }> => {
-  requireAdmin(request);
+  const uid = requireAdmin(request);
   const id = requireId(requireObject(request.data).id);
   const db = getFirestore();
   const ref = db.collection(GREETING_ILLUSTRATIONS).doc(id);
@@ -181,6 +220,7 @@ export const deleteGreetingIllustrationHandler = async (
     tx.delete(ref);
     bumpVersion();
   });
+  logDelete(GREETING_ILLUSTRATIONS, id, uid);
   return { id };
 };
 

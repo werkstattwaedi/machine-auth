@@ -10,6 +10,7 @@
 
 import { getFirestore, type Transaction } from "firebase-admin/firestore";
 import {
+  DEFAULT_GREETING_SETTINGS,
   greetingSettingsOrDefault,
   isKnownGreetingRule,
   type GreetingIllustration,
@@ -26,6 +27,13 @@ export interface GreetingContent {
   illustrations: ReadonlyMap<string, GreetingIllustration>;
   settings: GreetingSettings;
 }
+
+/** Leads to the built-in texts. */
+export const NO_GREETING_CONTENT: GreetingContent = {
+  rules: [],
+  illustrations: new Map(),
+  settings: DEFAULT_GREETING_SETTINGS,
+};
 
 export const greetingSettingsDoc = () => getFirestore().doc("config/greetings");
 export const greetingsVersionDoc = () => getFirestore().doc("config/greetingsVersion");

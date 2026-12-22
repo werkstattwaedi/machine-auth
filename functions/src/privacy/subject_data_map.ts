@@ -110,7 +110,10 @@ export const SUBJECT_DATA_MAP: SubjectDataEntry[] = [
       "incl. items. Appearances in OTHER owners' checkouts (persons[] via " +
       "userRef or email — family roster picks, walk-ins): matching entry " +
       "redacted in place; checkout, items, and other persons retained. " +
-      "items.tokenId (tag UID) nulled where it references a deleted token.",
+      "items.tokenId (tag UID) nulled where it references a deleted token. " +
+      "The kiosk greeting counts a person's days in the workshop from these " +
+      "docs (#872), so the trim lowers the day number, and after three years " +
+      "away a person counts as new.",
   },
   {
     collection: "bills",

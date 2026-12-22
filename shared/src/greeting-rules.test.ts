@@ -215,6 +215,15 @@ describe("pickGreeting", () => {
     expect(pickGreeting(ctx(), [])).toBeNull()
   })
 
+  it("shows a first badge only what was written for it", () => {
+    const everyday = rule("everyday")
+    const first = ctx({ situation: "firstBadge", dayNumber: 1 })
+    expect(pickGreeting(first, [everyday, rule("day-1", { when: { dayNumber: [1] } })])).toBeNull()
+    const explains = rule("first", { rank: 1, when: { situation: "firstBadge" } })
+    expect(matchingGreetingRules(first, [everyday, explains]).map((r) => r.id)).toEqual(["first"])
+    expect(pickGreeting(ctx({ situation: "newBadge" }), [everyday])?.rule.id).toBe("everyday")
+  })
+
   it("stays the same all day and doesn't depend on the rules' order", () => {
     const rules = [rule("a", { texts: texts(3) }), rule("b", { weight: 2 }), rule("c")]
     const morning = pickGreeting(ctx(), rules)
@@ -252,6 +261,31 @@ describe("pickGreeting", () => {
             expect(new Set(days).size).toBe(c > 0 ? 4 : 2)
           }
         }
+      }
+    }
+  })
+
+  it("doesn't repeat either when the hour and weekday rules come and go", () => {
+    const rules = [
+      rule("always", { texts: texts(2) }),
+      rule("morning", { when: { hour: { from: 8, to: 12 } } }),
+      rule("evening", { when: { hour: { from: 17, to: 21 } }, texts: texts(2) }),
+      rule("monday", { when: { weekday: [1] } }),
+      rule("wood", { when: { topWorkshop: "holz" }, weight: 2, texts: texts(3) }),
+    ]
+    for (let user = 0; user < 20; user++) {
+      let last = ""
+      for (let day = 1; day <= 40; day++) {
+        // Every day at another hour, sometimes with days in between.
+        const now = new Date(MONDAY_10.getTime() + (day * 29 + user) * 3_600_000)
+        const topWorkshop = user % 2 === 0 ? "holz" : null
+        const pick = pickGreeting(
+          ctx({ userId: `u${user}`, now, dayNumber: day, topWorkshop }),
+          rules
+        )!
+        const key = `${pick.rule.id}#${pick.textIndex}`
+        expect(key, `user ${user}, day ${day}`).not.toBe(last)
+        last = key
       }
     }
   })

@@ -3,13 +3,19 @@
 
 /**
  * The greeting of a badge tap (#872): which taps get one, and that a badge's
- * first screen and a membership's celebration are each used up exactly once.
+ * first screen and a membership's celebration are each used up exactly once;
+ * and that a tap shows the curated content as the admins left it.
  */
+
+process.env.FUNCTIONS_EMULATOR = "true";
 
 import { expect } from "chai";
 import * as sinon from "sinon";
+import { execFileSync } from "child_process";
+import { join } from "path";
+import type { CallableRequest } from "firebase-functions/v2/https";
 import { Timestamp } from "firebase-admin/firestore";
-import type { KioskGreeting } from "@oww/shared";
+import type { GreetingRule, KioskGreeting } from "@oww/shared";
 import {
   setupEmulator,
   clearFirestore,
@@ -18,7 +24,13 @@ import {
   getFirestore,
 } from "../emulator-helper";
 import { handleVerifyTagCheckout } from "../../src/checkout/verify_tag";
+import * as kioskSession from "../../src/checkout/kiosk_session";
 import * as greetingContext from "../../src/checkout/greeting_context";
+import {
+  saveGreetingIllustrationHandler,
+  saveGreetingRuleHandler,
+} from "../../src/greetings/admin_handlers";
+import * as greetingContent from "../../src/greetings/content";
 import { generateValidPICCAndCMAC } from "../test-sdm-helper";
 
 const BADGE = "04c339aa1e1890";
@@ -42,6 +54,7 @@ describe("Kiosk greeting of a badge tap (Integration)", () => {
 
   beforeEach(async () => {
     await clearFirestore();
+    greetingContent.resetGreetingContentCache();
     counter = 0;
     await seedTestData({
       tokens: {
@@ -110,6 +123,18 @@ describe("Kiosk greeting of a badge tap (Integration)", () => {
   const celebrated = async () =>
     (await db().doc(`users/${USER}`).get()).get("celebratedMembershipId");
 
+  /** Move the badge's first greeting out of its ten minutes. */
+  const ageFirstGreeting = (badge = BADGE) =>
+    db()
+      .doc(`tokens/${badge}`)
+      .update({ firstGreetedAt: Timestamp.fromMillis(Date.now() - 11 * 60 * 1000) });
+
+  async function expectRejected(promise: Promise<unknown>, message: string) {
+    let error: Error | undefined;
+    await promise.catch((err: Error) => (error = err));
+    expect(error?.message).to.contain(message);
+  }
+
   const isFirstBadge = (g: KioskGreeting | null) =>
     g !== null && g.layout === "steps" && g.countdownSeconds === null;
 
@@ -120,6 +145,7 @@ describe("Kiosk greeting of a badge tap (Integration)", () => {
     expect(first!.title).to.contain("Mira");
     expect(await firstGreetedAt()).to.be.instanceOf(Timestamp);
 
+    await ageFirstGreeting();
     const second = await tap();
     expect(second).to.deep.include({ layout: "standard", countdownSeconds: 8 });
     expect(second!.howto).to.be.a("string");
@@ -147,15 +173,62 @@ describe("Kiosk greeting of a badge tap (Integration)", () => {
     expect(await firstGreetedAt()).to.be.instanceOf(Timestamp);
   });
 
-  it("gives the first-badge screen to only one of two quick taps", async function () {
+  it("answers neither of two quick taps with a countdown", async function () {
     this.timeout(30000); // the emulator takes seconds to settle contention
-    // The lower counter may lose the race and be refused; what must not
-    // happen is two first-badge screens, or none.
+    // The lower counter may lose the race and be refused.
     const taps = await Promise.allSettled([tap(), tap()]);
     const greetings = taps.flatMap((t) =>
       t.status === "fulfilled" ? [t.value] : []
     );
-    expect(greetings.filter(isFirstBadge)).to.have.length(1);
+    expect(greetings).to.not.have.length(0);
+    expect(greetings.every(isFirstBadge)).to.equal(true);
+  });
+
+  it("explains again after a bounced tap, also right after buying the badge", async () => {
+    await addVisit(0, { usageType: "materialbezug" });
+    expect(isFirstBadge(await tap())).to.equal(true);
+    const noted = await firstGreetedAt();
+    expect(isFirstBadge(await tap())).to.equal(true);
+    expect((await firstGreetedAt()).isEqual(noted)).to.equal(true);
+  });
+
+  it("greets as usual once a visit was started, but not after a cancelled one", async () => {
+    await tap();
+    await addVisit(0, { status: "cancelled" });
+    expect(isFirstBadge(await tap())).to.equal(true);
+    await addVisit(0);
+    expect((await tap())!.countdownSeconds).to.equal(8);
+  });
+
+  it("explains again when the first tap's session could not be minted", async () => {
+    const mint = sinon
+      .stub(kioskSession, "mintKioskSessionToken")
+      .rejects(new Error("mint failed"));
+    await expectRejected(tap(), "mint failed");
+    expect(await firstGreetedAt()).to.be.instanceOf(Timestamp);
+    mint.restore();
+    expect(isFirstBadge(await tap())).to.equal(true);
+  });
+
+  it("refuses a tap whose profile can't be read, and lets the same tap retry", async () => {
+    const unhandled = sinon.spy();
+    process.on("unhandledRejection", unhandled);
+    try {
+      const read = sinon
+        .stub(kioskSession, "buildKioskUserPayload")
+        .rejects(Object.assign(new Error("unavailable"), { code: 14 }));
+      await expectRejected(tap(), "unavailable");
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(unhandled.called).to.equal(false);
+      const token = await db().doc(`tokens/${BADGE}`).get();
+      expect(token.get("lastSdmCounter")).to.equal(undefined);
+      expect(token.get("firstGreetedAt")).to.equal(undefined);
+      read.restore();
+      counter--; // the same read of the badge
+      expect(isFirstBadge(await tap())).to.equal(true);
+    } finally {
+      process.off("unhandledRejection", unhandled);
+    }
   });
 
   it("keeps the flags for later when the tap lands elsewhere", async () => {
@@ -182,6 +255,7 @@ describe("Kiosk greeting of a badge tap (Integration)", () => {
     expect(isFirstBadge(await tap())).to.equal(true);
     expect(await celebrated()).to.equal(undefined);
 
+    await ageFirstGreeting();
     expect((await tap())!.countdownSeconds).to.equal(8);
     expect(await celebrated()).to.equal("m1");
 
@@ -214,6 +288,7 @@ describe("Kiosk greeting of a badge tap (Integration)", () => {
     expect(isFirstBadge(await tap())).to.equal(true);
     expect(await firstGreetedAt()).to.be.instanceOf(Timestamp);
 
+    await ageFirstGreeting();
     sinon.stub(greetingContext, "loadOwnVisits").rejects(new Error("unavailable"));
     expect(await tap()).to.deep.include({
       layout: "standard",
@@ -227,5 +302,191 @@ describe("Kiosk greeting of a badge tap (Integration)", () => {
     expect(await firstGreetedAt(OTHER_BADGE)).to.equal(undefined);
     expect((await tap(OTHER_BADGE))!.countdownSeconds).to.equal(8);
     expect(await firstGreetedAt(OTHER_BADGE)).to.be.instanceOf(Timestamp);
+  });
+
+  describe("with the seeded content", () => {
+    /** The real script, as the deploy step runs it. */
+    function seed(): void {
+      const root = join(__dirname, "../../../..");
+      execFileSync("npx", ["tsx", "scripts/seed-greetings.ts", "--env", "emulator"], {
+        cwd: root,
+      });
+    }
+
+    beforeEach(async function () {
+      this.timeout(30000);
+      await ageFirstGreeting();
+      seed();
+    });
+
+    const admin = <T>(
+      handler: (request: CallableRequest<unknown>) => Promise<T>,
+      data: unknown
+    ) =>
+      handler({
+        data,
+        auth: { uid: "admin-1", token: { admin: true } },
+      } as unknown as CallableRequest<unknown>);
+
+    const picture = async (id: string) =>
+      (await db().doc(`greeting_illustrations/${id}`).get()).data()!;
+
+    /** `count` earlier days, so that the tap is on day `count` + 1. */
+    async function addDays(count: number): Promise<void> {
+      await Promise.all(Array.from({ length: count }, (_, i) => addVisit(i + 1)));
+    }
+
+    it("celebrates the tenth day with the number on the cup", async () => {
+      await addDays(9);
+      const greeting = (await tap())!;
+      const cup = await picture("milestone");
+      expect(greeting).to.deep.equal({
+        layout: "wimpel",
+        title: "10. Bsuech, Mira!",
+        line: "Schön, bisch so oft da.",
+        tiles: null,
+        illustrationSvg: cup.svg.replace("{n}", "10"),
+        tint: cup.tint,
+        howto: null,
+        countdownSeconds: 5,
+      });
+      expect(greeting.illustrationSvg).to.match(/<text [^>]*>10<\/text>/);
+    });
+
+    it("explains a first badge with its rule, and with the built-in text once that is off", async () => {
+      await addMembership("m1"); // waits: the first badge comes first
+      const first = (await tap(OTHER_BADGE))!;
+      expect(isFirstBadge(first)).to.equal(true);
+      expect(first.illustrationSvg).to.equal((await picture("first-badge")).svg);
+      expect(first.howto).to.equal(null);
+
+      await ageFirstGreeting(OTHER_BADGE);
+      expect((await tap(OTHER_BADGE))!.illustrationSvg).to.equal(
+        (await picture("membership")).svg
+      );
+
+      await db().doc(`tokens/${OTHER_BADGE}`).update({ firstGreetedAt: null });
+      const { modifiedBy, modifiedAt, ...rule } = (
+        await db().doc("greeting_rules/first-badge").get()
+      ).data()!;
+      await admin(saveGreetingRuleHandler, {
+        id: "first-badge",
+        rule: { ...rule, active: false },
+      });
+      const builtIn = (await tap(OTHER_BADGE))!;
+      expect(isFirstBadge(builtIn)).to.equal(true);
+      expect(builtIn.illustrationSvg).to.equal(null);
+    });
+
+    it("shows an edited rule and an uploaded and replaced picture at the next tap", async () => {
+      await addDays(9);
+      await tap(); // this instance has the seed cached now
+
+      const svg = (text: string) =>
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 240">' +
+        `<text x="10" y="20">${text}</text></svg>`;
+      const { id: illustration } = await admin(saveGreetingIllustrationHandler, {
+        name: "Torte",
+        svg: svg("{n} Kerzen"),
+        tint: "#FFDE80",
+      });
+      const rule: GreetingRule = {
+        name: "10. Besuch",
+        when: { dayNumber: [10] },
+        rank: 4,
+        layout: "standard",
+        illustration,
+        texts: [{ title: "Zäh mal, {name}!", line: "Es git Torte." }],
+        active: true,
+      };
+      await admin(saveGreetingRuleHandler, { id: "milestone-10", rule });
+      expect(await tap()).to.deep.include({
+        layout: "standard",
+        title: "Zäh mal, Mira!",
+        line: "Es git Torte.",
+        illustrationSvg: svg("10 Kerzen"),
+        tint: "#ffde80",
+      });
+
+      await admin(saveGreetingIllustrationHandler, {
+        id: illustration,
+        name: "Torte",
+        svg: svg("Für {name}"),
+      });
+      expect(await tap()).to.deep.include({
+        illustrationSvg: svg("Für Mira"),
+        tint: "#ffde80",
+      });
+    });
+
+    it("follows the weather while there is a fresh measurement", async () => {
+      // The emulator never asks the station; the doc is all there is.
+      const measure = (minutesAgo: number, rain60Mm: number) => {
+        const at = Date.now() - minutesAgo * 60_000;
+        return db().doc("config/greetingWeather").set({
+          measuredAt: at,
+          temperatureC: 12,
+          maxTodayC: 14,
+          rain60Mm,
+          fetchedAt: at,
+          attemptedAt: at,
+        });
+      };
+      // Rain outranks everything but world days, on which this can't be seen.
+      const worldDays = await db().collection("greeting_rules").where("rank", "==", 5).get();
+      for (const doc of worldDays.docs) await doc.ref.update({ active: false });
+      greetingContent.resetGreetingContentCache();
+      const rain = "Dusse rägnets, dinne isch es troche.";
+
+      expect((await tap())!.line).to.not.equal(rain);
+      await measure(5, 0.1);
+      expect((await tap())!.line).to.not.equal(rain);
+      await measure(5, 0.2);
+      expect(await tap()).to.deep.include({
+        line: rain,
+        illustrationSvg: (await picture("regen")).svg,
+      });
+      await measure(61, 0.2);
+      expect((await tap())!.line).to.not.equal(rain);
+    });
+
+    it("reaches an instance that was running before the seed", async function () {
+      this.timeout(30000);
+      await clearGreetings();
+      // Something an admin saved first, so there is a version to be cached.
+      await admin(saveGreetingRuleHandler, {
+        rule: {
+          name: "Test",
+          when: { dayNumber: [500] },
+          rank: 7,
+          layout: "standard",
+          illustration: null,
+          texts: [{ title: "Hoi", line: "" }],
+          active: true,
+        },
+      });
+      await addDays(9);
+      expect((await tap())!.title).to.equal("Hoi Mira!");
+      seed();
+      expect((await tap())!.title).to.equal("10. Bsuech, Mira!");
+    });
+
+    async function clearGreetings(): Promise<void> {
+      await db().recursiveDelete(db().collection("greeting_rules"));
+      await db().recursiveDelete(db().collection("greeting_illustrations"));
+      await db().doc("config/greetings").delete();
+      await db().doc("config/greetingsVersion").delete();
+      greetingContent.resetGreetingContentCache();
+    }
+
+    it("greets with the built-in text when the content can't be loaded", async () => {
+      await addDays(9);
+      sinon.stub(greetingContent, "loadGreetingContent").rejects(new Error("unavailable"));
+      expect(await tap()).to.deep.include({
+        title: "Hoi Mira!",
+        illustrationSvg: null,
+        countdownSeconds: 5,
+      });
+    });
   });
 });

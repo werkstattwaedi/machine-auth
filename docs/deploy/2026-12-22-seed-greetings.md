@@ -35,6 +35,11 @@ The script only creates what is missing and never changes a doc that exists,
 so an admin's edits are safe. But a rule or picture that an admin has deleted
 is missing too, and would come back: once the step is done, don't run it again.
 
+**Then go straight on to hosting.** Until it is out, the kiosk still runs the
+old check-in with its countdown, but the functions already count each badge's
+first greeting screen and each new membership's celebration as shown: whoever
+taps in between misses theirs.
+
 **How to check it worked:** a second dry run says "To create: 0, already
 there: 74", and `config/greetingsVersion` exists with `version` at least 1.
 Then tap a badge at the kiosk with no visit open: the greeting comes with a

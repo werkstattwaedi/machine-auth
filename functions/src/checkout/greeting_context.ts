@@ -6,11 +6,14 @@
  * visit history, reduced to the days they were in the workshop.
  */
 
-import type { DocumentReference, Timestamp } from "firebase-admin/firestore";
+import type {
+  DocumentReference,
+  QueryDocumentSnapshot,
+  Timestamp,
+} from "firebase-admin/firestore";
 import {
   businessDayKey,
   isWorkshopId,
-  type GreetingSituation,
   type WorkshopId,
 } from "@oww/shared";
 import type { CheckoutStatus } from "../types/firestore_entities";
@@ -28,15 +31,8 @@ export interface OwnVisit {
   workshops: readonly string[];
 }
 
-/** Everything the choice of a greeting may depend on, for one tap. */
-export interface GreetingContext {
-  userId: string;
-  firstName: string;
-  /** The moment of the tap. */
-  now: Date;
-  /** Business day of the tap, "YYYY-MM-DD" (03:00 Europe/Zurich). */
-  day: string;
-  situation?: GreetingSituation;
+/** What a person's visits say about today's one. */
+export interface VisitSummary {
   /** Distinct days before today on a checkout of the own account. */
   presenceDays: number;
   /** `presenceDays` + 1: which day this is, today included. */
@@ -45,7 +41,25 @@ export interface GreetingContext {
 }
 
 /**
- * All checkouts of the account. One query answers both "is a visit open?"
+ * A renewal invoice's checkout: nobody was in the workshop. The ones from
+ * before the `source` marker are recognised by `created` and `closedAt` being
+ * the same instant: the invoicer writes both from one clock reading, while a
+ * closing visit gets its `closedAt` from the server.
+ */
+function isRenewalInvoice(doc: QueryDocumentSnapshot): boolean {
+  if (doc.get("source") === "membership-renewal") return true;
+  const created = doc.get("created") as Timestamp | undefined;
+  const closedAt = doc.get("closedAt") as Timestamp | undefined;
+  return (
+    doc.get("usageType") === "materialbezug" &&
+    !!created &&
+    !!closedAt &&
+    created.isEqual(closedAt)
+  );
+}
+
+/**
+ * The visits of the account, renewal invoices left out. One query answers both "is a visit open?"
  * (where the tap lands) and the day count, so the tap pays one round trip.
  */
 export async function loadOwnVisits(
@@ -54,13 +68,25 @@ export async function loadOwnVisits(
   const snap = await userRef.firestore
     .collection("checkouts")
     .where("userId", "==", userRef)
-    .select("status", "created", "workshopsVisited")
+    .select(
+      "status",
+      "created",
+      "closedAt",
+      "usageType",
+      "source",
+      "workshopsVisited"
+    )
     .get();
-  return snap.docs.map((doc) => ({
+  return snap.docs.filter((doc) => !isRenewalInvoice(doc)).map((doc) => ({
     status: doc.get("status") as CheckoutStatus,
     created: (doc.get("created") as Timestamp | null)?.toDate() ?? null,
-    workshops: (doc.get("workshopsVisited") as string[] | undefined) ?? [],
+    workshops: workshopsOf(doc.get("workshopsVisited")),
   }));
+}
+
+/** Client-written, so its shape is not to be relied on during a tap. */
+function workshopsOf(stored: unknown): string[] {
+  return Array.isArray(stored) ? stored : [];
 }
 
 /**
@@ -71,7 +97,7 @@ export async function loadOwnVisits(
 export function summarizeVisits(
   visits: readonly OwnVisit[],
   now: Date
-): Pick<GreetingContext, "day" | "presenceDays" | "dayNumber" | "topWorkshop"> {
+): VisitSummary {
   const day = businessDayKey(now);
   const byDay = new Map<string, OwnVisit[]>();
   for (const visit of visits) {
@@ -81,7 +107,6 @@ export function summarizeVisits(
     byDay.set(key, [...(byDay.get(key) ?? []), visit]);
   }
   return {
-    day,
     presenceDays: byDay.size,
     dayNumber: byDay.size + 1,
     topWorkshop: topWorkshop(byDay),
