@@ -88,7 +88,7 @@ import {
   type PricedPerson,
   type SameDayVisitWire,
 } from "./same-day-waiver"
-import { runStartOver } from "./start-over"
+import { runStartOver, type StartOverHints } from "./start-over"
 import { flushTerminalReport } from "./pending-terminal-report"
 import {
   TERMINAL_BUSY_PHASES,
@@ -241,10 +241,7 @@ export interface WizardContextValue {
    * the rehydrate effect immediately re-populate the roster from the
    * still-open checkout.
    */
-  startOver: (opts?: {
-    startedHint?: string | null
-    cancelledHint?: boolean
-  }) => Promise<void>
+  startOver: (hints?: StartOverHints) => Promise<void>
   /**
    * Sign in anonymously if not already signed in. Used by /checkin's
    * onAdvance so subsequent Firestore writes have a stable Firebase UID.
@@ -1033,15 +1030,14 @@ export function WizardProvider({
   // previous user's Firebase Auth) via `bridge.resetSession()` before the
   // reload. The flow lives in `runStartOver` so it's unit-testable.
   const startOver = useCallback(
-    async (opts?: { startedHint?: string | null; cancelledHint?: boolean }) => {
+    async (hints?: StartOverHints) => {
       await runStartOver({
         signOut,
         bridgeAvailable: bridge.available,
         resetSession: bridge.resetSession,
         reload: (target) => window.location.replace(target),
         kiosk,
-        startedHint: opts?.startedHint,
-        cancelledHint: opts?.cancelledHint,
+        ...hints,
       })
     },
     [signOut, bridge, kiosk],

@@ -10,13 +10,16 @@
  * Purely driven by `phase`. The usual ways through it:
  *
  *   idle → loading → greeting → leaving → idle        visit started
- *                    greeting → visit                 «Zu meinem Besuch»
+ *                    greeting → visit → idle          «Zu meinem Besuch»
  *                    greeting → switching → greeting  second badge (KIO-6)
+ *          loading → card → idle                      a visit is running
  *          loading → idle                             unknown badge (KIO-13)
  *
- * The start screen stays mounted underneath: `field` is measured there when
- * the wall leaves it and when it returns. It should be `inert` as long as the
- * wall is up, so that Tab doesn't reach it.
+ * The page stays mounted underneath, up to `visit` and `card` with the start
+ * screen: `field` is measured there when the wall leaves it and when it
+ * returns. It should be `inert` as long as the wall is up, so that Tab doesn't
+ * reach it. In `visit` the page rides up over the wall: give what is below its
+ * header bar `WALL_RIDER_CLASS`.
  */
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
@@ -33,7 +36,11 @@ export type GreetingWallPhase =
   | "greeting"
   | "switching"
   | "visit"
+  | "card"
   | "leaving"
+
+/** For the page's own content, in the phase `visit`. */
+export const WALL_RIDER_CLASS = "gst-ride-up"
 
 /** Milliseconds; the movements themselves are in greeting-wall.css. */
 export const GREETING_WALL_TIMING = {
@@ -43,8 +50,10 @@ export const GREETING_WALL_TIMING = {
   greeting: 420,
   /** The wall is back in the badge field and gone. */
   leaving: 510,
-  /** The white sheet covers the wall. */
+  /** The page covers the wall. */
   visit: 320,
+  /** The wall lies on the person's card and is gone. */
+  card: 450,
   /** How long a pressed start button stays before `leaving`. */
   startedHold: 250,
 } as const
@@ -57,14 +66,20 @@ export interface GreetingWallProps {
    * even when the same person gets the same greeting. */
   greetingKey: string
   /** The badge field on the start screen. */
-  field: RefObject<HTMLElement | null>
+  field?: RefObject<HTMLElement | null>
+  /** The person's box on the Besuch step, where `card` ends. */
+  card?: RefObject<HTMLElement | null>
   menu?: ReactNode
   footer?: ReactNode
   notice?: ReactNode
-  /** What rides up on the white sheet in the phase `visit`. */
-  sheet?: ReactNode
   /** Called once a phase with a movement has come to rest. */
-  onPhaseEnd?: (phase: "greeting" | "leaving" | "visit") => void
+  onPhaseEnd?: (phase: MovingPhase) => void
+}
+
+type MovingPhase = "greeting" | "leaving" | "visit" | "card"
+
+function isMoving(phase: GreetingWallPhase): phase is MovingPhase {
+  return phase in GREETING_WALL_TIMING
 }
 
 export function GreetingWall({
@@ -72,10 +87,10 @@ export function GreetingWall({
   greeting,
   greetingKey,
   field,
+  card,
   menu,
   footer,
   notice,
-  sheet,
   onPhaseEnd,
 }: GreetingWallProps) {
   const root = useRef<HTMLDivElement>(null)
@@ -94,22 +109,35 @@ export function GreetingWall({
     setShown({ key: greetingKey, greeting })
   }
 
+  // Where the wall goes from in `idle`: it is uncovered differently after each.
+  const [trail, setTrail] = useState<{
+    phase: GreetingWallPhase
+    via: GreetingWallPhase | undefined
+  }>({ phase, via: undefined })
+  if (trail.phase !== phase) setTrail({ phase, via: trail.phase })
+
   useLayoutEffect(() => {
-    if (phase !== "loading" && phase !== "leaving") return
+    const target =
+      phase === "loading" || phase === "leaving"
+        ? field
+        : phase === "card"
+          ? card
+          : undefined
+    if (!target) return
     const place = () => {
-      if (root.current && field.current) placeOn(root.current, field.current)
+      if (root.current && target.current) placeOn(root.current, target.current)
     }
     place()
     window.addEventListener("resize", place)
     return () => window.removeEventListener("resize", place)
-  }, [phase, field])
+  }, [phase, field, card])
 
   const onPhaseEndRef = useRef(onPhaseEnd)
   useEffect(() => {
     onPhaseEndRef.current = onPhaseEnd
   })
   useEffect(() => {
-    if (phase !== "greeting" && phase !== "leaving" && phase !== "visit") return
+    if (!isMoving(phase)) return
     // A timer rather than transitionend, which never comes when the window is
     // hidden or a transition is cut short.
     const timer = setTimeout(
@@ -119,7 +147,7 @@ export function GreetingWall({
     return () => clearTimeout(timer)
   }, [phase, greetingKey])
 
-  const wallIsUp = phase !== "idle" && phase !== "loading"
+  const wallIsUp = isWallUp(phase)
   const verifying = phase === "loading" || phase === "switching"
 
   return (
@@ -128,6 +156,7 @@ export function GreetingWall({
       className="gst gst-overlay"
       data-testid="greeting-wall"
       data-phase={phase}
+      data-via={trail.via}
       style={tintStyle(shown?.greeting ?? null)}
     >
       <div className="gst-bench" />
@@ -147,10 +176,14 @@ export function GreetingWall({
       <div role="status" className="sr-only">
         {verifying && "Badge erkannt. Deine Daten werden geladen."}
       </div>
-      {phase === "visit" && <div className="gst-sheet">{sheet}</div>}
       {wallIsUp && <GreetingHeader menu={menu} />}
     </div>
   )
+}
+
+/** The wall covers the page: nothing underneath can be used. */
+export function isWallUp(phase: GreetingWallPhase): boolean {
+  return phase !== "idle" && phase !== "loading" && phase !== "card"
 }
 
 /** Hands the field's place to the stylesheet, relative to the overlay. */

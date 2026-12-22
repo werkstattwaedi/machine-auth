@@ -193,7 +193,7 @@ describe("GreetingWall", () => {
     expect(screen.getByText("go")).not.toBe(before)
   })
 
-  it.each(["greeting", "leaving", "visit"] as const)(
+  it.each(["greeting", "leaving", "visit", "card"] as const)(
     "reports the end of %s once",
     (phase) => {
       const onPhaseEnd = vi.fn()
@@ -205,13 +205,13 @@ describe("GreetingWall", () => {
     },
   )
 
-  it("shows the sheet only on the way to the visit", () => {
-    const sheet = <p>sheet</p>
-    const { rerender } = render(
-      wall({ phase: "greeting", greeting: greeting(), sheet }),
-    )
-    expect(screen.queryByText("sheet")).toBeNull()
-    rerender(wall({ phase: "visit", greeting: greeting(), sheet }))
-    expect(screen.getByText("sheet")).toBeInTheDocument()
+  it("lands on the person's card when a visit is running", () => {
+    const card = document.createElement("div")
+    card.getBoundingClientRect = () => new DOMRect(20, 300, 950, 90)
+    const { rerender } = render(wall({ phase: "loading" }))
+    rerender(wall({ phase: "card", card: { current: card } }))
+    const root = screen.getByTestId("greeting-wall")
+    expect(root.style.getPropertyValue("--field-top")).toBe("300px")
+    expect(root.dataset.via).toBe("loading")
   })
 })

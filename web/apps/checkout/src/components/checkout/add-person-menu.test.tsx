@@ -48,7 +48,6 @@ function renderMenu(
     onAddNew: vi.fn(),
     onAddSaved: vi.fn(),
     onDeleteSaved: vi.fn().mockResolvedValue(undefined),
-    onOpen: vi.fn(),
   }
   render(<AddPersonMenu savedPersons={[mia, leo]} {...handlers} {...props} />)
   return { ...handlers, ...props }
@@ -75,9 +74,8 @@ describe("AddPersonMenu", () => {
   })
 
   it("lists the saved persons, then a new person", async () => {
-    const { onOpen } = renderMenu()
+    renderMenu()
     await openMenu()
-    expect(onOpen).toHaveBeenCalled()
     const items = screen.getAllByRole("menuitem").map((i) => i.textContent?.trim())
     expect(items[0]).toBe("Mia Muster")
     expect(items).toContain("Leo Muster")

@@ -62,8 +62,8 @@ interface PendingTag {
   // counter, see the routing note above), so we can only name the visitor
   // being interrupted, not the one tapping in.
   holderName: string | null
-  // Issue #732: the interrupted visitor is on /checkin and has NOT started a
-  // visit (they touched the screen, or signed in with a code). Switching
+  // The interrupted visitor is on the greeting or on /checkin and has NOT
+  // started a visit. Switching
   // loses what is on the screen, and they may think their visit started —
   // so ask with copy that says so, even when nothing is "preservable".
   notStarted?: boolean
@@ -86,8 +86,11 @@ export async function confirmTagSwitch(deps: {
   resetSession: (opts?: ResetSessionOptions) => Promise<void>
   reload: (target: string) => void
   /** First name of the visitor whose visit was just started — the next
-   * badge's screen confirms it with a toast (issue #732). */
+   * badge's screen confirms it (issue #732). */
   startedHint?: string | null
+  /** Tapped over the greeting's wall: the fresh page starts with it, so that
+   * it seems to stay (#872). */
+  keepWall?: boolean
 }): Promise<void> {
   try {
     // keepWindowOpen: the user who just tapped is standing at the kiosk —
@@ -103,6 +106,7 @@ export async function confirmTagSwitch(deps: {
     cmac: deps.tag.cmac,
   })
   if (deps.startedHint) params.set("started", deps.startedHint)
+  if (deps.keepWall) params.set("wall", "")
   deps.reload(`/checkin?${params.toString()}`)
 }
 
@@ -148,11 +152,11 @@ export async function confirmTagSwitch(deps: {
  * the wizard, and a tap must not silently wipe what the member is editing.
  * The member area's own idle watcher still ends the session.
  *
- * Issue #732, kiosk check-in after a badge tap: while "Besuch starten" is
- * still counting down, a registered badge starts that visit first and then
- * switches without asking (the next screen confirms the start). Once the
- * countdown is over without a start (touched, or a code sign-in), a tap asks
- * — "Benutzer wechseln?" — even with nothing entered.
+ * While the greeting's "Besuch starten" is still filling (KIO-6), a registered
+ * badge starts that visit first and then switches without asking (the next
+ * screen confirms the start). With no countdown running and nothing started —
+ * on the greeting or the check-in —, a tap asks "Benutzer wechseln?", even
+ * with nothing entered.
  */
 export function BridgeNfcRouter() {
   const bridge = useBridge()
@@ -254,6 +258,7 @@ export function BridgeNfcRouter() {
             resetSession: bridge.resetSession,
             reload: (target) => window.location.replace(target),
             startedHint,
+            keepWall: getKioskSessionState().onGreeting,
           })
           return
         }
@@ -452,6 +457,7 @@ export function BridgeNfcRouter() {
                 tag: pendingTag,
                 resetSession: bridge.resetSession,
                 reload: (target) => window.location.replace(target),
+                keepWall: getKioskSessionState().onGreeting,
               })
             }
           >

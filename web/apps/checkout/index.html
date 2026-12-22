@@ -8,6 +8,18 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Bitter:wght@400;500;600;700;800&family=Roboto+Slab:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+    <style>
+      /* A second badge tapped over the greeting's wall loads this page anew
+         (#872): paint the wall at once, so that it seems to stay. */
+      html.greeting-wall-first {
+        background: linear-gradient(#4dbdc6 66.667%, #fff 0);
+      }
+    </style>
+    <script>
+      if (new URLSearchParams(location.search).has("wall")) {
+        document.documentElement.classList.add("greeting-wall-first")
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -14,9 +14,9 @@
  * Regression net: render the real StepCheckin via the route and assert the
  * footer button by identity, mirroring routes/_wizard/visit.test.tsx.
  *
- * Issue #732: the kiosk badge-tap countdown gating, the start → reset with
- * the start-screen toast param, the toast itself, and the screen state the
- * route publishes for BridgeNfcRouter.
+ * Also: the start → reset with the start-screen toast param (#732), the toast
+ * itself, the screen state the route publishes for BridgeNfcRouter, and how it
+ * looks under the greeting's wall (#872).
  */
 
 import { describe, it, expect, vi, beforeAll, afterEach } from "vitest"
@@ -29,10 +29,10 @@ import {
   within,
   act,
 } from "@testing-library/react"
-import {
-  getKioskSessionState,
-  startPendingVisit,
-} from "@/components/checkout/kiosk-session-guard"
+import type { GreetingWallPhase } from "@modules/components/greeting/greeting-wall"
+import { getKioskSessionState } from "@/components/checkout/kiosk-session-guard"
+import { KioskGreetingContext } from "@/components/checkout/kiosk-greeting-context"
+import { showsStartScreen } from "@/components/checkout/greeting-flow"
 import type { CheckoutPerson } from "@/components/checkout/use-checkout-state"
 
 // ── Capture the route component (mirrors visit.test.tsx) ─────────────────
@@ -55,26 +55,6 @@ vi.mock("sonner", () => ({
     success: (...args: unknown[]) => mockToastSuccess(...args),
     error: (...args: unknown[]) => mockToastError(...args),
   },
-}))
-
-const mockBridge = { available: false }
-vi.mock("@modules/lib/use-bridge", () => ({
-  useBridge: () => mockBridge,
-}))
-
-// The kiosk session payload: its `profileComplete` keeps the countdown away
-// from the welcome onboarding (#854 — no users-doc read).
-const COMPLETE_PROFILE = {
-  tokenId: "04aa",
-  userId: "u1",
-  firstName: "Andrea",
-  lastName: "Muster",
-  profileComplete: true,
-}
-const mockProfile: { current: unknown } = { current: COMPLETE_PROFILE }
-vi.mock("@modules/lib/token-auth", () => ({
-  subscribeKioskSession: () => () => {},
-  getKioskTokenUser: () => mockProfile.current,
 }))
 
 const mockCancelVisit = vi.fn()
@@ -169,11 +149,21 @@ function buildCtx({
   }
 }
 
-function renderCheckin(overrides: CtxOverrides) {
+function renderCheckin(
+  overrides: CtxOverrides,
+  phase: GreetingWallPhase = "idle",
+) {
   const ctx = buildCtx(overrides)
   mockUseWizardContext.mockReturnValue(ctx)
   const Comp = CapturedComponent!
-  return { ...render(<Comp />), ctx }
+  // A fresh element each time, or React would skip a rerender.
+  const ui = () => (
+    <KioskGreetingContext value={{ phase, startScreen: showsStartScreen(phase) }}>
+      <Comp />
+    </KioskGreetingContext>
+  )
+  const view = render(ui())
+  return { ...view, ctx, rerender: () => view.rerender(ui()) }
 }
 
 function startButton() {
@@ -194,8 +184,6 @@ afterEach(() => {
   mockToastError.mockReset()
   mockCancelVisit.mockReset()
   mockSearch.current = {}
-  mockBridge.available = false
-  mockProfile.current = COMPLETE_PROFILE
 })
 
 describe("CheckinRoute — kiosk 'Besuch starten' gating (issue #467)", () => {
@@ -235,109 +223,41 @@ describe("CheckinRoute — no inline kiosk account actions (issue #719)", () => 
   })
 })
 
-describe("CheckinRoute — kiosk auto-start gating (issue #732)", () => {
-  const badgeKiosk = { isAnonymous: false, kiosk: true, identifiedByBadge: true }
-
-  it("runs the countdown after a badge tap on the kiosk with no open checkout", () => {
-    mockBridge.available = true
-    renderCheckin(badgeKiosk)
-    expect(startButton().dataset.countdown).toBe("running")
-  })
-
-  it("no countdown for an e-mail/SMS code sign-in", () => {
-    mockBridge.available = true
-    renderCheckin({ ...badgeKiosk, identifiedByBadge: false })
-    expect(startButton().dataset.countdown).toBeUndefined()
-  })
-
-  it("no countdown without the kiosk bridge (?kiosk alone is not enough)", () => {
-    renderCheckin(badgeKiosk)
-    expect(startButton().dataset.countdown).toBeUndefined()
-  })
-
-  it("no countdown with an open checkout", () => {
-    mockBridge.available = true
-    renderCheckin({
-      ...badgeKiosk,
-      openCheckout: { id: "c1", usageType: "materialbezug" },
-    })
-    expect(startButton().dataset.countdown).toBeUndefined()
-  })
-
-  it("no countdown while the welcome onboarding has to run", () => {
-    mockBridge.available = true
-    mockProfile.current = { ...COMPLETE_PROFILE, profileComplete: false }
-    renderCheckin(badgeKiosk)
-    expect(startButton().dataset.countdown).toBeUndefined()
-  })
-
-  it("a touch while the decision is still loading keeps the countdown off", () => {
-    mockBridge.available = true
-    mockProfile.current = null
-    const { rerender } = renderCheckin(badgeKiosk)
-    fireEvent.pointerDown(document.body)
-    mockProfile.current = COMPLETE_PROFILE
-    const Comp = CapturedComponent!
-    rerender(<Comp />)
-    expect(startButton().dataset.countdown).toBeUndefined()
-  })
-
-  it("publishes a running countdown as autoStartPending", () => {
-    mockBridge.available = true
-    renderCheckin(badgeKiosk)
-    expect(getKioskSessionState()).toMatchObject({
-      autoStartPending: true,
-      onCheckinScreen: false,
-      holderFirstName: "Andrea",
-    })
-  })
-
-  it("after a touch the screen counts as an unstarted check-in", () => {
-    mockBridge.available = true
-    renderCheckin(badgeKiosk)
-    fireEvent.pointerDown(document.body)
-    expect(startButton().dataset.countdown).toBeUndefined()
+describe("CheckinRoute — what a second badge finds (KIO-6)", () => {
+  it.each([
+    ["an identified person without a visit", {}, true],
+    ["a guest", { isAnonymous: true }, false],
+    [
+      "a running visit",
+      { openCheckout: { id: "c1", usageType: "regular" } },
+      false,
+    ],
+  ])("%s", (_name, over, unstarted) => {
+    renderCheckin({ isAnonymous: false, kiosk: true, ...over })
     expect(getKioskSessionState()).toMatchObject({
       autoStartPending: false,
-      onCheckinScreen: true,
+      onCheckinScreen: unstarted,
     })
   })
 
-  it("a code sign-in on the kiosk counts as an unstarted check-in", () => {
-    renderCheckin({ ...badgeKiosk, identifiedByBadge: false })
-    expect(getKioskSessionState()).toMatchObject({
-      autoStartPending: false,
-      onCheckinScreen: true,
-    })
+  it("leaves the answer to the greeting while its wall is up", () => {
+    renderCheckin({ isAnonymous: false, kiosk: true }, "greeting")
+    expect(getKioskSessionState().onCheckinScreen).toBe(false)
+  })
+})
+
+describe("CheckinRoute — under the greeting's wall (#872)", () => {
+  it("looks like the start screen, whoever is signed in", () => {
+    renderCheckin({ isAnonymous: false, kiosk: true }, "greeting")
+    expect(screen.getByTestId("checkin-seg-account")).toBeTruthy()
+    expect(screen.queryByTestId("identity-strip")).toBeNull()
   })
 
-  it("startPendingVisit starts the visit without resetting the terminal", async () => {
-    mockBridge.available = true
-    const { ctx } = renderCheckin(badgeKiosk)
-    await expect(startPendingVisit()).resolves.toBe("Andrea")
-    expect(ctx.persistPersons).toHaveBeenCalledWith({ persons: linkedPersons })
-    // Issue #605: ticked companions are saved on the hand-off path too.
-    expect(ctx.saveCompanions).toHaveBeenCalledTimes(1)
-    expect(ctx.startOver).not.toHaveBeenCalled()
-  })
-
-  it("a start that never settles releases the tap after the timeout", async () => {
-    const { START_HANDOFF_TIMEOUT_MS } = await import("./checkin")
+  it("never starts by itself", () => {
     vi.useFakeTimers()
-    mockBridge.available = true
-    // Firestore unreachable: the write neither resolves nor rejects.
-    const persistPersons = vi.fn(() => new Promise<void>(() => {}))
-    const { ctx } = renderCheckin({ ...badgeKiosk, persistPersons })
-    const tap = expect(startPendingVisit()).rejects.toThrow()
-    await act(() => vi.advanceTimersByTimeAsync(START_HANDOFF_TIMEOUT_MS))
-    await tap
-    expect(mockToastError).toHaveBeenCalledTimes(1)
-    // The next tap asks instead of joining the stalled write again.
-    expect(getKioskSessionState()).toMatchObject({
-      autoStartPending: false,
-      onCheckinScreen: true,
-    })
-    expect(ctx.startOver).not.toHaveBeenCalled()
+    const { ctx } = renderCheckin({ isAnonymous: false, kiosk: true })
+    act(() => vi.advanceTimersByTime(20_000))
+    expect(ctx.persistPersons).not.toHaveBeenCalled()
   })
 })
 
@@ -424,6 +344,24 @@ describe("CheckinRoute — start-screen toast (issue #732)", () => {
       search: { kiosk: "" },
       replace: true,
     })
+  })
+
+  it("tells someone who only tried their badge that nothing was started", () => {
+    mockSearch.current = { kiosk: "", tried: "Andrea" }
+    renderCheckin({ isAnonymous: true, kiosk: true })
+    expect(mockToastSuccess).toHaveBeenCalledOnce()
+    expect(mockToastSuccess.mock.calls[0][0]).toContain("Andrea")
+    expect(mockNavigate).toHaveBeenCalledWith({
+      to: "/checkin",
+      search: { kiosk: "" },
+      replace: true,
+    })
+  })
+
+  it("keeps quiet as long as the next person's greeting may say it", () => {
+    mockSearch.current = { kiosk: "", started: "Andrea" }
+    renderCheckin({ isAnonymous: true, kiosk: true }, "switching")
+    expect(mockToastSuccess).not.toHaveBeenCalled()
   })
 
   it("shows no toast without the param", () => {
@@ -527,8 +465,7 @@ describe("CheckinRoute — the running visit (#872)", () => {
       openCheckout: null,
       checkoutId: null,
     })
-    const Comp = CapturedComponent!
-    rerender(<Comp />)
+    rerender()
     expect(screen.getByRole("alertdialog")).toBeTruthy()
     answer({ data: { cancelled: true } })
     await waitFor(() => expect(ctx.startOver).toHaveBeenCalledOnce())

@@ -29,18 +29,26 @@ export interface StartOverDeps {
   startedHint?: string | null
   /** The visit was just cancelled (KIO-40): the start screen says so. */
   cancelledHint?: boolean
+  /** First name of someone who only tried their new badge (KIO-37). */
+  triedHint?: string | null
 }
+
+/** What the start screen says after a reset. */
+export type StartOverHints = Pick<
+  StartOverDeps,
+  "startedHint" | "cancelledHint" | "triedHint"
+>
 
 /** The fresh /checkin target of a reset, with the start screen's hints. */
 export function startOverTarget(
   kiosk: boolean,
-  startedHint?: string | null,
-  cancelledHint?: boolean,
+  { startedHint, cancelledHint, triedHint }: StartOverHints = {},
 ): string {
   const parts: string[] = []
   if (kiosk) parts.push("kiosk")
   if (startedHint) parts.push(`started=${encodeURIComponent(startedHint)}`)
   if (cancelledHint) parts.push("cancelled")
+  if (triedHint) parts.push(`tried=${encodeURIComponent(triedHint)}`)
   return parts.length ? `/checkin?${parts.join("&")}` : "/checkin"
 }
 
@@ -63,5 +71,5 @@ export async function runStartOver(deps: StartOverDeps): Promise<void> {
       console.error("startOver: bridge.resetSession failed", err)
     }
   }
-  deps.reload(startOverTarget(deps.kiosk, deps.startedHint, deps.cancelledHint))
+  deps.reload(startOverTarget(deps.kiosk, deps))
 }

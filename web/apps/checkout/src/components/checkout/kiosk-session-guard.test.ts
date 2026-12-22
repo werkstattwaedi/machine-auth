@@ -23,6 +23,7 @@ import {
 const NO_CHECKIN = {
   autoStartPending: false,
   onCheckinScreen: false,
+  onGreeting: false,
   holderFirstName: null,
 }
 
@@ -146,6 +147,7 @@ describe("kiosk-session-guard", () => {
       getState: () => ({
         autoStartPending: true,
         onCheckinScreen: false,
+        onGreeting: false,
         holderFirstName: "Andrea",
       }),
       startPendingVisit: start,

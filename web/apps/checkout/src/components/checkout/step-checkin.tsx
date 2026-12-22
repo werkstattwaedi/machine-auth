@@ -1,7 +1,7 @@
 // Copyright Offene Werkstatt Wädenswil
 // SPDX-License-Identifier: MIT
 
-import { useState, useMemo, useCallback, useEffect } from "react"
+import { useState, useMemo, useCallback, useEffect, type Ref } from "react"
 import { Checkbox } from "@modules/components/ui/checkbox"
 import {
   PersonCard,
@@ -31,7 +31,6 @@ import { validatePerson } from "./validation"
 import { cn } from "@modules/lib/utils"
 import { CancelVisitButton } from "./cancel-visit-button"
 import { useStepForward } from "./step-nav"
-import { useAutoStartCountdown } from "./use-auto-start-countdown"
 import type { PricedPerson } from "./same-day-waiver"
 
 interface StepCheckinProps {
@@ -84,14 +83,14 @@ interface StepCheckinProps {
   /** Opens the cancel dialog (CHK-57); undefined for a guest. */
   onCancelVisit?: () => void
   /**
-   * Issue #732: kiosk badge tap — "Besuch starten" fills over this many ms
-   * and then fires on its own (same validation path as a click). Any touch,
-   * or a dialog opening, ends the countdown for good (`onCountdownCancel`).
-   * Undefined = no countdown; turning it undefined stops a running one.
+   * The greeting's wall comes from this page or goes back to it (#872): look
+   * like the start screen, with the badge field at its resting size — the
+   * wall covers it and shows the progress itself.
    */
-  autoStartMs?: number
-  /** Called once when the countdown ends without firing (touch / dialog). */
-  onCountdownCancel?: () => void
+  startScreen?: boolean
+  badgeFieldRef?: Ref<HTMLDivElement>
+  /** The first person's box: where the wall ends when a visit is running. */
+  personCardRef?: Ref<HTMLDivElement>
   /** True while a tapped badge is verified — the kiosk NFC affordance
    *  box shows the progress state instead of a blocking overlay. */
   tagAuthLoading?: boolean
@@ -138,7 +137,9 @@ const FOOTER_SECONDARY =
 const FOOTER_COMPACT =
   "whitespace-nowrap max-sm:px-2 max-sm:text-xs max-sm:[&>svg]:hidden"
 
-export function StepCheckin({ persons, personsDispatch, isAnonymous, kiosk, isAccountLoggedIn, signedInUserId, isMember, onAdvance, onStartVisit, visitStarted, visitOpen = false, recorded = null, onCancelVisit, autoStartMs, onCountdownCancel, tagAuthLoading, tagAuthError, picc, ownerUserId, ownerUsageGroups = [], config = null, feePersons = [], savedPersons = [], onDeleteSavedPerson }: StepCheckinProps) {
+export function StepCheckin({ persons, personsDispatch, isAnonymous: anonymous, kiosk, isAccountLoggedIn, signedInUserId, isMember, onAdvance, onStartVisit: startVisit, visitStarted, visitOpen = false, recorded = null, onCancelVisit, startScreen = false, badgeFieldRef, personCardRef, tagAuthLoading, tagAuthError, picc, ownerUserId, ownerUsageGroups = [], config = null, feePersons = [], savedPersons = [], onDeleteSavedPerson }: StepCheckinProps) {
+  const isAnonymous = anonymous || startScreen
+  const onStartVisit = startScreen ? undefined : startVisit
   // touched: personId → field → true
   const [touched, setTouched] = useState<Record<string, Record<string, boolean>>>({})
   const [submitted, setSubmitted] = useState(false)
@@ -152,7 +153,7 @@ export function StepCheckin({ persons, personsDispatch, isAnonymous, kiosk, isAc
   // carries data (typed earlier, or rehydrated from an open anon checkout):
   // hiding a half-filled form behind the account tab would look like data
   // loss.
-  const [section, setSection] = useState<"account" | "guest">(() =>
+  const [chosenSection, setSection] = useState<"account" | "guest">(() =>
     persons.some(
       (p) =>
         p.isPreFilled ||
@@ -163,6 +164,8 @@ export function StepCheckin({ persons, personsDispatch, isAnonymous, kiosk, isAc
       ? "guest"
       : "account",
   )
+
+  const section = startScreen ? "account" : chosenSection
 
   // A badge tap is accepted at any time (the kiosk reader is always
   // listening), including while the guest form is open — flip to the
@@ -254,15 +257,6 @@ export function StepCheckin({ persons, personsDispatch, isAnonymous, kiosk, isAc
   const nobodyWorks =
     persons.length > 0 && persons.every((p) => p.usageType === "materialbezug")
 
-  // Issue #732: the kiosk's default action after a badge tap. Fires the
-  // same validated "Besuch starten" path as a click.
-  const countdown = useAutoStartCountdown({
-    durationMs:
-      onStartVisit && !visitStarted && !nobodyWorks ? autoStartMs : undefined,
-    onFire: () => void handleAction(onStartVisit),
-    onCancel: onCountdownCancel,
-  })
-
   const handleAddPerson = () => {
     setSubmitted(false)
     personsDispatch({ type: "ADD_PERSON" })
@@ -334,6 +328,7 @@ export function StepCheckin({ persons, personsDispatch, isAnonymous, kiosk, isAc
           return (
             <IdentityStrip
               key={person.id}
+              ref={i === 0 ? personCardRef : undefined}
               person={person}
               index={i}
               // No e-mail line (#668, CHK-55): the header menu shows the
@@ -409,8 +404,6 @@ export function StepCheckin({ persons, personsDispatch, isAnonymous, kiosk, isAc
             await onDeleteSavedPerson?.(saved)
           }}
           disabledReason={addDisabledReason}
-          // Opening the menu is a touch: the kiosk countdown stops (#732).
-          onOpen={onCountdownCancel}
         />
 
         {isAnonymous && (
@@ -510,8 +503,9 @@ export function StepCheckin({ persons, personsDispatch, isAnonymous, kiosk, isAc
                   unmounts once the tag identifies the visitor. */}
               {kiosk ? (
                 <NfcBadgeAffordance
+                  ref={badgeFieldRef}
                   collapsed={false}
-                  verifying={tagAuthLoading ?? false}
+                  verifying={!startScreen && (tagAuthLoading ?? false)}
                   error={tagAuthError ?? null}
                   picc={picc}
                 />
@@ -562,8 +556,7 @@ export function StepCheckin({ persons, personsDispatch, isAnonymous, kiosk, isAc
           action is checking in; the /visit detour is the outline secondary.
           Issue #465: once the visit is started (visitStarted) "Besuch
           starten" is dropped and "Material erfassen" becomes the filled
-          primary. Issue #732: on a kiosk badge tap the primary fills and
-          fires on its own — the filling button is the only cue.
+          primary.
           With a checkout open (#872) it can be cancelled on the left, and
           paid right away once something is recorded. */}
       <div className="sticky bottom-0 -mx-4 sm:-mx-6 px-4 sm:px-6 py-3 bg-background border-t border-border flex flex-wrap items-center gap-2 sm:gap-3">
@@ -601,32 +594,13 @@ export function StepCheckin({ persons, personsDispatch, isAnonymous, kiosk, isAc
             </button>
             <button
               type="button"
-              className={cn(
-                nobodyWorks ? FOOTER_SECONDARY : FOOTER_PRIMARY,
-                "relative overflow-hidden",
-              )}
+              className={nobodyWorks ? FOOTER_SECONDARY : FOOTER_PRIMARY}
               onClick={() => handleAction(onStartVisit)}
               disabled={advancing || nobodyWorks}
               data-testid="checkin-start-visit"
-              data-countdown={countdown.running ? "running" : undefined}
             >
-              {countdown.running && (
-                <span
-                  aria-hidden
-                  data-testid="auto-start-progress"
-                  className="absolute inset-y-0 left-0 bg-cog-teal-dark"
-                  style={{
-                    width: `${countdown.fillPercent}%`,
-                    transitionProperty: "width",
-                    transitionTimingFunction: "linear",
-                    transitionDuration: `${countdown.fillDurationMs}ms`,
-                  }}
-                />
-              )}
-              <span className="relative z-10 inline-flex items-center gap-2">
-                <Check className="h-4 w-4" />
-                Besuch starten
-              </span>
+              <Check className="h-4 w-4" />
+              Besuch starten
             </button>
           </>
         ) : (
@@ -657,12 +631,14 @@ export function StepCheckin({ persons, personsDispatch, isAnonymous, kiosk, isAc
  * lives in the header account menu (issue #710), not on the strip.
  */
 function IdentityStrip({
+  ref,
   person,
   index,
   suffix,
   usage,
   onRemove,
 }: {
+  ref?: Ref<HTMLDivElement>
   person: CheckoutPerson
   index: number
   suffix: string | null
@@ -673,6 +649,7 @@ function IdentityStrip({
   const name = `${person.firstName} ${person.lastName}`.trim() || "—"
   return (
     <div
+      ref={ref}
       data-testid="identity-strip"
       // Name | Nutzungsart | Nutzungsgebühr (| remove) — the three columns
       // stack on a phone, with the remove button staying top-right. The fee

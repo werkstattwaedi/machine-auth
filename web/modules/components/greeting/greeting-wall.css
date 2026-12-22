@@ -287,30 +287,55 @@ html:has(.gst-overlay:not([data-phase="idle"])) {
   font-size: 20px;
 }
 
-/* ---------- «Zu meinem Besuch»: the bench rides up over the wall ---------- */
-@keyframes gst-sheet-up {
+/* ---------- «Zu meinem Besuch»: the page rides up over the wall ---------- */
+@keyframes gst-ride-up {
   from {
-    transform: translateY(calc(200% / 3));
+    transform: translateY(calc(200vh / 3 - 69px));
   }
 }
-.gst-sheet {
-  inset: 0;
-  padding-top: calc(var(--header) + 1px);
-  overflow: hidden;
+.gst-ride-up {
+  position: relative;
+  /* Over the wall, below its header bar. */
+  z-index: 41;
+  min-height: calc(100vh - 69px);
   background: var(--background);
-  animation: gst-sheet-up 0.32s var(--ease) both;
+  animation: gst-ride-up 0.32s cubic-bezier(0.3, 0, 0.1, 1) both;
 }
-/* The header bar's rule, which the transparent bar doesn't draw. */
-.gst-sheet::before {
-  content: "";
-  position: absolute;
-  inset: var(--header) 0 auto;
-  height: 1px;
-  background: var(--border);
+/* Then only the strip behind the header bar is left of the wall. */
+.gst-overlay[data-phase="idle"][data-via="visit"] .gst-wall {
+  clip-path: inset(0 0 calc(100% - var(--header)) 0);
+}
+.gst-overlay[data-phase="idle"][data-via="visit"] .gst-wall::before {
+  opacity: 1;
+}
+.gst-overlay[data-phase="idle"][data-via="visit"] .gst-bench {
+  transition: none;
+}
+
+/* A second badge without a greeting: the whole wall just fades. */
+.gst-overlay[data-phase="idle"][data-via="switching"] .gst-wall {
+  clip-path: inset(0 0 calc(100% / 3) 0);
+}
+
+/* ---------- A visit is running: the badge field becomes the person's box ---------- */
+.gst-overlay[data-phase="card"] .gst-wall {
+  opacity: 0;
+  transition:
+    clip-path 0.3s var(--ease),
+    opacity 0.15s 0.3s;
+}
+.gst-overlay[data-phase="card"] .gst-wall::after {
+  background: #f6f6f5;
+  opacity: 1;
+  transition: opacity 0.3s;
+}
+.gst-overlay[data-phase="idle"][data-via="card"] .gst-wall {
+  transition: none;
 }
 
 /* Not `*`: the filling start button is information, not decoration. */
 @media (prefers-reduced-motion: reduce) {
+  .gst-ride-up,
   .gst-overlay [class*="gst-"]:not(.gst-notice),
   .gst-overlay .gst-pennants svg,
   .gst-overlay .gst-wall::before,

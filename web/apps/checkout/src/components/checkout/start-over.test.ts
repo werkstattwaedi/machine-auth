@@ -130,6 +130,12 @@ describe("runStartOver", () => {
     expect(deps.reload).toHaveBeenCalledWith("/checkin?kiosk&cancelled")
   })
 
+  it("carries the hint of a badge that was only tried", async () => {
+    const deps = makeDeps({ bridgeAvailable: true, kiosk: true })
+    await runStartOver({ ...deps, triedHint: "Zoë" })
+    expect(deps.reload).toHaveBeenCalledWith("/checkin?kiosk&tried=Zo%C3%AB")
+  })
+
   it("omits the hint param when there is no name", async () => {
     const deps = makeDeps({ kiosk: true })
     await runStartOver({ ...deps, startedHint: null })

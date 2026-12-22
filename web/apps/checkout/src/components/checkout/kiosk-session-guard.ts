@@ -57,26 +57,28 @@ export interface KioskSessionState {
    */
   paymentInProgress: boolean
   /**
-   * Issue #732: the /checkin "Besuch starten" countdown is running (or its
-   * start is in flight). A badge tap then starts this visit first
-   * (`startPendingVisit`) and switches without asking.
+   * The greeting's "Besuch starten" is filling, or a start is in flight. A
+   * badge tap then starts this visit first (`startPendingVisit`) and
+   * switches without asking (KIO-6).
    */
   autoStartPending: boolean
   /**
-   * Issue #732: an identified visitor is on /checkin without a started
-   * visit and without a running countdown (they touched the screen, or
-   * signed in with a code). A badge tap must ask before switching even when
-   * nothing is `preservable` — the visitor may believe their visit started.
+   * An identified visitor is on the greeting or on /checkin without a
+   * started visit and without a running countdown. A badge tap must ask
+   * before switching even when nothing is `preservable` — the visitor may
+   * believe their visit started.
    */
   onCheckinScreen: boolean
+  /** The greeting's wall is up: the next badge's page starts with it too. */
+  onGreeting: boolean
   /** First name of the identified visitor, for the switch copy. */
   holderFirstName: string | null
 }
 
-/** The part of the session snapshot the /checkin screen contributes. */
+/** The part of the session snapshot that the greeting or /checkin adds. */
 export type CheckinScreenState = Pick<
   KioskSessionState,
-  "autoStartPending" | "onCheckinScreen" | "holderFirstName"
+  "autoStartPending" | "onCheckinScreen" | "onGreeting" | "holderFirstName"
 >
 
 type WizardSessionState = Omit<KioskSessionState, keyof CheckinScreenState>
@@ -93,6 +95,7 @@ const NO_SESSION: WizardSessionState = {
 const NO_CHECKIN_SCREEN: CheckinScreenState = {
   autoStartPending: false,
   onCheckinScreen: false,
+  onGreeting: false,
   holderFirstName: null,
 }
 
@@ -112,8 +115,8 @@ interface CheckinScreenRegistration {
 let activeCheckinScreen: CheckinScreenRegistration | null = null
 
 /**
- * Register the /checkin route's screen state (countdown, unstarted visit).
- * Returns an unregister function for the route's unmount cleanup.
+ * Register the state of the screen in front, greeting or /checkin (see
+ * useStartVisit). Returns an unregister function for its cleanup.
  */
 export function registerCheckinScreen(
   registration: CheckinScreenRegistration,
