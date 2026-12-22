@@ -41,25 +41,33 @@ Four things shape the solution:
 
 **One remote MCP server per environment, on its own domain.** It is a
 function in `europe-west6` behind Firebase Hosting: `mcp.werkstattwaedi.ch`
-for production and a separate domain for staging. The MCP endpoint and the
-OAuth endpoints share that domain, which keeps the discovery documents away
-from the web apps' catch-all rewrites. The approval page itself is a page of
-the admin app, where only admins can connect today anyway; a third web app
-would be one more origin to build and protect. The server is stateless and calls our own server code; it never gives out raw
-Firestore or SQL access.
+for production and a separate domain for staging. The server is
+stateless and calls our own server code; it never gives out raw Firestore or
+SQL access.
+
+**The same address holds a small web app of its own.** It has the sign-in,
+the approval, the connected apps, the page where a person fills in a name,
+the pages Claude creates and later *Apply*. The MCP endpoint, the OAuth
+endpoints and the discovery documents are fixed paths on that address;
+everything else is the app.
+
+- Pages written by Claude and the admin app's session never share an origin.
+- It is Google-only from the start, checked on the server for every call and
+  not only for the approval. It doesn't have to wait for the admin app.
+- It has its own dependencies and could later serve members, who have no
+  access to the admin app.
 
 **The person signs in and approves; Claude gets a limited token.** We run a
 small OAuth authorization server for this one resource:
 
-- Claude opens the sign-in address, which redirects to the approval page. The
-  person signs in with their existing
+- Claude opens the approval page. The person signs in with their existing
   account and sees the app, the environment and what it may do.
 - Only the published client identities of claude.ai and Claude Code are
   accepted; there is no open client registration. This limits where a token
   can be sent, not who holds it: any local program can pose as Claude Code.
   The page therefore shows the redirect host, warns when it is the person's
   own computer, and says to approve only what they started themselves.
-- Every new approval sends the account a mail, and the admin app lists the
+- Every new approval sends the account a mail, and the app lists the
   connected apps, where each can be disconnected.
 - Access tokens last 1 hour and are renewed with rotating refresh tokens.
   After 30 days the person approves again.
@@ -71,9 +79,8 @@ small OAuth authorization server for this one resource:
   Google account of their own. This only helps for an address that Google
   hosts (Gmail or Workspace): for any other, whoever reads the mailbox can
   open a Google account with that very address and pass the check.
-- The admin app itself still accepts e-mail codes. A follow-up makes it
-  Google-only, which also covers the pages below that show names and apply
-  changes.
+- The admin app itself still accepts e-mail codes; making it Google-only is a
+  separate follow-up (#905).
 
 **Rights belong to the account, never to the token.** A tool names the
 *capability* it needs, such as `catalog.read` or `bills.read`. It never asks
@@ -159,24 +166,47 @@ gets the same result with handles.
   exist in Claude Code, and their tool calls run through Claude's servers. A
   panel can come later as a convenience, as long as no name passes through it.
 
-**The real data is shown on our own page.** Claude can save a *view*: a title,
-text and tables that contain handles. The tool returns a link to a page in
-the admin app, which replaces the handles with the current values.
+**Claude writes the page, our server fills in the data.** For a report or a
+chart, Claude saves a *page*: HTML with styles and scripts, plus the queries
+the page needs. The tool returns a link. When a person opens it, the server
+runs those queries with that person's rights and hands the page the current
+rows, with real names.
 
+- Claude never copies numbers into the page by hand, so they are right and
+  current. No tool returns what the page shows.
 - The page requires sign-in and checks the viewer's own capabilities. The link
-  alone shows nothing, and no tool returns what the page shows.
+  alone shows nothing. It expires with its session.
 - It is our page and not a Claude artifact, because an artifact is stored with
   Anthropic and the names would be too.
-- Text from Claude is rendered as plain formatted text, without HTML, scripts,
-  images or outside links. Otherwise a misled Claude could build a page that
-  sends the real values elsewhere.
-- A view expires with its session.
 
-**Claude prepares changes; a person applies them on our page.** A write tool
-only stores a proposed change and returns a link. The page in the admin app
-shows the real before and after of every item, and the person clicks
-*Apply* there. No MCP tool can apply a change.
+**That HTML runs in a sandbox.** It is a frame without an origin of its own,
+so it can't reach our session, our app or our server. A content security
+policy blocks every request, and the app around it stops the frame from
+navigating away. Scripts and styles are inline; outside libraries are blocked.
+We can offer a chart library of our own later.
 
+- Data goes in through a small bridge. A person arrives as a name and a handle.
+- Only handles that are in the page's own data come out, for "these three are
+  selected". The person sends a selection to Claude with a button of ours
+  outside the frame. Free text can't come out: this is where a name could slip
+  into a transcript by accident.
+- Around the frame, our app says that Claude made the page, when the data was
+  read and what the queries read, in words written by the server.
+- **Accepted risk:** a script could still send data out over WebRTC, which the
+  policy doesn't stop in Chromium (tested 2026-12-22). We switch it off before
+  Claude's script starts, which is a hurdle and no guarantee. It would take
+  text that misleads Claude, a script written for exactly this gap and an
+  admin who opens the page. What we guard against is names reaching a
+  transcript by accident, not a Claude that sets out to steal them.
+
+**Claude prepares changes; a person applies them in the app.** A write tool
+only stores a proposed change and returns a link. No MCP tool can apply one.
+
+- Claude may write a page that presents the change, such as the new greetings
+  as the kiosk would show them. It runs in the sandbox like any other page.
+- The number of changes, the list with before and after, and the *Apply*
+  button are ours and sit outside the frame. A page by Claude could say
+  something else than what would be applied, even by an honest mistake.
 - Applying needs the signed-in person's own right to make the change, checked
   at that moment. It is refused if the data has changed since the proposal,
   and it runs through the same validation as the admin app.
@@ -195,8 +225,7 @@ once: the database becomes the source, the import is turned off and Excel
 becomes an export. That switch gets its own decision.
 
 **Rollout.** Staging first, with sign-in, a catalog query, and overdue bills
-with a view.
-Production starts read-only. Know-how such as the picture style and the copy
+with a page. Production starts read-only. Know-how such as the picture style and the copy
 rules goes into a Claude skill, which grants no access.
 
 ## Consequences
@@ -214,10 +243,13 @@ rules goes into a Claude skill, which grants no access.
 - We own security-critical sign-in code. It needs a security review before
   production.
 - It is a new public entry point to admin operations.
+- It is a third web app to build, test and deploy, with a sign-in of its own.
+- Pages by Claude can look wrong or mislead. Only what stands around the
+  frame is ours.
 - An admin can still type a name into the chat. Tool results are pseudonymous
   and land in the admin's own Claude account; `docs/data-protection.md` has to
   cover this before production.
-- Query sessions and views are more server state to store, expire and enter
+- Query sessions and pages are more server state to store, expire and enter
   in the subject-data map.
 - Seeing names takes a click out of the chat.
 - Handles are around 60 characters long, which makes large results bulkier.
@@ -255,8 +287,13 @@ rules goes into a Claude skill, which grants no access.
 - **A hosted sign-in provider** — the fallback if the review or the prototype
   speaks against our own. It is one more company processing account data and
   one more dependency for signing in.
-- **Hosting it on the admin app's domain** — rejected. It ties a server that
-  may later serve members to the admin app.
+- **Using the admin app for these pages** — rejected. It would save an app, but
+  put HTML by Claude next to the admin session, and members could never use it.
+- **Structured blocks instead of HTML** (heading, text, list, table) — built
+  first, then replaced. They are safe but allow no charts, and Claude copied
+  the numbers by hand.
+- **Names only on pages without scripts** — rejected. It closes the WebRTC gap,
+  but rules out interactive pages with names for a risk we accept.
 - **Permanent ids with a link to the admin app** — rejected. A list would need
   one click per name, and the ids would stay usable for good.
 - **A personal key pasted into Claude instead of OAuth** — rejected. It is less
