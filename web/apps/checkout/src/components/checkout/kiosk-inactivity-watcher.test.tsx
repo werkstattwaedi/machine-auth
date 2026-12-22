@@ -27,6 +27,7 @@ import {
   KioskInactivityWatcher,
   hasPreservableState,
 } from "./kiosk-inactivity-watcher"
+import { reportHolderTap } from "./kiosk-idle-dialog"
 import type { CheckoutPerson } from "./use-checkout-state"
 
 const mockUseWizardContext = vi.fn()
@@ -124,6 +125,26 @@ describe("KioskInactivityWatcher", () => {
     })
     expect(screen.queryByText(/Bist du noch da/)).toBeNull()
     expect(startOver).not.toHaveBeenCalled()
+  })
+
+  it("the holder's own badge answers the dialog, and arms it again", () => {
+    const startOver = vi.fn()
+    mockUseWizardContext.mockReturnValue(
+      baseContext({ startOver, isAnonymous: false, persons: [preFilledPerson()] }),
+    )
+    render(<KioskInactivityWatcher />)
+    const pass = (ms: number) => act(() => void vi.advanceTimersByTime(ms))
+    pass(5 * 60 * 1000 + 20_000)
+    expect(screen.getByRole("alertdialog")).toBeTruthy()
+    act(() => void reportHolderTap())
+    expect(screen.queryByRole("alertdialog")).toBeNull()
+    pass(4 * 60 * 1000)
+    act(() => void reportHolderTap())
+    pass(4 * 60 * 1000)
+    expect(screen.queryByRole("alertdialog")).toBeNull()
+    expect(startOver).not.toHaveBeenCalled()
+    pass(60 * 1000)
+    expect(screen.getByRole("alertdialog")).toBeTruthy()
   })
 
   // Issue #689: a badge-identified screen with nothing started used to stay

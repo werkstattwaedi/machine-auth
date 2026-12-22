@@ -300,7 +300,7 @@ export function useTerminalPayment(args: {
             ...(outcome.amount !== null ? { amount: outcome.amount } : {}),
             ...(outcome.payerEmail ? { payerEmail: outcome.payerEmail } : {}),
           }
-          : { phase: "error", errorText: "Dieser Besuch ist bereits abgeschlossen." },
+          : { phase: "error", errorText: "Dieser Besuch ist nicht mehr offen." },
       )
       return
     }

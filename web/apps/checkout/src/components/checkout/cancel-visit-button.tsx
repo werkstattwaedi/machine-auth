@@ -17,11 +17,13 @@ import { CANCEL_HAS_COSTS_REASON } from "./cancel-visit"
  */
 export function CancelVisitButton({
   recorded,
+  reason = CANCEL_HAS_COSTS_REASON,
   onCancel,
   className,
 }: {
   /** Whether the visit holds an item; null while that is still loading. */
   recorded: boolean | null
+  reason?: string
   onCancel: () => void
   className: string
 }) {
@@ -69,11 +71,11 @@ export function CancelVisitButton({
           sideOffset={6}
           className="max-w-[280px]"
         >
-          {CANCEL_HAS_COSTS_REASON}
+          {reason}
         </TooltipContent>
       </Tooltip>
       <span id={reasonId} className="sr-only">
-        {CANCEL_HAS_COSTS_REASON}
+        {reason}
       </span>
     </TooltipProvider>
   )

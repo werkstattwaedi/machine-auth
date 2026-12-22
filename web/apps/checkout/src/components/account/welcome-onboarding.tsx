@@ -53,7 +53,7 @@ const RESOURCE_LINKS = [
   {
     icon: BookOpen,
     title: "So funktioniert der neue Checkout",
-    subtitle: "Check-in, Nutzung erfassen, bezahlen.",
+    subtitle: "Besuch starten, Nutzung erfassen, bezahlen.",
     href: HELP_URL,
   },
   {

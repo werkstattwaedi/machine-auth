@@ -271,6 +271,11 @@ export interface CheckoutPersonEntity {
     zip: string;
     city: string;
   };
+  // Which line this is, on every device sharing the open checkout (#872):
+  // random, written by the checkout app. Missing on lines from the server or
+  // an older app; not kept at close, and never relied on here.
+  lineId?: string;
+
   // Only ever set on the checkout owner's own line (ADR-0048); older
   // checkouts may link a login-less family member (ADR-0029).
   userRef?: DocumentReference | null;

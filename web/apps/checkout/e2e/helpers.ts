@@ -793,3 +793,19 @@ export async function getSavedPersons(uid: string) {
     userType: string
   })
 }
+
+/** A toast is up, and it covers nothing of the page's footer. */
+export async function expectToastOffFooter(
+  page: import("@playwright/test").Page,
+) {
+  const toast = page.locator("[data-sonner-toast]").first()
+  await toast.waitFor({ state: "visible", timeout: 15_000 })
+  // It slides in from below.
+  await page.waitForTimeout(500)
+  const box = await toast.boundingBox()
+  const footer = await page.locator(".sticky.bottom-0").last().boundingBox()
+  if (!box || !footer) throw new Error("no toast or no footer")
+  if (box.y + box.height > footer.y) {
+    throw new Error(`toast down to ${box.y + box.height}, footer from ${footer.y}`)
+  }
+}

@@ -7,6 +7,10 @@ export function startedMessage(firstName: string): string {
   return `Besuch von ${firstName} gestartet. Viel Spass in der Werkstatt!`
 }
 
+/** The toast that says so: the only one that outlives the next person's tap,
+ * for whoever is still there to read it. */
+export const STARTED_TOAST_ID = "kiosk-visit-started"
+
 /** The same on the next person's greeting, who isn't the one to wish fun. */
 export function startedNotice(firstName: string): string {
   return `Besuch von ${firstName} gestartet.`

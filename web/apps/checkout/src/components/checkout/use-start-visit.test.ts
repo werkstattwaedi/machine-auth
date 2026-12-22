@@ -11,13 +11,18 @@ import { act, cleanup, renderHook } from "@testing-library/react"
 import { getKioskSessionState, startPendingVisit } from "./kiosk-session-guard"
 import {
   START_HANDOFF_TIMEOUT_MS,
+  START_SLOW_MS,
   useStartVisit,
   type StartVisitScreen,
 } from "./use-start-visit"
 
 const toastError = vi.fn()
+const toastDismiss = vi.fn()
 vi.mock("sonner", () => ({
-  toast: { error: (...args: unknown[]) => toastError(...args) },
+  toast: {
+    error: (...args: unknown[]) => toastError(...args),
+    dismiss: (...args: unknown[]) => toastDismiss(...args),
+  },
 }))
 
 const roster = [{ id: "p1", savedPersonId: "s1" }]
@@ -36,6 +41,7 @@ beforeEach(() => {
   ctx.saveCompanions.mockReset().mockResolvedValue(roster)
   ctx.persistPersons.mockReset().mockResolvedValue(undefined)
   toastError.mockReset()
+  toastDismiss.mockReset()
 })
 afterEach(() => {
   cleanup()
@@ -74,6 +80,24 @@ describe("useStartVisit", () => {
     await act(async () => expect(await result.current.start()).toBe("ignored"))
     expect(ctx.saveCompanions).not.toHaveBeenCalled()
     expect(getKioskSessionState().autoStartPending).toBe(false)
+  })
+
+  it("says that nothing is started yet for as long as the answer is missing", async () => {
+    vi.useFakeTimers()
+    let answer = () => {}
+    ctx.persistPersons.mockReturnValue(new Promise<void>((r) => (answer = r)))
+    const { result } = mount()
+    let outcome: Promise<unknown>
+    act(() => {
+      outcome = result.current.start()
+    })
+    await act(() => vi.advanceTimersByTimeAsync(START_SLOW_MS))
+    const { id, duration } = toastError.mock.calls[0][1]
+    expect(duration).toBe(Infinity)
+    expect(toastDismiss).not.toHaveBeenCalled()
+    answer()
+    await act(async () => expect(await outcome).toBe("started"))
+    expect(toastDismiss).toHaveBeenCalledWith(id)
   })
 
   it("can be tried again after a failure", async () => {

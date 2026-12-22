@@ -23,6 +23,7 @@ import {
   fireEvent,
   act,
 } from "@testing-library/react"
+import { registerEditsSave, registerKioskSessionGuard } from "./kiosk-session-guard"
 import { StartOverConfirm } from "./start-over-confirm"
 import { useStartOverMenuEntry } from "./start-over-menu-entry"
 
@@ -173,5 +174,43 @@ describe("StartOverConfirm — kiosk chrome request (issue #415)", () => {
     render(<Harness />)
     // Subscription is skipped, so the chrome fallback (direct reset) handles it.
     expect(bridge.onStartOverRequest).not.toHaveBeenCalled()
+  })
+})
+
+describe("StartOverConfirm — chrome request of an identified visitor (#872)", () => {
+  const request = async (unsaved: boolean, stored: boolean) => {
+    const undo = [
+      registerKioskSessionGuard(() => ({
+        preservable: true,
+        identified: true,
+        committed: false,
+        holderName: null,
+        badgeTokenIds: [],
+        paymentInProgress: false,
+        unsaved,
+      })),
+      registerEditsSave(async () => stored),
+    ]
+    const startOver = setCtx({ isAnonymous: false })
+    const bridge = setBridge({ available: true })
+    render(<Harness />)
+    bridge.fireRequest()
+    await act(() => new Promise((resolve) => setTimeout(resolve)))
+    undo.forEach((u) => u())
+    return {
+      acked: bridge.ackStartOver.mock.calls.length > 0,
+      reset: startOver.mock.calls.length > 0,
+      asks: screen.queryByRole("alertdialog") !== null,
+    }
+  }
+
+  it("leaves a stored visit to the chrome", async () => {
+    expect(await request(false, true)).toEqual({ acked: false, reset: false, asks: false })
+  })
+  it("saves the last edits, then resets", async () => {
+    expect(await request(true, true)).toEqual({ acked: true, reset: true, asks: false })
+  })
+  it("asks when something would be lost", async () => {
+    expect(await request(true, false)).toEqual({ acked: true, reset: false, asks: true })
   })
 })

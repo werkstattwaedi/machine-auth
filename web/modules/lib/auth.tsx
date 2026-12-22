@@ -35,6 +35,7 @@ import { userRef } from "./firestore-helpers"
 import { formatFullName } from "./username-utils"
 import { heldPermissionIds } from "@oww/shared"
 import { usageGroupsOf, type UsageGroup, type UserType } from "./pricing"
+import { signInInTurn } from "./token-auth"
 
 export interface BillingAddress {
   company: string
@@ -558,8 +559,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   const signInAnonymouslyIfNeeded = async () => {
-    if (auth.currentUser) return
-    await signInAnonymously(auth)
+    // In turn: finishing after a badge's it would replace that person.
+    await signInInTurn(async () => {
+      if (!auth.currentUser) await signInAnonymously(auth)
+    })
   }
 
   // A kiosk session acting for an admin is NOT admin: the `admin` custom

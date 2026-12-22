@@ -12,6 +12,7 @@
  *    the window can be closed.
  */
 
+import { toastsAboveFooter } from "@modules/lib/toast-clearance"
 import { AutoActionButton } from "./auto-action-button"
 
 // 8 s: the person already paid and is leaving — the terminal should free
@@ -33,7 +34,7 @@ export function CheckoutFinishBar({
   onFinish,
 }: CheckoutFinishBarProps) {
   return (
-    <div className="sticky bottom-0 -mx-4 sm:-mx-6 px-4 sm:px-6 py-3 bg-background border-t border-border flex gap-3 justify-end items-center min-h-[57px]">
+    <div ref={toastsAboveFooter} className="sticky bottom-0 -mx-4 sm:-mx-6 px-4 sm:px-6 py-3 bg-background border-t border-border flex gap-3 justify-end items-center min-h-[57px]">
       {kiosk ? (
         holdCountdown ? (
           <FinishButton onClick={onFinish} />

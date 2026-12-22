@@ -39,7 +39,7 @@ const run = (flow: GreetingFlow, ...steps: Partial<GreetingFlowInput>[]) =>
 
 const greeted = { identified: true, verified: true, greeting }
 const verified = (over: Partial<GreetingFlowInput>) =>
-  run(initialFlow(false), { verifying: true }, over)
+  run(initialFlow(null), { verifying: true }, over)
 
 describe("where a badge tap leads", () => {
   it.each<[string, Partial<GreetingFlowInput>, GreetingFlow["phase"]]>([
@@ -55,8 +55,8 @@ describe("where a badge tap leads", () => {
   })
 
   it("stays put without a tap, and away from the check-in", () => {
-    expect(run(initialFlow(false), greeted).phase).toBe("idle")
-    expect(run(initialFlow(false), { verifying: true, enabled: false }).phase).toBe("idle")
+    expect(run(initialFlow(null), greeted).phase).toBe("idle")
+    expect(run(initialFlow(null), { verifying: true, enabled: false }).phase).toBe("idle")
     expect(run(verified(greeted), { ...greeted, enabled: false }).phase).toBe("idle")
   })
 
@@ -66,7 +66,7 @@ describe("where a badge tap leads", () => {
   })
 
   it("comes without its countdown when somebody pressed something meanwhile", () => {
-    const loading = run(initialFlow(false), { verifying: true })
+    const loading = run(initialFlow(null), { verifying: true })
     const flow = run({ ...loading, touched: true }, greeted)
     expect(flow).toMatchObject({ phase: "greeting", countdownRunning: false })
   })
@@ -94,7 +94,7 @@ describe("on the greeting", () => {
 })
 
 describe("a second badge", () => {
-  const fresh = initialFlow(true)
+  const fresh = initialFlow("badge")
   it("keeps the wall up until its check has begun and answered", () => {
     expect(run(fresh, {}).phase).toBe("switching")
     expect(run(fresh, {}, { verifying: true }).phase).toBe("switching")
@@ -106,6 +106,11 @@ describe("a second badge", () => {
     expect(run(checked, { ...greeted, openCheckout: "/checkin" }).phase).toBe("card")
     expect(run(checked, {}).phase).toBe("leaving")
     expect(run(checked, { ...greeted, verified: false }).phase).toBe("leaving")
+  })
+  it("tapped while the wall goes back into the field, is greeted too", () => {
+    const back = initialFlow("start")
+    expect(run(back, {})).toBe(back)
+    expect(run(back, { verifying: true }, greeted).phase).toBe("greeting")
   })
   it("leaves the old page waiting for the reload", () => {
     const handedOff: GreetingFlow = { ...verified(greeted), phase: "switching" }

@@ -65,7 +65,7 @@ function renderCheckin(opts: CheckinOpts = {}) {
   }: CheckinOpts) {
     const [persons, dispatch] = useReducer(
       personsReducer,
-      personsOverride ?? initialPersons,
+      personsOverride ?? initialPersons(),
     )
     const wrappedDispatch = (action: PersonsAction) => {
       dispatched.push(action)

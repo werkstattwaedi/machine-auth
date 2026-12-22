@@ -48,6 +48,7 @@ import {
 import type {
   CheckoutEntity,
   CheckoutItemEntity,
+  CheckoutPersonEntity,
   CheckoutSummaryEntity,
   TerminalAttemptEntity,
 } from "../types/firestore_entities";
@@ -221,7 +222,7 @@ export const prepareTerminalPaymentHandler = async (
       summary,
       items,
       machineUsageIds,
-      checkoutPersonsKey: stableKey(checkout.persons ?? []),
+      checkoutPersonsKey: personsKey(checkout.persons),
       preparedBy: callerUid,
       createdAt: Timestamp.now(),
     };
@@ -646,7 +647,7 @@ function diffAgainstAttempt(
     removed: [],
     changed: [],
     lostUsageIds,
-    personsChanged: stableKey(checkout.persons ?? []) !== attempt.checkoutPersonsKey,
+    personsChanged: personsKey(checkout.persons) !== attempt.checkoutPersonsKey,
   };
   for (const [id, item] of current) {
     if (!(id in attempt.items)) {
@@ -672,6 +673,12 @@ function diffAgainstAttempt(
     lostUsageIds.length > 0 ||
     changes.personsChanged;
   return any ? changes : null;
+}
+
+/** What a checkout's persons say. A line only getting its id, or losing it to
+ * an older app, is no change anybody has to follow up. */
+export function personsKey(persons: CheckoutPersonEntity[] | undefined): string {
+  return stableKey((persons ?? []).map(({ lineId: _lineId, ...person }) => person));
 }
 
 /**

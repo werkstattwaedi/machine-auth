@@ -44,6 +44,7 @@ vi.mock("@tanstack/react-router", () => ({
   },
   useNavigate: () => mockNavigate,
   useSearch: () => mockSearch.current,
+  useLocation: () => false,
 }))
 const mockNavigate = vi.fn()
 const mockSearch: { current: Record<string, string> } = { current: {} }
@@ -54,6 +55,7 @@ vi.mock("sonner", () => ({
   toast: {
     success: (...args: unknown[]) => mockToastSuccess(...args),
     error: (...args: unknown[]) => mockToastError(...args),
+    dismiss: () => {},
   },
 }))
 
@@ -108,6 +110,7 @@ interface CtxOverrides {
   itemsLoading?: boolean
   persistPersons?: ReturnType<typeof vi.fn>
   saveCompanions?: ReturnType<typeof vi.fn>
+  cancelling?: boolean
 }
 
 function buildCtx({
@@ -120,10 +123,14 @@ function buildCtx({
   itemsLoading = false,
   persistPersons = vi.fn().mockResolvedValue(undefined),
   saveCompanions = vi.fn().mockResolvedValue(linkedPersons),
+  cancelling = false,
 }: CtxOverrides) {
   return {
     persons: [anonPerson],
     personsDispatch: vi.fn(),
+    editPersons: vi.fn(),
+    cancelling,
+    setCancelling: vi.fn(),
     isAnonymous,
     kiosk,
     isAccountLoggedIn: false,
@@ -496,7 +503,6 @@ describe("CheckinRoute — the running visit (#872)", () => {
       checkoutId: null,
     })
     rerender()
-    expect(screen.getByRole("alertdialog")).toBeTruthy()
     answer({ data: { cancelled: true } })
     await waitFor(() => expect(ctx.startOver).toHaveBeenCalledOnce())
   })
@@ -530,12 +536,28 @@ describe("CheckinRoute — the running visit (#872)", () => {
     },
   )
 
-  it("any other failure keeps the dialog for another try", async () => {
+  it("closes the dialog at once; until the answer nobody goes on", async () => {
+    let fail: (v: unknown) => void = () => {}
+    mockCancelVisit.mockReturnValue(new Promise((_, no) => (fail = no)))
+    const { ctx } = renderCheckin(badge)
+    confirmCancel()
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+    expect(ctx.setCancelling.mock.calls).toEqual([[true]])
+    fail(new Error("offline"))
+    await waitFor(() =>
+      expect(ctx.setCancelling.mock.calls).toEqual([[true], [false]]),
+    )
+    cleanup()
+    renderCheckin({ ...badge, cancelling: true })
+    const forward = screen.getByRole("button", { name: /Material erfassen/ })
+    expect(forward).toHaveProperty("disabled", true)
+  })
+
+  it("any other failure is told, the visit stays", async () => {
     mockCancelVisit.mockRejectedValue(new Error("offline"))
     const { ctx } = renderCheckin(badge)
     confirmCancel()
     await waitFor(() => expect(mockToastError).toHaveBeenCalledOnce())
-    expect(screen.getByRole("alertdialog")).toBeTruthy()
     expect(ctx.startOver).not.toHaveBeenCalled()
   })
 

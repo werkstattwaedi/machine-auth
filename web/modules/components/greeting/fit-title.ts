@@ -13,15 +13,32 @@ const STEP = 2
 export function largestFittingSize(
   max: number,
   fits: (size: number) => boolean,
+  min = TITLE_MIN_SIZE,
 ): number | null {
-  for (let size = max; size >= TITLE_MIN_SIZE; size -= STEP) {
+  for (let size = max; size >= min; size -= STEP) {
     if (fits(size)) return size
   }
   return null
 }
 
+/** Whether the title and the line, which are centred and would overflow
+ * unseen, have room, and the line isn't cut short by its clamp. */
+function hasRoom(box: Element | null): boolean {
+  const first = box?.firstElementChild
+  const last = box?.lastElementChild
+  if (!(first instanceof HTMLElement && last instanceof HTMLElement)) return true
+  // Not the bounding boxes: the editor's preview is scaled down.
+  const height = last.offsetTop + last.offsetHeight - first.offsetTop
+  const cut = last !== first && last.scrollHeight > last.clientHeight + 1
+  return height <= box!.clientHeight && !cut
+}
+
+/** Smaller than this, three lines read better than two. */
+const TWO_LINES_MIN_SIZE = 44
+
 /**
- * Shrinks a title until it stands on two lines without breaking a word.
+ * Shrinks a title until it stands on two lines without breaking a word, or on
+ * three if two would make it small — always with room for what is below it.
  * Writes `--title-size` (in stage units) on the element itself instead of
  * going through React state: it has to settle before the first paint, and
  * again when the web font arrives or the window changes.
@@ -37,13 +54,19 @@ export function useFittedTitle(
 
     const fit = () => {
       el.style.overflowWrap = "normal"
-      const size = largestFittingSize(maxSize, (candidate) => {
+      const fitsOn = (lines: number) => (candidate: number) => {
         el.style.setProperty("--title-size", String(candidate))
         const lineHeight = parseFloat(getComputedStyle(el).lineHeight)
-        // Half a line of slack: rounded pixels must not read as a third line.
-        const twoLines = !(el.scrollHeight > lineHeight * 2.5)
-        return twoLines && el.scrollWidth <= el.clientWidth
-      })
+        // Half a line of slack: rounded pixels must not read as another line.
+        return (
+          !(el.scrollHeight > lineHeight * (lines + 0.5)) &&
+          el.scrollWidth <= el.clientWidth &&
+          hasRoom(el.parentElement)
+        )
+      }
+      const size =
+        largestFittingSize(maxSize, fitsOn(2), TWO_LINES_MIN_SIZE) ??
+        largestFittingSize(maxSize, fitsOn(3))
       if (size === null) el.style.overflowWrap = "anywhere"
     }
 

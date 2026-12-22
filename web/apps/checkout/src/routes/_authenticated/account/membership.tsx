@@ -22,6 +22,7 @@ import { isValidEmailAddress } from "@oww/shared"
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
 
 import { useAuth } from "@modules/lib/auth"
+import { expectServerCheckout } from "@/components/checkout/server-checkout"
 import { useDb, useFunctions } from "@modules/lib/firebase-context"
 import { useBridge } from "@modules/lib/use-bridge"
 import { useDocument, useCollection } from "@modules/lib/firestore"
@@ -69,7 +70,7 @@ export const Route = createFileRoute("/_authenticated/account/membership")({
 function MembershipPage() {
   const db = useDb()
   const functions = useFunctions()
-  const { userDoc } = useAuth()
+  const { user, userDoc } = useAuth()
   const navigate = useNavigate()
   const bridge = useBridge()
 
@@ -183,7 +184,8 @@ function MembershipPage() {
         { type: "single" | "family"; renewExisting?: boolean },
         { checkoutId: string }
       >(functions, "membershipCall", "purchaseMembership")
-      await fn({ type, renewExisting })
+      const { data } = await fn({ type, renewExisting })
+      expectServerCheckout(data.checkoutId, user?.uid ?? null)
       // The membership SKU is appended to the user's open checkout (or a
       // fresh `materialbezug` checkout). Land directly on the checkout
       // summary so the user can review and pay in one click. Inside the
@@ -1065,8 +1067,8 @@ function FamilySection({
               <p className="mt-1 text-sm text-muted-foreground">
                 Die Person erhält einen Link per E-Mail und meldet sich mit
                 eigenem Konto an. Wer dich nur begleitet, braucht keine
-                Mitgliedschaft — erfasse diese Person beim Check-in dann
-                einfach als weitere Person.
+                Mitgliedschaft — erfasse diese Person beim Start deines
+                Besuchs einfach als weitere Person.
               </p>
               <form
                 noValidate

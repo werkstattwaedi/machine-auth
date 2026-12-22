@@ -18,6 +18,9 @@ if (typeof document !== "undefined" && !document.elementFromPoint) {
   document.elementFromPoint = () => null
 }
 
+// There is no server to ask in unit tests; as if one answered.
+globalThis.fetch = async () => new Response()
+
 // jsdom lacks pointer capture and scrollIntoView; the Radix Select
 // primitive (checkout Nutzungsart control) calls all three on open/select.
 if (typeof Element !== "undefined") {

@@ -11,12 +11,15 @@
  *   - unregister only clears its own registration (a newer guard wins)
  */
 
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   getKioskSessionState,
   isKioskSessionPreservable,
   registerCheckinScreen,
+  EDITS_SAVE_TIMEOUT_MS,
+  registerEditsSave,
   registerKioskSessionGuard,
+  saveEditsBeforeWipe,
   startPendingVisit,
 } from "./kiosk-session-guard"
 
@@ -166,5 +169,52 @@ describe("kiosk-session-guard", () => {
     unregisterScreen()
     expect(getKioskSessionState()).toMatchObject(NO_CHECKIN)
     await expect(startPendingVisit()).rejects.toThrow()
+  })
+})
+
+describe("saveEditsBeforeWipe", () => {
+  const cleanups: (() => void)[] = []
+  const session = (unsaved: boolean, save: () => Promise<boolean>) => {
+    cleanups.push(
+      registerKioskSessionGuard(() => ({
+        preservable: true,
+        identified: true,
+        committed: false,
+        holderName: null,
+        badgeTokenIds: [],
+        paymentInProgress: false,
+        unsaved,
+      })),
+      registerEditsSave(save),
+    )
+  }
+  afterEach(() => {
+    vi.useRealTimers()
+    cleanups.splice(0).forEach((undo) => undo())
+  })
+
+  it("has nothing to do without an unsaved edit", async () => {
+    const save = vi.fn(async () => false)
+    session(false, save)
+    expect(await saveEditsBeforeWipe()).toBe(true)
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it.each([true, false])("passes on whether all is stored: %s", async (all) => {
+    session(true, async () => all)
+    expect(await saveEditsBeforeWipe()).toBe(all)
+  })
+
+  it("counts a failed save as lost", async () => {
+    session(true, () => Promise.reject(new Error("offline")))
+    expect(await saveEditsBeforeWipe()).toBe(false)
+  })
+
+  it("does not hold the wipe up for long", async () => {
+    vi.useFakeTimers()
+    session(true, () => new Promise(() => {}))
+    const saved = saveEditsBeforeWipe()
+    await vi.advanceTimersByTimeAsync(EDITS_SAVE_TIMEOUT_MS)
+    expect(await saved).toBe(false)
   })
 })

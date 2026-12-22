@@ -63,7 +63,9 @@ The canonical Firestore access pattern in the web apps is:
 4. **Mutations accept refs** — `useFirestoreMutation` exposes
    `set(ref, data)`, `add(collectionRef, data)`, `update(ref, data)`,
    `remove(ref)`. The audit-field wrapper (`modifiedBy`, `modifiedAt`)
-   stays on every write.
+   stays on every write. `transact(ref, change)` (#872) is the update that
+   depends on what is stored: use it for a list several devices edit, where
+   `update` would write back an old copy. It fails offline instead of queuing.
 5. **All cross-doc links are `DocumentReference`s in the wire format**
    — the schema is uniform on this. The single documented exception
    is `price_lists.items: string[]`, which has to be plain document
