@@ -518,6 +518,17 @@ test("on a running visit, changes count at once, here and from elsewhere", async
   await visit.update({ persons: [person], usageType: "regular" })
   await expect(usage).not.toHaveText(chosen!)
   expect(await stored()).toBe("regular")
+
+  // Somebody else's badge right after a change: stored before the wipe.
+  await usage.click()
+  await page.getByRole("option").nth(1).click()
+  const { picc2, cmac2 } = taps()
+  await fakeNfcTap(page, picc2, cmac2)
+  const dialog = page.getByRole("alertdialog")
+  await expect(dialog).not.toContainText("verloren", ARRIVES)
+  await dialog.getByRole("button", { name: "Benutzer wechseln" }).click(ARRIVES)
+  await expect(greetingWall(page)).toContainText("Zweit", ARRIVES)
+  expect(await stored()).not.toBe("regular")
 })
 
 test("the wall is there before the page's code", async ({ page }) => {
