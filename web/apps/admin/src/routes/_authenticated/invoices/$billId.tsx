@@ -5,7 +5,7 @@
 // the list. Read-only bill facts (bills are server-written), PDF
 // download, mark-paid for open invoices, links to the underlying visits.
 
-import { isCollectedBeleg } from "@oww/shared"
+import { billStatus, isCollectedBeleg } from "@oww/shared"
 import { createFileRoute, Link } from "@tanstack/react-router"
 import { useState } from "react"
 import { where } from "firebase/firestore"
@@ -20,7 +20,6 @@ import { PageLoading } from "@modules/components/page-loading"
 import { PageHeader } from "@/components/admin/page-header"
 import { BillStatusBadge } from "@/components/admin/bill-status-badge"
 import { MarkPaidDialog } from "@/components/admin/mark-paid-dialog"
-import { billStatus } from "@/lib/bill-status"
 import {
   formatBillReference,
   formatCHF,
