@@ -13,15 +13,12 @@ import { defineString } from "firebase-functions/params";
 // Empty (the default) switches the whole server off, so an installation
 // that never set it up deploys and runs as before.
 const mcpOriginParam = defineString("MCP_ORIGIN", { default: "" });
-const adminDomainParam = defineString("ADMIN_DOMAIN", { default: "" });
 
 export interface McpConfig {
-  /** `https://mcp.…`, also the OAuth issuer. No trailing slash. */
+  /** `https://mcp.…`: the web app, and the OAuth issuer. No trailing slash. */
   origin: string;
   /** The MCP endpoint, exactly as a person enters it in Claude. */
   resource: string;
-  /** The admin app, which holds the approval page and the result pages. */
-  adminOrigin: string;
 }
 
 function isLocal(hostname: string): boolean {
@@ -42,18 +39,14 @@ function parseOrigin(value: string): string | null {
   return url.origin;
 }
 
-export function mcpConfigFrom(mcpOrigin: string, adminDomain: string): McpConfig | null {
+export function mcpConfigFrom(mcpOrigin: string): McpConfig | null {
   if (mcpOrigin.trim() === "") return null;
   const origin = parseOrigin(mcpOrigin.trim());
-  const adminOrigin = parseOrigin(`https://${adminDomain.trim()}`);
-  if (!origin || !adminOrigin) {
-    logger.error(
-      "MCP server is off: web.mcpOrigin must be an https origin and " +
-        "web.adminDomain a host name (operations config)."
-    );
+  if (!origin) {
+    logger.error("MCP server is off: web.mcpOrigin must be an https origin (operations config).");
     return null;
   }
-  return { origin, resource: `${origin}/mcp`, adminOrigin };
+  return { origin, resource: `${origin}/mcp` };
 }
 
 /** Null while the MCP server is not configured. */
@@ -63,7 +56,7 @@ export function mcpConfig(): McpConfig | null {
   // different port each time; no config file can name it.
   const brokerPort = process.env.EMULATOR_HOSTING_PORT;
   if (origin === "" && process.env.FUNCTIONS_EMULATOR === "true" && brokerPort) {
-    return mcpConfigFrom(`http://localhost:${brokerPort}`, "localhost:5189");
+    return mcpConfigFrom(`http://localhost:${brokerPort}`);
   }
-  return mcpConfigFrom(origin, adminDomainParam.value());
+  return mcpConfigFrom(origin);
 }

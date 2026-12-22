@@ -75,10 +75,21 @@ function isKioskPrincipal(uid: string, claims: Record<string, unknown> = {}): bo
   return uid.startsWith("tag:") || !!claims.actsAs || !!claims.tagCheckout;
 }
 
+interface Emails {
+  /** `users.email`, stored trimmed and in lower case (ADR-0043). */
+  account: unknown;
+  google: string | undefined;
+}
+
 const REFUSED = "This account has no access.";
 
 /** The account's rights right now. Throws `AccessRefusedError` if none. */
 export async function resolveAccount(uid: string): Promise<AccountAccess> {
+  const { capabilities } = await loadAccount(uid);
+  return { uid, capabilities };
+}
+
+async function loadAccount(uid: string): Promise<AccountAccess & { emails: Emails }> {
   if (!uid || isKioskPrincipal(uid)) throw new AccessRefusedError("account", REFUSED);
   const [user, authUser] = await Promise.all([
     getFirestore().collection("users").doc(uid).get(),
@@ -94,7 +105,12 @@ export async function resolveAccount(uid: string): Promise<AccountAccess> {
   if (!authUser || authUser.disabled || capabilities.length === 0) {
     throw new AccessRefusedError("account", REFUSED);
   }
-  return { uid, capabilities };
+  const google = authUser.providerData.find((p) => p.providerId === "google.com");
+  return {
+    uid,
+    capabilities,
+    emails: { account: user.get("email"), google: google?.email?.trim().toLowerCase() },
+  };
 }
 
 function check(access: AccountAccess, capability: Capability, _touched: readonly Touched[]): void {
@@ -130,17 +146,49 @@ export async function requireCapability(
   return access;
 }
 
-/** The signed-in person of an admin page, as an account with rights. */
+export interface PageAccount extends AccountAccess {
+  /** `users.email`, which is also the address of the Google account. */
+  email: string;
+}
+
+/**
+ * The signed-in person of a page of the web app, as an account with rights.
+ *
+ * The session must be Google's, with the account's own address. A login code
+ * reaches whoever reads the mail, and they could then link a Google account
+ * of their own. That holds for an address Google hosts; for others the
+ * mailbox is enough to open a Google account with the same address (ADR-0055,
+ * open before production). Rights come first: someone without any is told
+ * just that.
+ */
 export async function requirePageAccount(
   request: CallableRequest<unknown>
-): Promise<AccountAccess> {
+): Promise<PageAccount> {
   if (!request.auth) throw new HttpsError("unauthenticated", "Nicht angemeldet.");
-  if (isKioskPrincipal(request.auth.uid, request.auth.token)) throw pageRefusal();
+  const { uid, token } = request.auth;
+  if (isKioskPrincipal(uid, token)) throw pageRefusal();
+  let account;
   try {
-    return await resolveAccount(request.auth.uid);
+    account = await loadAccount(uid);
   } catch (err) {
     throw err instanceof AccessRefusedError ? pageRefusal() : err;
   }
+  if (token.firebase?.sign_in_provider !== "google.com") {
+    throw pageError(
+      "permission-denied",
+      "Bitte melde dich mit Google an.",
+      "google-sign-in-required"
+    );
+  }
+  const { emails, capabilities } = account;
+  if (!emails.google || emails.google !== emails.account) {
+    throw pageError(
+      "permission-denied",
+      "Die Adresse deines Google-Kontos ist nicht die deines OWW-Kontos.",
+      "google-email-mismatch"
+    );
+  }
+  return { uid, capabilities, email: emails.google };
 }
 
 /**

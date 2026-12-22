@@ -229,3 +229,15 @@ export async function importIdleBareUser(
     throw new Error(`importIdleBareUser failed: ${result.errors[0].error.message}`);
   }
 }
+
+/** Token claims of a session that signed in with Google. */
+export const GOOGLE_TOKEN = { firebase: { sign_in_provider: "google.com" } };
+
+/** An Auth record `<uid>@example.com` that is linked to that Google account. */
+export async function createGoogleUser(uid: string): Promise<void> {
+  const email = `${uid}@example.com`;
+  await getAuth().createUser({ uid, email, emailVerified: true });
+  await getAuth().updateUser(uid, {
+    providerToLink: { providerId: "google.com", uid: `google-${uid}`, email },
+  });
+}

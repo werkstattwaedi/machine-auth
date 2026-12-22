@@ -83,7 +83,7 @@ const HANDLERS: Record<string, RpcHandler> = {
   auditIdentity: auditIdentityHandler,
   // Admin-only: the sync report runs the Workspace group sync now (ADR-0053).
   syncUsageGroups: syncUsageGroupsHandler,
-  // Admin pages of the MCP server (ADR-0055): approval, connected apps and
+  // Web app of the MCP server (ADR-0055): approval, connected apps and
   // the pages with real names. Grouped here like the DSAR tooling: rare, and
   // the approval mail needs the Resend key this function already holds.
   ...mcpOauthHandlers,

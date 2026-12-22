@@ -109,7 +109,7 @@ async function authorize(req: Request, res: Response): Promise<void> {
       answeredAt: null,
       expiresAt: Timestamp.fromMillis(now + REQUEST_TTL_MS),
     });
-    res.redirect(302, `${config.adminOrigin}${MCP_PAGE_PATHS.connect(ref.id)}`);
+    res.redirect(302, `${config.origin}${MCP_PAGE_PATHS.connect(ref.id)}`);
   } catch (err) {
     if (!(err instanceof OAuthError)) throw err;
     const answer = { error: err.code, error_description: err.message };

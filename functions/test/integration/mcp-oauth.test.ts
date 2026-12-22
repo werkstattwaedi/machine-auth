@@ -39,12 +39,10 @@ import {
 import type { McpOauthMethod } from "../../src/mcp/types";
 
 const ORIGIN = "https://mcp.example.test";
-const ADMIN_DOMAIN = "admin.example.test";
-const CONFIG = mcpConfigFrom(ORIGIN, ADMIN_DOMAIN)!;
+const CONFIG = mcpConfigFrom(ORIGIN)!;
 const [CLAUDE, CLAUDE_CODE] = MCP_CLIENTS;
 const ENV = [
   "MCP_ORIGIN",
-  "ADMIN_DOMAIN",
   "MCP_RATE_LIMIT",
   "FUNCTIONS_EMULATOR",
   "RESEND_API_KEY",
@@ -115,7 +113,6 @@ describe("MCP OAuth (integration)", function () {
     const { users } = await getAuth().listUsers();
     await getAuth().deleteUsers(users.map((u) => u.uid));
     process.env.MCP_ORIGIN = ORIGIN;
-    process.env.ADMIN_DOMAIN = ADMIN_DOMAIN;
     process.env.MCP_RATE_LIMIT = "10000";
     process.env.FUNCTIONS_EMULATOR = "true";
     admin = await account("admin1", ["admin"]);
@@ -173,7 +170,7 @@ describe("MCP OAuth (integration)", function () {
         scope,
       });
     expect(res.status).to.equal(302);
-    const match = /^https:\/\/admin\.example\.test\/connect\/([^/]+)$/.exec(res.headers.location);
+    const match = /^https:\/\/mcp\.example\.test\/connect\/([^/]+)$/.exec(res.headers.location);
     expect(match, res.headers.location).to.not.equal(null);
     return match![1];
   }
@@ -484,7 +481,7 @@ describe("MCP OAuth (integration)", function () {
       expect(sent[0].template.variables).to.include({
         CLIENT_NAME: "Claude",
         REDIRECT_HOST: "claude.ai",
-        CONNECTIONS_LINK: `https://${ADMIN_DOMAIN}/connections`,
+        CONNECTIONS_LINK: `${ORIGIN}/connections`,
       });
       expect(sent[0].template.variables.CONNECTED_AT).to.match(/^\d+\. \S+ \d{4}, \d\d:\d\d$/);
     });
@@ -562,7 +559,7 @@ describe("MCP OAuth (integration)", function () {
       for (const header of [undefined, "", access_token, `Basic ${access_token}`, "Bearer ", "Bearer a b"]) {
         expect(await authenticateBearer(header, CONFIG), String(header)).to.equal(null);
       }
-      const other = mcpConfigFrom("https://mcp.other.test", ADMIN_DOMAIN)!;
+      const other = mcpConfigFrom("https://mcp.other.test")!;
       expect(await authenticateBearer(`Bearer ${access_token}`, other)).to.equal(null);
       const res = await request(createMcpApp()).post("/mcp").auth("nope".repeat(10), { type: "bearer" });
       expect(res.status).to.equal(401);

@@ -27,10 +27,9 @@ describe("MCP OAuth routes", () => {
   const saved = { ...process.env };
   before(() => {
     process.env.MCP_ORIGIN = ORIGIN;
-    process.env.ADMIN_DOMAIN = "admin.example.test";
   });
   after(() => {
-    for (const name of ["MCP_ORIGIN", "ADMIN_DOMAIN", "MCP_RATE_LIMIT"]) {
+    for (const name of ["MCP_ORIGIN", "MCP_RATE_LIMIT"]) {
       if (saved[name] === undefined) delete process.env[name];
       else process.env[name] = saved[name];
     }

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * Contract between the MCP server (functions/src/mcp) and its pages in the
- * admin app (ADR-0055): the `authCall` methods behind the approval page, the
+ * Contract between the MCP server (functions/src/mcp) and its web app at the
+ * same address (web/apps/mcp, ADR-0055): the `authCall` methods behind the approval page, the
  * connected-apps list and the two pages that show real names.
  *
  * Nothing in the responses goes to Claude. The MCP tools return their own
@@ -17,12 +17,12 @@
 export const MCP_SCOPES = ["read", "offline_access"] as const
 export type McpScope = (typeof MCP_SCOPES)[number]
 
-/** Routes in the admin app. The server builds its links from these. */
+/** Routes of the web app. The server builds its links from these. */
 export const MCP_PAGE_PATHS = {
   connect: (requestId: string) => `/connect/${encodeURIComponent(requestId)}`,
   connections: "/connections",
-  query: (queryId: string) => `/mcp/queries/${encodeURIComponent(queryId)}`,
-  view: (viewId: string) => `/mcp/views/${encodeURIComponent(viewId)}`,
+  query: (queryId: string) => `/queries/${encodeURIComponent(queryId)}`,
+  view: (viewId: string) => `/views/${encodeURIComponent(viewId)}`,
 } as const
 
 /**
@@ -30,7 +30,7 @@ export const MCP_PAGE_PATHS = {
  * shown with its (German) message.
  */
 export const MCP_ERROR_REASONS = [
-  /** The sign-in is not a recent Google one: the page asks for it again. */
+  /** Not signed in with Google, or for an approval not just now. */
   "google-sign-in-required",
   /** The Google address differs from the account's e-mail address. */
   "google-email-mismatch",
