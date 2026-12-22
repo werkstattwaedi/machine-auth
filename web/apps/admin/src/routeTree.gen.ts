@@ -14,6 +14,7 @@ import { Route as AuthenticatedRouteImport } from "./routes/_authenticated"
 import { Route as LinkAccountRouteImport } from "./routes/link-account"
 import { Route as LoginRouteImport } from "./routes/login"
 import { Route as AuthenticatedAuditRouteImport } from "./routes/_authenticated/audit"
+import { Route as AuthenticatedConnectionsRouteImport } from "./routes/_authenticated/connections"
 import { Route as AuthenticatedGreetingsRouteImport } from "./routes/_authenticated/greetings"
 import { Route as AuthenticatedInvoicesRouteImport } from "./routes/_authenticated/invoices"
 import { Route as AuthenticatedMachinesRouteImport } from "./routes/_authenticated/machines"
@@ -26,6 +27,7 @@ import { Route as AuthenticatedVersionsRouteImport } from "./routes/_authenticat
 import { Route as AuthenticatedVisitsRouteImport } from "./routes/_authenticated/visits"
 import { Route as TestLabelPreviewRouteImport } from "./routes/_test.label-preview"
 import { Route as LoginVerifyRouteImport } from "./routes/login_.verify"
+import { Route as AuthenticatedConnectRequestIdRouteImport } from "./routes/_authenticated/connect.$requestId"
 import { Route as AuthenticatedGreetingsIndexRouteImport } from "./routes/_authenticated/greetings/index"
 import { Route as AuthenticatedGreetingsRuleIdRouteImport } from "./routes/_authenticated/greetings/$ruleId"
 import { Route as AuthenticatedGreetingsNewRouteImport } from "./routes/_authenticated/greetings/new"
@@ -51,6 +53,8 @@ import { Route as AuthenticatedUsersGroupsRouteImport } from "./routes/_authenti
 import { Route as AuthenticatedVisitsIndexRouteImport } from "./routes/_authenticated/visits/index"
 import { Route as AuthenticatedVisitsCheckoutIdRouteImport } from "./routes/_authenticated/visits/$checkoutId"
 import { Route as AuthenticatedInvoicesBillIdCorrectRouteImport } from "./routes/_authenticated/invoices/$billId_.correct"
+import { Route as AuthenticatedMcpQueriesQueryIdRouteImport } from "./routes/_authenticated/mcp.queries.$queryId"
+import { Route as AuthenticatedMcpViewsViewIdRouteImport } from "./routes/_authenticated/mcp.views.$viewId"
 import { Route as AuthenticatedVisitsCheckoutIdCorrectRouteImport } from "./routes/_authenticated/visits/$checkoutId_.correct"
 
 const IndexRoute = IndexRouteImport.update({
@@ -77,6 +81,12 @@ const AuthenticatedAuditRoute = AuthenticatedAuditRouteImport.update({
   path: "/audit",
   getParentRoute: () => AuthenticatedRoute,
 } as any)
+const AuthenticatedConnectionsRoute =
+  AuthenticatedConnectionsRouteImport.update({
+    id: "/connections",
+    path: "/connections",
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 const AuthenticatedGreetingsRoute = AuthenticatedGreetingsRouteImport.update({
   id: "/greetings",
   path: "/greetings",
@@ -138,6 +148,12 @@ const LoginVerifyRoute = LoginVerifyRouteImport.update({
   path: "/login/verify",
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthenticatedConnectRequestIdRoute =
+  AuthenticatedConnectRequestIdRouteImport.update({
+    id: "/connect/$requestId",
+    path: "/connect/$requestId",
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 const AuthenticatedGreetingsIndexRoute =
   AuthenticatedGreetingsIndexRouteImport.update({
     id: "/",
@@ -287,6 +303,18 @@ const AuthenticatedInvoicesBillIdCorrectRoute =
     path: "/$billId/correct",
     getParentRoute: () => AuthenticatedInvoicesRoute,
   } as any)
+const AuthenticatedMcpQueriesQueryIdRoute =
+  AuthenticatedMcpQueriesQueryIdRouteImport.update({
+    id: "/mcp/queries/$queryId",
+    path: "/mcp/queries/$queryId",
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
+const AuthenticatedMcpViewsViewIdRoute =
+  AuthenticatedMcpViewsViewIdRouteImport.update({
+    id: "/mcp/views/$viewId",
+    path: "/mcp/views/$viewId",
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 const AuthenticatedVisitsCheckoutIdCorrectRoute =
   AuthenticatedVisitsCheckoutIdCorrectRouteImport.update({
     id: "/$checkoutId_/correct",
@@ -299,6 +327,7 @@ export interface FileRoutesByFullPath {
   "/link-account": typeof LinkAccountRoute
   "/login": typeof LoginRoute
   "/audit": typeof AuthenticatedAuditRoute
+  "/connections": typeof AuthenticatedConnectionsRoute
   "/greetings": typeof AuthenticatedGreetingsRouteWithChildren
   "/invoices": typeof AuthenticatedInvoicesRouteWithChildren
   "/machines": typeof AuthenticatedMachinesRouteWithChildren
@@ -311,6 +340,7 @@ export interface FileRoutesByFullPath {
   "/visits": typeof AuthenticatedVisitsRouteWithChildren
   "/label-preview": typeof TestLabelPreviewRoute
   "/login/verify": typeof LoginVerifyRoute
+  "/connect/$requestId": typeof AuthenticatedConnectRequestIdRoute
   "/greetings/$ruleId": typeof AuthenticatedGreetingsRuleIdRoute
   "/greetings/new": typeof AuthenticatedGreetingsNewRoute
   "/greetings/pictures": typeof AuthenticatedGreetingsPicturesRoute
@@ -336,6 +366,8 @@ export interface FileRoutesByFullPath {
   "/users/": typeof AuthenticatedUsersIndexRoute
   "/visits/": typeof AuthenticatedVisitsIndexRoute
   "/invoices/$billId/correct": typeof AuthenticatedInvoicesBillIdCorrectRoute
+  "/mcp/queries/$queryId": typeof AuthenticatedMcpQueriesQueryIdRoute
+  "/mcp/views/$viewId": typeof AuthenticatedMcpViewsViewIdRoute
   "/visits/$checkoutId/correct": typeof AuthenticatedVisitsCheckoutIdCorrectRoute
 }
 export interface FileRoutesByTo {
@@ -343,10 +375,12 @@ export interface FileRoutesByTo {
   "/link-account": typeof LinkAccountRoute
   "/login": typeof LoginRoute
   "/audit": typeof AuthenticatedAuditRoute
+  "/connections": typeof AuthenticatedConnectionsRoute
   "/usages": typeof AuthenticatedUsagesRoute
   "/versions": typeof AuthenticatedVersionsRoute
   "/label-preview": typeof TestLabelPreviewRoute
   "/login/verify": typeof LoginVerifyRoute
+  "/connect/$requestId": typeof AuthenticatedConnectRequestIdRoute
   "/greetings/$ruleId": typeof AuthenticatedGreetingsRuleIdRoute
   "/greetings/new": typeof AuthenticatedGreetingsNewRoute
   "/greetings/pictures": typeof AuthenticatedGreetingsPicturesRoute
@@ -372,6 +406,8 @@ export interface FileRoutesByTo {
   "/users": typeof AuthenticatedUsersIndexRoute
   "/visits": typeof AuthenticatedVisitsIndexRoute
   "/invoices/$billId/correct": typeof AuthenticatedInvoicesBillIdCorrectRoute
+  "/mcp/queries/$queryId": typeof AuthenticatedMcpQueriesQueryIdRoute
+  "/mcp/views/$viewId": typeof AuthenticatedMcpViewsViewIdRoute
   "/visits/$checkoutId/correct": typeof AuthenticatedVisitsCheckoutIdCorrectRoute
 }
 export interface FileRoutesById {
@@ -381,6 +417,7 @@ export interface FileRoutesById {
   "/link-account": typeof LinkAccountRoute
   "/login": typeof LoginRoute
   "/_authenticated/audit": typeof AuthenticatedAuditRoute
+  "/_authenticated/connections": typeof AuthenticatedConnectionsRoute
   "/_authenticated/greetings": typeof AuthenticatedGreetingsRouteWithChildren
   "/_authenticated/invoices": typeof AuthenticatedInvoicesRouteWithChildren
   "/_authenticated/machines": typeof AuthenticatedMachinesRouteWithChildren
@@ -393,6 +430,7 @@ export interface FileRoutesById {
   "/_authenticated/visits": typeof AuthenticatedVisitsRouteWithChildren
   "/_test/label-preview": typeof TestLabelPreviewRoute
   "/login_/verify": typeof LoginVerifyRoute
+  "/_authenticated/connect/$requestId": typeof AuthenticatedConnectRequestIdRoute
   "/_authenticated/greetings/$ruleId": typeof AuthenticatedGreetingsRuleIdRoute
   "/_authenticated/greetings/new": typeof AuthenticatedGreetingsNewRoute
   "/_authenticated/greetings/pictures": typeof AuthenticatedGreetingsPicturesRoute
@@ -418,6 +456,8 @@ export interface FileRoutesById {
   "/_authenticated/users/": typeof AuthenticatedUsersIndexRoute
   "/_authenticated/visits/": typeof AuthenticatedVisitsIndexRoute
   "/_authenticated/invoices/$billId_/correct": typeof AuthenticatedInvoicesBillIdCorrectRoute
+  "/_authenticated/mcp/queries/$queryId": typeof AuthenticatedMcpQueriesQueryIdRoute
+  "/_authenticated/mcp/views/$viewId": typeof AuthenticatedMcpViewsViewIdRoute
   "/_authenticated/visits/$checkoutId_/correct": typeof AuthenticatedVisitsCheckoutIdCorrectRoute
 }
 export interface FileRouteTypes {
@@ -427,6 +467,7 @@ export interface FileRouteTypes {
     | "/link-account"
     | "/login"
     | "/audit"
+    | "/connections"
     | "/greetings"
     | "/invoices"
     | "/machines"
@@ -439,6 +480,7 @@ export interface FileRouteTypes {
     | "/visits"
     | "/label-preview"
     | "/login/verify"
+    | "/connect/$requestId"
     | "/greetings/$ruleId"
     | "/greetings/new"
     | "/greetings/pictures"
@@ -464,6 +506,8 @@ export interface FileRouteTypes {
     | "/users/"
     | "/visits/"
     | "/invoices/$billId/correct"
+    | "/mcp/queries/$queryId"
+    | "/mcp/views/$viewId"
     | "/visits/$checkoutId/correct"
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -471,10 +515,12 @@ export interface FileRouteTypes {
     | "/link-account"
     | "/login"
     | "/audit"
+    | "/connections"
     | "/usages"
     | "/versions"
     | "/label-preview"
     | "/login/verify"
+    | "/connect/$requestId"
     | "/greetings/$ruleId"
     | "/greetings/new"
     | "/greetings/pictures"
@@ -500,6 +546,8 @@ export interface FileRouteTypes {
     | "/users"
     | "/visits"
     | "/invoices/$billId/correct"
+    | "/mcp/queries/$queryId"
+    | "/mcp/views/$viewId"
     | "/visits/$checkoutId/correct"
   id:
     | "__root__"
@@ -508,6 +556,7 @@ export interface FileRouteTypes {
     | "/link-account"
     | "/login"
     | "/_authenticated/audit"
+    | "/_authenticated/connections"
     | "/_authenticated/greetings"
     | "/_authenticated/invoices"
     | "/_authenticated/machines"
@@ -520,6 +569,7 @@ export interface FileRouteTypes {
     | "/_authenticated/visits"
     | "/_test/label-preview"
     | "/login_/verify"
+    | "/_authenticated/connect/$requestId"
     | "/_authenticated/greetings/$ruleId"
     | "/_authenticated/greetings/new"
     | "/_authenticated/greetings/pictures"
@@ -545,6 +595,8 @@ export interface FileRouteTypes {
     | "/_authenticated/users/"
     | "/_authenticated/visits/"
     | "/_authenticated/invoices/$billId_/correct"
+    | "/_authenticated/mcp/queries/$queryId"
+    | "/_authenticated/mcp/views/$viewId"
     | "/_authenticated/visits/$checkoutId_/correct"
   fileRoutesById: FileRoutesById
 }
@@ -592,6 +644,13 @@ declare module "@tanstack/react-router" {
       path: "/audit"
       fullPath: "/audit"
       preLoaderRoute: typeof AuthenticatedAuditRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    "/_authenticated/connections": {
+      id: "/_authenticated/connections"
+      path: "/connections"
+      fullPath: "/connections"
+      preLoaderRoute: typeof AuthenticatedConnectionsRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
     "/_authenticated/greetings": {
@@ -677,6 +736,13 @@ declare module "@tanstack/react-router" {
       fullPath: "/login/verify"
       preLoaderRoute: typeof LoginVerifyRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    "/_authenticated/connect/$requestId": {
+      id: "/_authenticated/connect/$requestId"
+      path: "/connect/$requestId"
+      fullPath: "/connect/$requestId"
+      preLoaderRoute: typeof AuthenticatedConnectRequestIdRouteImport
+      parentRoute: typeof AuthenticatedRoute
     }
     "/_authenticated/greetings/": {
       id: "/_authenticated/greetings/"
@@ -853,6 +919,20 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof AuthenticatedInvoicesBillIdCorrectRouteImport
       parentRoute: typeof AuthenticatedInvoicesRoute
     }
+    "/_authenticated/mcp/queries/$queryId": {
+      id: "/_authenticated/mcp/queries/$queryId"
+      path: "/mcp/queries/$queryId"
+      fullPath: "/mcp/queries/$queryId"
+      preLoaderRoute: typeof AuthenticatedMcpQueriesQueryIdRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    "/_authenticated/mcp/views/$viewId": {
+      id: "/_authenticated/mcp/views/$viewId"
+      path: "/mcp/views/$viewId"
+      fullPath: "/mcp/views/$viewId"
+      preLoaderRoute: typeof AuthenticatedMcpViewsViewIdRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     "/_authenticated/visits/$checkoutId_/correct": {
       id: "/_authenticated/visits/$checkoutId_/correct"
       path: "/$checkoutId/correct"
@@ -1010,6 +1090,7 @@ const AuthenticatedVisitsRouteWithChildren =
 
 interface AuthenticatedRouteChildren {
   AuthenticatedAuditRoute: typeof AuthenticatedAuditRoute
+  AuthenticatedConnectionsRoute: typeof AuthenticatedConnectionsRoute
   AuthenticatedGreetingsRoute: typeof AuthenticatedGreetingsRouteWithChildren
   AuthenticatedInvoicesRoute: typeof AuthenticatedInvoicesRouteWithChildren
   AuthenticatedMachinesRoute: typeof AuthenticatedMachinesRouteWithChildren
@@ -1020,10 +1101,14 @@ interface AuthenticatedRouteChildren {
   AuthenticatedUsersRoute: typeof AuthenticatedUsersRouteWithChildren
   AuthenticatedVersionsRoute: typeof AuthenticatedVersionsRoute
   AuthenticatedVisitsRoute: typeof AuthenticatedVisitsRouteWithChildren
+  AuthenticatedConnectRequestIdRoute: typeof AuthenticatedConnectRequestIdRoute
+  AuthenticatedMcpQueriesQueryIdRoute: typeof AuthenticatedMcpQueriesQueryIdRoute
+  AuthenticatedMcpViewsViewIdRoute: typeof AuthenticatedMcpViewsViewIdRoute
 }
 
 const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedAuditRoute: AuthenticatedAuditRoute,
+  AuthenticatedConnectionsRoute: AuthenticatedConnectionsRoute,
   AuthenticatedGreetingsRoute: AuthenticatedGreetingsRouteWithChildren,
   AuthenticatedInvoicesRoute: AuthenticatedInvoicesRouteWithChildren,
   AuthenticatedMachinesRoute: AuthenticatedMachinesRouteWithChildren,
@@ -1034,6 +1119,9 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedUsersRoute: AuthenticatedUsersRouteWithChildren,
   AuthenticatedVersionsRoute: AuthenticatedVersionsRoute,
   AuthenticatedVisitsRoute: AuthenticatedVisitsRouteWithChildren,
+  AuthenticatedConnectRequestIdRoute: AuthenticatedConnectRequestIdRoute,
+  AuthenticatedMcpQueriesQueryIdRoute: AuthenticatedMcpQueriesQueryIdRoute,
+  AuthenticatedMcpViewsViewIdRoute: AuthenticatedMcpViewsViewIdRoute,
 }
 
 const AuthenticatedRouteWithChildren = AuthenticatedRoute._addFileChildren(

@@ -139,6 +139,7 @@ describe("AdminAuthenticatedLayout", () => {
     })
     await screen.findByRole("menu")
     expect(screen.getAllByRole("menuitem").map((el) => el.textContent)).toEqual([
+      "Verbundene Apps",
       "Problem melden",
       "Abmelden",
     ])
