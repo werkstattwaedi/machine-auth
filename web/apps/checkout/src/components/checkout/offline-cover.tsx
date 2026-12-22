@@ -1,20 +1,18 @@
 // Copyright Offene Werkstatt Wädenswil
 // SPDX-License-Identifier: MIT
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react"
+import { useEffect, useRef, useSyncExternalStore } from "react"
 import { createPortal } from "react-dom"
 import { WifiOff } from "lucide-react"
-import { GreetingWall } from "@modules/components/greeting/greeting-wall"
-import { wallTint } from "@modules/components/greeting/wall-address"
+import { EmptyStage } from "@modules/components/greeting/greeting-stage"
 import {
   isWaitingForServer,
   subscribeWaitingForServer,
 } from "@modules/lib/server-reachable"
-import { getKioskSessionState } from "./kiosk-session-guard"
 
 /**
  * The kiosk's page has to be replaced and can't be, without a network. Until
- * it is back the bare wall covers all of it: the session has ended, and what
+ * it is back an empty wall covers all of it: the session has ended, and what
  * the last person left on the screen is nobody else's to see or use.
  */
 export function OfflineCover() {
@@ -26,8 +24,6 @@ export function OfflineCover() {
 }
 
 function Cover() {
-  // The wall that was up seems to stay.
-  const [tint] = useState(() => wallTint(getKioskSessionState().wall))
   const cover = useRef<HTMLDivElement>(null)
   useEffect(() => {
     // Against the keyboard, too: the page, dialogs open over it, and whatever
@@ -58,7 +54,7 @@ function Cover() {
       // Over dialogs and toasts, which may still be open.
       className="pointer-events-auto fixed inset-0 z-[1000000000] bg-background outline-none"
     >
-      <GreetingWall phase="bare" tint={tint} greeting={null} greetingKey="" />
+      <EmptyStage />
       <div className="absolute inset-x-0 top-[28vh] z-50 mx-auto flex max-w-[1000px] items-start gap-4 px-6 text-[28px] leading-snug">
         <WifiOff aria-hidden className="mt-1 size-8 shrink-0" />
         <p>

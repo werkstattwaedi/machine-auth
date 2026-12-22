@@ -9,25 +9,26 @@
  *
  * Purely driven by `phase`. The usual ways through it:
  *
- *   idle → loading → greeting → bare                  visit started
- *                        new page: bare → leaving → idle
+ *   idle → loading → greeting → leaving               visit started, cancelled
+ *                                                     (then a new page: idle)
  *                    greeting → visit → idle          «Zu meinem Besuch»
- *                    greeting → switching → greeting  second badge (KIO-6)
+ *                    greeting → switching             second badge (KIO-6)
+ *                                                     (then a new page: loading)
  *          loading → card → idle                      a visit is running
  *          loading → idle                             unknown badge (KIO-13)
  *
  * The page stays mounted underneath, up to `visit` and `card` with the start
  * screen: `field` is measured there when the wall leaves it and when it
- * returns. It should be `inert` as long as the wall is up, so that Tab doesn't
+ * returns, for good (`leaving`) or for the next badge (`switching`).
+ * It should be `inert` as long as the wall is up, so that Tab doesn't
  * reach it. In `visit` the page rides up over the wall: give what is below its
  * header bar `WALL_RIDER_CLASS`.
  */
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import type { ReactNode, RefObject } from "react"
-import { Loader2 } from "lucide-react"
+import { Check, Loader2 } from "lucide-react"
 import type { KioskGreeting } from "@oww/shared"
-import { cn } from "@modules/lib/utils"
 import { GreetingContent, GreetingHeader, tintStyle } from "./greeting-stage"
 import "./greeting-wall.css"
 
@@ -36,7 +37,6 @@ export type GreetingWallPhase =
   | "loading"
   | "greeting"
   | "switching"
-  | "bare"
   | "visit"
   | "card"
   | "leaving"
@@ -50,10 +50,8 @@ export const GREETING_WALL_TIMING = {
   artDelay: 130,
   /** Everything has arrived: the countdown may start. */
   greeting: 420,
-  /** Only the wall is left: the page may be replaced. */
-  bare: 200,
   /** The wall is back in the badge field and gone. */
-  leaving: 510,
+  leaving: 600,
   /** The page covers the wall. */
   visit: 320,
   /** The wall lies on the person's card and is gone. */
@@ -69,8 +67,6 @@ export interface GreetingWallProps {
   phase: GreetingWallPhase
   /** Taken over on entering `greeting`; may be null in every other phase. */
   greeting: KioskGreeting | null
-  /** The wall's colour as long as there is no greeting. */
-  tint?: string
   /** One per tap: a new one replaces the content (and restarts the picture)
    * even when the same person gets the same greeting. */
   greetingKey: string
@@ -80,12 +76,13 @@ export interface GreetingWallProps {
   card?: RefObject<HTMLElement | null>
   menu?: ReactNode
   footer?: ReactNode
-  notice?: ReactNode
+  /** Whose visit the badge being checked has started. */
+  startedBy?: string | null
   /** Called once a phase with a movement has come to rest. */
   onPhaseEnd?: (phase: MovingPhase) => void
 }
 
-export type MovingPhase = "greeting" | "bare" | "leaving" | "visit" | "card"
+export type MovingPhase = "greeting" | "leaving" | "visit" | "card"
 
 function isMoving(phase: GreetingWallPhase): phase is MovingPhase {
   return phase in GREETING_WALL_TIMING
@@ -94,13 +91,12 @@ function isMoving(phase: GreetingWallPhase): phase is MovingPhase {
 export function GreetingWall({
   phase,
   greeting,
-  tint,
   greetingKey,
   field,
   card,
   menu,
   footer,
-  notice,
+  startedBy,
   onPhaseEnd,
 }: GreetingWallProps) {
   const root = useRef<HTMLDivElement>(null)
@@ -128,7 +124,7 @@ export function GreetingWall({
 
   useLayoutEffect(() => {
     const target =
-      phase === "loading" || phase === "leaving"
+      phase === "loading" || phase === "switching" || phase === "leaving"
         ? field
         : phase === "card"
           ? card
@@ -176,7 +172,7 @@ export function GreetingWall({
       data-testid="greeting-wall"
       data-phase={phase}
       data-via={trail.via}
-      style={tintStyle(shown?.greeting ?? (tint ? { tint } : null))}
+      style={tintStyle(shown?.greeting ?? null)}
     >
       <div className="gst-bench" />
       <div className="gst-wall" />
@@ -185,15 +181,14 @@ export function GreetingWall({
           key={shown.key}
           greeting={shown.greeting}
           footer={footer}
-          notice={notice}
           artDelayMs={GREETING_WALL_TIMING.artDelay}
           inert={phase !== "greeting"}
         />
       )}
-      <Loader className="gst-loader" />
-      <Loader className="gst-loader gst-loader-next" />
+      <Loader startedBy={startedBy} />
       <div role="status" className="sr-only">
-        {verifying && "Badge erkannt. Deine Daten werden geladen."}
+        {verifying &&
+          `Badge erkannt. ${startedBy ? `${startedText(startedBy)}. ` : ""}Deine Daten werden geladen.`}
       </div>
       {(wallIsUp || headerStays) && <GreetingHeader menu={menu} />}
     </div>
@@ -219,17 +214,25 @@ function placeOn(root: HTMLElement, field: HTMLElement) {
   )
 }
 
+const startedText = (firstName: string) => `Besuch von ${firstName} gestartet`
+
 /** Same words and look as the badge field's own progress state. Always
  * mounted, so that it can fade; the live region above does the talking. */
-function Loader({ className }: { className: string }) {
+function Loader({ startedBy }: Pick<GreetingWallProps, "startedBy">) {
   return (
-    <div className={cn(className, "text-white")} aria-hidden="true">
+    <div className="gst-loader text-white" aria-hidden="true">
       <span className="gst-loader-disc">
         <Loader2 className="animate-spin" />
       </span>
       <div>
         <div className="gst-loader-title">Badge erkannt</div>
         <div className="gst-loader-line">Deine Daten werden geladen …</div>
+        {startedBy && (
+          <div className="gst-loader-started">
+            <Check strokeWidth={3.5} />
+            {startedText(startedBy)}
+          </div>
+        )}
       </div>
     </div>
   )

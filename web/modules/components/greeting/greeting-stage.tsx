@@ -10,7 +10,6 @@
 
 import { Fragment, useEffect, useRef, useState } from "react"
 import type { CSSProperties, ReactNode } from "react"
-import { Check } from "lucide-react"
 import type { KioskGreeting } from "@oww/shared"
 import { AppHeader } from "@modules/components/app-header/app-header"
 import { toastsAbove } from "@modules/lib/toast-clearance"
@@ -20,10 +19,8 @@ import "./greeting-stage.css"
 
 export interface GreetingContentProps {
   greeting: KioskGreeting
-  /** The buttons, right-aligned on the bench. */
+  /** The buttons on the bench. */
   footer?: ReactNode
-  /** One line on the bench, e.g. whose visit a second badge has just started. */
-  notice?: ReactNode
 }
 
 export interface GreetingStageProps extends GreetingContentProps {
@@ -39,6 +36,17 @@ export function GreetingStage({ menu, ...content }: GreetingStageProps) {
       <div className="gst-wall" />
       <GreetingContent {...content} />
       <GreetingHeader menu={menu} />
+    </div>
+  )
+}
+
+/** Wall and bench without a greeting. */
+export function EmptyStage() {
+  return (
+    <div className="gst">
+      <div className="gst-bench" />
+      <div className="gst-wall" />
+      <GreetingHeader />
     </div>
   )
 }
@@ -81,7 +89,6 @@ const toastsAboveActions = toastsAbove(0)
 export function GreetingContent({
   greeting,
   footer,
-  notice,
   artDelayMs = 0,
   inert = false,
 }: GreetingContentProps & { artDelayMs?: number; inert?: boolean }) {
@@ -114,12 +121,6 @@ export function GreetingContent({
         </div>
       ) : (
         howto && <p className="gst-howto">{howto}</p>
-      )}
-      {notice && (
-        <div className="gst-notice" role="status">
-          <Check aria-hidden strokeWidth={3.5} />
-          <span>{notice}</span>
-        </div>
       )}
       {footer && (
         <div ref={toastsAboveActions} className="gst-footer">

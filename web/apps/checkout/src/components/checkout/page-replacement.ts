@@ -31,7 +31,13 @@ interface PendingReset {
 }
 
 let reset: PendingReset | null = null
-let newestSwitch: symbol | null = null
+/** A badge taking the page over. */
+export interface BadgeTakeover {
+  /** Whose visit was started for it. */
+  startedHint: string | null
+}
+let newestSwitch: BadgeTakeover | null = null
+const takeoverListeners = new Set<() => void>()
 let tapCheck: Promise<unknown> | null = null
 
 /** How long a step of the wipe may take. */
@@ -87,15 +93,28 @@ export function pendingReset(): PendingReset | null {
 
 /** A badge takes the page over, with its page at `target`. The answer tells, after the wipe, whether it
  * is still the newest one. */
-export function claimForBadge(target: string): () => boolean {
+export function claimForBadge(
+  target: string,
+  startedHint: string | null = null,
+): () => boolean {
   replaceAtTheLatest(target)
-  const mine = Symbol()
+  const mine = { startedHint }
   newestSwitch = mine
+  takeoverListeners.forEach((listener) => listener())
   return () => newestSwitch === mine
 }
 
 export function isBadgeTakingOver(): boolean {
   return newestSwitch !== null
+}
+
+/** For useSyncExternalStore. */
+export function badgeTakeover(): BadgeTakeover | null {
+  return newestSwitch
+}
+export function subscribeBadgeTakeover(listener: () => void): () => void {
+  takeoverListeners.add(listener)
+  return () => takeoverListeners.delete(listener)
 }
 
 /** A tapped badge is being looked up; a reset waits for the outcome. */

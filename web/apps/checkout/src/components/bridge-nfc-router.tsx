@@ -42,6 +42,7 @@ import {
   pendingReset,
   wipeStep,
 } from "./checkout/page-replacement"
+import { leaveStill, readyForStill } from "./checkout/page-still"
 import {
   BadgePurchaseDialog,
   type BadgePurchaseOffer,
@@ -110,9 +111,6 @@ export async function confirmTagSwitch(deps: {
   /** First name of the visitor whose visit was just started — the next
    * badge's screen confirms it (issue #732). */
   startedHint?: string | null
-  /** Tapped over the greeting's wall: the fresh page starts with it, so that
-   * it seems to stay (#872). Its colour, or empty. */
-  wall?: string
   /** A guest's visit is thrown away: its last edits needn't be stored. */
   discard?: boolean
   /** Ends the session on this page, should it have to stay for lack of a
@@ -125,10 +123,9 @@ export async function confirmTagSwitch(deps: {
     picc: deps.tag.picc,
     cmac: deps.tag.cmac,
     started: deps.startedHint || undefined,
-    wall: deps.wall,
   })
   const target = `/checkin${search}`
-  const isNewest = claimForBadge(target)
+  const isNewest = claimForBadge(target, deps.startedHint ?? null)
   if (!deps.discard) await saveEditsBeforeWipe()
   // keepWindowOpen: the user who just tapped is standing at the kiosk —
   // skipping the reset's default autohide keeps the window in front while
@@ -144,6 +141,9 @@ export async function confirmTagSwitch(deps: {
     onWait: () => void (deps.signOut && wipeStep("signOut", deps.signOut)),
   })
   if (!isNewest()) return
+  await readyForStill()
+  if (!isNewest()) return
+  leaveStill()
   pageIsReplaced()
   deps.reload(target)
 }
@@ -330,7 +330,6 @@ export function BridgeNfcRouter() {
           await switchTo({
             tag: { picc, cmac },
             startedHint: reset?.hints.startedHint ?? startedFor.current,
-            wall: session.wall,
           })
           return
         }
@@ -370,7 +369,6 @@ export function BridgeNfcRouter() {
             await switchTo({
               tag: { picc, cmac },
               startedHint: startedFor.current,
-              wall: getKioskSessionState().wall,
             })
             return
           }
@@ -609,11 +607,12 @@ export function BridgeNfcRouter() {
             variant={anonymous ? "destructive" : "default"}
             disabled={switching === pendingTag}
             onClick={() => {
-              setSwitching(pendingTag)
+              // The greeting itself shows that the page changes hands.
+              if (getKioskSessionState().onGreeting) setPendingTag(null)
+              else setSwitching(pendingTag)
               void switchTo({
                 tag: pendingTag,
-                wall: getKioskSessionState().wall,
-                discard: anonymous,
+                  discard: anonymous,
               })
             }}
           >

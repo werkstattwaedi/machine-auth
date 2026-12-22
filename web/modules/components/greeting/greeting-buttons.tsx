@@ -7,23 +7,29 @@ import { cn } from "@modules/lib/utils"
 import "./greeting-stage.css"
 
 /** Which buttons a greeting has follows from the situation, never from the
- * rule's content (KIO-37). */
+ * rule's content (KIO-37). A first badge has two, without `toVisit`. */
 export function greetingButtonLabels(
   countdownSeconds: KioskGreeting["countdownSeconds"],
-): { secondary: string; start: string } {
+): { cancel: string; toVisit?: string; start: string } {
   return countdownSeconds === null
-    ? { secondary: "Nur ausprobiert", start: "Besuch jetzt starten" }
-    : { secondary: "Zu meinem Besuch", start: "Besuch starten" }
+    ? { cancel: "Nur ausprobiert", start: "Besuch jetzt starten" }
+    : {
+        cancel: "Abbrechen",
+        toVisit: "Zu meinem Besuch",
+        start: "Besuch starten",
+      }
 }
 
 /** Look of the buttons in the stage's footer, for <Button>s and the preview. */
-export function greetingButtonClass(variant: "start" | "secondary"): string {
+export function greetingButtonClass(variant: "cancel" | "toVisit" | "start"): string {
   return cn(
     "gst-button inline-flex items-center justify-center whitespace-nowrap transition-colors",
     variant === "start"
       ? // Full strength while the start is under way: the filled button is its sign.
         "bg-cog-teal text-white hover:bg-cog-teal-dark disabled:opacity-100"
       : "border border-cog-teal bg-white text-cog-teal-dark hover:bg-cog-teal-light hover:text-cog-teal-dark",
+    // Alone on the left, like «Besuch stornieren» on the Besuch step.
+    variant === "cancel" && "mr-auto",
   )
 }
 
@@ -38,11 +44,11 @@ export function StartLabel({ countdownSeconds }: LabelProps) {
     </span>
   )
 }
-export function SecondaryLabel({ countdownSeconds }: LabelProps) {
+export function ToVisitLabel() {
   return (
     <span className="gst-button-label">
-      {greetingButtonLabels(countdownSeconds).secondary}
-      {countdownSeconds !== null && <ArrowRight aria-hidden />}
+      {greetingButtonLabels(5).toVisit}
+      <ArrowRight aria-hidden />
     </span>
   )
 }
@@ -51,11 +57,15 @@ export function SecondaryLabel({ countdownSeconds }: LabelProps) {
 export function GreetingButtonsPreview({
   countdownSeconds,
 }: Pick<KioskGreeting, "countdownSeconds">) {
+  const { cancel, toVisit } = greetingButtonLabels(countdownSeconds)
   return (
     <>
-      <span className={greetingButtonClass("secondary")}>
-        <SecondaryLabel countdownSeconds={countdownSeconds} />
-      </span>
+      <span className={greetingButtonClass("cancel")}>{cancel}</span>
+      {toVisit && (
+        <span className={greetingButtonClass("toVisit")}>
+          <ToVisitLabel />
+        </span>
+      )}
       <span className={greetingButtonClass("start")}>
         <StartLabel countdownSeconds={countdownSeconds} />
       </span>

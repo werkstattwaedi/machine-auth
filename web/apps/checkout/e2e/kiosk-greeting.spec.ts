@@ -184,6 +184,57 @@ test("'Zu meinem Besuch' leads to the check-in, where nothing counts down", asyn
   expect(await openVisits(NFC_USER_ID)).toHaveLength(1)
 })
 
+test("'Abbrechen' leaves without a visit, for the next person", async ({ page }) => {
+  await tap(page)
+  await button(page, "Abbrechen").click(ARRIVES)
+  await expect(page.getByText("es wurde nichts gestartet")).toBeVisible(ARRIVES)
+  await expect(startScreen(page)).toBeVisible()
+  await expect(greetingWall(page, "idle")).toBeAttached()
+  await expect(page.locator("#page-still")).toHaveCount(0)
+  expect(await resets(page)).toBe("1")
+  expect(await getCheckoutDocs()).toHaveLength(0)
+})
+
+test("back on the start screen, nobody sees the page being replaced", async ({
+  page,
+}) => {
+  await page.goto("/checkin?kiosk")
+  await expect(page.getByTestId("nfc-affordance")).toBeVisible()
+  const look = () => page.screenshot({ animations: "disabled" })
+  const { picc, cmac } = taps()
+  await fakeNfcTap(page, picc, cmac)
+  await button(page, "Abbrechen").waitFor(ARRIVES)
+
+  // The old page, still being wiped.
+  await page.evaluate(() => {
+    const w = window as unknown as Record<string, unknown>
+    w.__fakeWipe = new Promise((wiped) => (w.wiped = wiped))
+  })
+  await button(page, "Abbrechen").click()
+  // The wall is back and gone; the page stays as it is until the wipe is done.
+  await expect(page.locator(".gst-overlay .gst-wall")).toHaveCSS("opacity", "0")
+  await expect(startScreen(page)).toBeVisible()
+  await expect(page.locator(".gst-header")).toHaveCSS("clip-path", /^inset\([1-9]/)
+  const oldPage = await look()
+
+  // The new one, before its code is there.
+  let load = () => {}
+  const loads = new Promise<void>((resolve) => (load = resolve))
+  await page.route("**/src/main.tsx*", async (route) => {
+    await loads
+    await route.continue()
+  })
+  await page.evaluate(() => (window as unknown as { wiped: () => void }).wiped())
+  const still = page.locator("#page-still")
+  await expect(still).toBeVisible(ARRIVES)
+  await expect(page.locator("#root")).toBeEmpty()
+  expect((await look()).equals(oldPage)).toBe(true)
+
+  load()
+  await expect(still).toHaveCount(0, ARRIVES)
+  await expect(page.getByText("es wurde nichts gestartet")).toBeVisible(ARRIVES)
+})
+
 test.describe("a badge's first tap", () => {
   test.beforeEach(() => resetBadge(NFC_TAG_UID, { firstTap: true }))
 
@@ -294,18 +345,25 @@ test.describe("a second badge", () => {
     expect(await openVisits(NFC_USER_ID_2)).toHaveLength(1)
   })
 
-  test("during the countdown: the first visit starts, the wall stays", async ({
+  test("during the countdown: the first visit starts, the badge field reads the next", async ({
     page,
   }) => {
     await tap(page)
     await expect(greetingWall(page)).toContainText("NFC", ARRIVES)
     const { picc2, cmac2 } = taps()
     await fakeNfcTap(page, picc2, cmac2)
+    await expect(greetingWall(page, "switching")).toBeAttached(ARRIVES)
+    // The next page gets no answer yet, to look at what it shows meanwhile.
+    const answered = await holdBadgeCheck(page)
+    const reading = greetingWall(page, "loading")
+    await expect(reading).toContainText("Besuch von NFC gestartet", ARRIVES)
+    await expect(page.locator("#page-still")).toHaveCount(0, ARRIVES)
+    await expect(startScreen(page)).toBeVisible()
+    answered()
 
     await expect(greetingWall(page)).toContainText("Zweit", ARRIVES)
-    await expect(greetingWall(page)).toContainText("Besuch von NFC gestartet.")
     await expect(page.getByRole("alertdialog")).toHaveCount(0)
-    await expect(page).not.toHaveURL(/started=|wall=/)
+    await expect(page).not.toHaveURL(/started=/)
     expect(await openVisits(NFC_USER_ID)).toHaveLength(1)
 
     // And the second person's countdown is their own.
@@ -377,17 +435,6 @@ test.describe("whatever happens, the page gets free for the next person", () => 
     await expect(page.getByTestId("offline-cover")).toHaveCount(0, ARRIVES)
     await expect(startScreen(page)).toBeVisible(ARRIVES)
   })
-})
-
-test("while a badge is checked, only its field says so", async ({ page }) => {
-  await page.goto("/checkin?kiosk")
-  await expect(page.getByTestId("nfc-affordance")).toBeVisible()
-  // The phase is over too fast to look at it after a real tap.
-  const wall = greetingWall(page, "idle")
-  await expect(wall).toBeAttached()
-  await wall.evaluate((el) => el.setAttribute("data-phase", "loading"))
-  await expect(page.locator(".gst-loader").first()).toHaveCSS("opacity", "1")
-  await expect(page.locator(".gst-loader-next")).toHaveCSS("opacity", "0")
 })
 
 test("an unknown badge on the start screen: no wall, the field comes back", async ({
@@ -577,28 +624,6 @@ test("on a running visit, changes count at once, here and from elsewhere", async
   await expect(greetingWall(page)).toContainText("Zweit", ARRIVES)
   expect(await stored()).not.toBe("regular")
 })
-
-test("the wall is there before the page's code", async ({ page }) => {
-  await page.route("**/src/main.tsx", () => {})
-  await page.goto("/checkin?kiosk&picc=a&cmac=b&wall=f6edd8", { waitUntil: "commit" })
-  await expect(page.locator("#root")).toBeAttached()
-  await expect.poll(() => paintedAt(page, 640, 100)).toEqual([246, 237, 216])
-  expect(await paintedAt(page, 640, 700)).toEqual([255, 255, 255])
-})
-
-/** The colour on screen at a point. */
-async function paintedAt(page: Page, x: number, y: number) {
-  const clip = { x, y, width: 1, height: 1 }
-  const png = (await page.screenshot({ clip })).toString("base64")
-  return page.evaluate(async (png) => {
-    const image = new Image()
-    image.src = `data:image/png;base64,${png}`
-    await image.decode()
-    const canvas = new OffscreenCanvas(1, 1).getContext("2d")!
-    canvas.drawImage(image, 0, 0)
-    return [...canvas.getImageData(0, 0, 1, 1).data.slice(0, 3)]
-  }, png)
-}
 
 /** Holds back the answer to the next badge check until called. */
 async function holdBadgeCheck(page: Page) {

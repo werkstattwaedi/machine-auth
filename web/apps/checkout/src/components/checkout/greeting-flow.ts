@@ -17,12 +17,7 @@ export interface GreetingFlow {
   countdownRunning: boolean
   /** A start was tried here: the checkout that opens is this visit. */
   startTried: boolean
-  /** Whose visit this tap started (KIO-16), to be told on the wall. */
-  startedBy: string | null
-  /**
-   * `switching` only: the new badge is being verified on this page. Until
-   * then the wall is waiting, for the reload or for the check to begin.
-   */
+  /** `loading` only: the check of the badge has begun on this page. */
   verifying: boolean
   /** A click or key press while the badge was verified: somebody is at it, so
    * the greeting comes without its countdown (KIO-11). */
@@ -43,7 +38,8 @@ export interface GreetingFlowInput {
   openCheckout: "/checkin" | "/checkout" | null
   /** Null too when the welcome onboarding has to run first. */
   greeting: KioskGreeting | null
-  startedBy: string | null
+  /** Another badge takes this page over; its own comes in a moment. */
+  takenOver: boolean
 }
 
 const IDLE: GreetingFlow = {
@@ -52,16 +48,14 @@ const IDLE: GreetingFlow = {
   greeting: null,
   countdownRunning: false,
   startTried: false,
-  startedBy: null,
   verifying: false,
   touched: false,
 }
 
-/** A page loaded in place of one with its wall up starts with it: for the
- * next badge, or to take the wall back into the start screen's field. */
-export function initialFlow(wallFor: "badge" | "start" | null): GreetingFlow {
-  if (wallFor === null) return IDLE
-  return { ...IDLE, phase: wallFor === "badge" ? "switching" : "bare" }
+/** `handedOver`: this page replaces one on which its badge was tapped, and goes
+ * on as that one looked. */
+export function initialFlow(handedOver: boolean): GreetingFlow {
+  return handedOver ? { ...IDLE, phase: "loading" } : IDLE
 }
 
 /** The flow after `input` arrived; the same object when nothing changes. */
@@ -71,22 +65,29 @@ export function advanceFlow(
 ): GreetingFlow {
   const to = (phase: GreetingWallPhase) => ({ ...flow, phase })
   if (!input.enabled) return flow.phase === "idle" ? flow : IDLE
+  if (
+    input.takenOver &&
+    (flow.phase === "loading" ||
+      flow.phase === "greeting" ||
+      flow.phase === "leaving")
+  ) {
+    return to("switching")
+  }
 
   switch (flow.phase) {
     case "idle":
     case "card":
-      return input.verifying ? { ...IDLE, phase: "loading" } : flow
+      return input.verifying
+        ? { ...IDLE, phase: "loading", verifying: true }
+        : flow
 
-    case "loading":
-    case "switching": {
+    case "loading": {
       if (input.verifying) {
         return flow.verifying ? flow : { ...flow, verifying: true }
       }
-      if (flow.phase === "switching" && !flow.verifying) return flow
-      if (!input.identified || !input.verified) {
-        // An unknown badge or a failed check: back to the start screen.
-        return to(flow.phase === "switching" ? "leaving" : "idle")
-      }
+      if (!flow.verifying) return flow
+      // An unknown badge or a failed check: back to the start screen.
+      if (!input.identified || !input.verified) return to("idle")
       if (input.checkoutLoading) return flow
       // An open checkout always wins over the greeting.
       if (input.openCheckout) {
@@ -100,18 +101,10 @@ export function advanceFlow(
         countdownRunning:
           input.greeting.countdownSeconds !== null && !flow.touched,
         startTried: false,
-        startedBy: input.startedBy,
         verifying: false,
         touched: false,
       }
     }
-
-    // The wall of the visit before is still going back into the field.
-    case "bare":
-    case "leaving":
-      return input.verifying
-        ? { ...IDLE, phase: "switching", verifying: true }
-        : flow
 
     case "greeting":
       // The session ended, or another tap is in the address.
@@ -120,6 +113,7 @@ export function advanceFlow(
       if (input.openCheckout && !flow.startTried) return to("visit")
       return flow
 
+    // `leaving` and `switching` end with the page.
     default:
       return flow
   }
