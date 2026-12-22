@@ -4,11 +4,16 @@
 
 **Date:** 2026-12-22
 
-**Applies to:** issue #896. Nothing here is built yet. Touches, once built:
-a new HTTPS function and Hosting target, the admin handlers behind the
-grouped callables ([ADR-0028](0028-grouped-callable-dispatchers.md)),
-`functions/src/audit/`, `functions/src/privacy/subject_data_map.ts`,
-[`docs/data-protection.md`](../data-protection.md)
+**Applies to:** issue #896. Built so far is the read-only part: sign-in,
+connected apps, queries, "the person fills in names" and views
+(`functions/src/mcp/`, `shared/src/mcp.ts`, the admin app's
+`components/mcp/`, Hosting target `mcp`,
+`functions/src/privacy/subject_data_map.ts`,
+[`docs/data-protection.md`](../data-protection.md)). It is off until
+`web.mcpOrigin` is set, and the staging checks below are still open. Not built:
+proposing, applying and undoing changes, which will touch the admin handlers
+behind the grouped callables ([ADR-0028](0028-grouped-callable-dispatchers.md))
+and `functions/src/audit/`.
 
 ## Context
 
