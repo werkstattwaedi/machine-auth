@@ -1752,7 +1752,9 @@ export function usagePersons(
  * Issue #605: save the typed-in persons ticked "Für nächstes Mal speichern"
  * through `addSaved` (name + user type only — never the usage type). A
  * person matching a saved one — or one saved earlier in the same batch — by
- * first name, last name and user type is not saved again but linked to it.
+ * first name, last name and user type is not saved again but linked to it —
+ * unless that one is on the visit already: then it is a namesake, who stays a
+ * line of their own. Not saved either: the menu couldn't tell the two apart.
  * A failed save skips that person (the mutation hook toasted) and never
  * rejects: saving must not block the check-in. Returns which line now
  * belongs to which saved person.
@@ -1764,6 +1766,7 @@ export async function saveTickedCompanions(
 ): Promise<{ personId: string; savedPersonId: string }[]> {
   const known = [...savedPersons]
   const links: { personId: string; savedPersonId: string }[] = []
+  const onVisit = new Set(persons.map((p) => p.savedPersonId))
   for (const p of persons) {
     if (!p.saveForLater || p.savedPersonId || p.userId) continue
     // Saved persons are adults or children (CHK-28).
@@ -1778,6 +1781,7 @@ export async function saveTickedCompanions(
         sameName(s.lastName, lastName) &&
         s.userType === userType,
     )
+    if (match && onVisit.has(match.id)) continue
     let savedPersonId = match?.id
     if (!savedPersonId) {
       try {
@@ -1788,6 +1792,7 @@ export async function saveTickedCompanions(
       known.push({ id: savedPersonId, firstName, lastName, userType })
     }
     links.push({ personId: p.id, savedPersonId })
+    onVisit.add(savedPersonId)
   }
   return links
 }

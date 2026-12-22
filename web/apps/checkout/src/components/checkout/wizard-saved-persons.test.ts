@@ -18,6 +18,7 @@ import {
   rehydratePersons,
   saveTickedCompanions,
 } from "./wizard-context"
+import { uniquePersons } from "./roster-sync"
 import type { CheckoutPerson, SavedPersonEntry } from "./use-checkout-state"
 
 function typed(overrides: Partial<CheckoutPerson> & { id: string }): CheckoutPerson {
@@ -103,15 +104,26 @@ describe("saveTickedCompanions", () => {
     expect(addSaved).toHaveBeenCalledTimes(1)
   })
 
-  it("dedupes within one batch", async () => {
+  it("a namesake of a saved person who is on the visit stays another one", async () => {
+    const kim: SavedPersonEntry = { id: "s-noah", firstName: "Noah", lastName: "Keller", userType: "kind" }
+    const roster = [
+      owner,
+      typed({ id: "p2", savedPersonId: kim.id, saveForLater: false }),
+      typed({ id: "p3" }),
+    ]
     const addSaved = vi.fn().mockResolvedValue("s-new")
-    const links = await saveTickedCompanions(
-      [typed({ id: "p2" }), typed({ id: "p3" })],
-      [],
-      addSaved,
-    )
+    const links = await saveTickedCompanions(roster, [kim], addSaved)
+    expect(addSaved).not.toHaveBeenCalled()
+    expect(uniquePersons(applySavedLinks(roster, links))).toHaveLength(3)
+  })
+
+  it("saves one of two namesakes in a batch, and keeps both on the visit", async () => {
+    const addSaved = vi.fn().mockResolvedValue("s-new")
+    const roster = [typed({ id: "p2" }), typed({ id: "p3" })]
+    const links = await saveTickedCompanions(roster, [], addSaved)
     expect(addSaved).toHaveBeenCalledTimes(1)
-    expect(links.map((l) => l.savedPersonId)).toEqual(["s-new", "s-new"])
+    expect(links).toEqual([{ personId: "p2", savedPersonId: "s-new" }])
+    expect(uniquePersons(applySavedLinks(roster, links))).toHaveLength(2)
   })
 
   it("never rejects: a failed save skips that person and goes on", async () => {
