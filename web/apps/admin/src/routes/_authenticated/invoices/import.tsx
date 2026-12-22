@@ -9,10 +9,7 @@
 
 import { createFileRoute, Link } from "@tanstack/react-router"
 import { useMemo, useState } from "react"
-import { orderBy, limit } from "firebase/firestore"
-import { useCollection } from "@modules/lib/firestore"
-import { useDb, useFunctions } from "@modules/lib/firebase-context"
-import { billsCollection } from "@modules/lib/firestore-helpers"
+import { useFunctions } from "@modules/lib/firebase-context"
 import { useAsyncMutation } from "@modules/hooks/use-async-mutation"
 import {
   bookBillsPaid,
@@ -20,7 +17,9 @@ import {
   type MarkBillsPaidResult,
 } from "@/lib/book-bills"
 import type { RecordStatementImportResult } from "@oww/shared"
+import { useBills } from "@/lib/use-bills"
 import { PageLoading } from "@modules/components/page-loading"
+import { QueryError } from "@modules/components/query-error"
 import { PageHeader } from "@/components/admin/page-header"
 import { BulkBar } from "@/components/admin/bulk-bar"
 import { StatCards } from "@/components/admin/stat-cards"
@@ -59,7 +58,6 @@ export const Route = createFileRoute("/_authenticated/invoices/import")({
 })
 
 function StatementImportPage() {
-  const db = useDb()
   const functions = useFunctions()
   const { users } = useLookup()
   const [fileName, setFileName] = useState<string | null>(null)
@@ -71,13 +69,9 @@ function StatementImportPage() {
   const [bookedResult, setBookedResult] = useState<MatchResult | null>(null)
   const booked = bookedResult != null
 
-  // Match against the full recent bill window. Reference numbers are
-  // sequential, so anything older than the last 1000 bills is long paid.
-  const { data: bills, loading } = useCollection(
-    billsCollection(db),
-    orderBy("created", "desc"),
-    limit(1000),
-  )
+  // Every unpaid bill can match, however old; the newest 1000 also tell a
+  // payment that is already booked from one without a bill.
+  const { data: bills, loading, error } = useBills({ recent: 1000 })
 
   const book = useAsyncMutation<MarkBillsPaidResult>({
     context: "admin.statementImportBook",
@@ -110,7 +104,6 @@ function StatementImportPage() {
         }
       }),
     )
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [parsed, bills])
   const result = bookedResult ?? liveResult
 
@@ -187,6 +180,7 @@ function StatementImportPage() {
   }
 
   if (loading) return <PageLoading />
+  if (error) return <QueryError context="invoices-import" />
 
   const bookableAmount =
     result?.matched.reduce((s, m) => s + m.entry.amount, 0) ?? 0
