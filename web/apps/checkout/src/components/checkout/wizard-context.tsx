@@ -78,9 +78,10 @@ import {
   type SavedPersonEntry,
 } from "./use-checkout-state"
 import { hasPreservableState } from "./kiosk-inactivity-watcher"
-import { useServerCheckout } from "./server-checkout"
-import { rosterSignature, useRosterSync } from "./roster-sync"
-import { asCloseRefusal, asVisitClosed } from "./visit-closed"
+import { forgetServerCheckout, useServerCheckout } from "./server-checkout"
+import { personName, rosterSignature, useRosterSync } from "./roster-sync"
+import { ownerMustBeAlone, validatePerson } from "./validation"
+import { asCloseRefusal, asVisitClosed, VisitClosedError } from "./visit-closed"
 import { isStartedVisit } from "./visit-state"
 import { registerKioskSessionGuard } from "./kiosk-session-guard"
 import type { PaymentMethod } from "@oww/shared"
@@ -114,18 +115,25 @@ const CLOSE_AND_PAY_SERVER_MESSAGE_CODES: readonly string[] = [
 
 const STILL_LOADING_MESSAGE =
   "Dein Besuch lädt noch. Versuche es gleich nochmals."
-const ADD_ITEM = {
-  errorMessage: "Eintrag konnte nicht hinzugefügt werden",
-  mapError: asVisitClosed,
-}
-const UPDATE_ITEM = {
-  errorMessage: "Eintrag konnte nicht aktualisiert werden",
-  mapError: asVisitClosed,
-}
-const REMOVE_ITEM = {
-  errorMessage: "Eintrag konnte nicht gelöscht werden",
-  mapError: asVisitClosed,
-}
+const SAVE_PERSONS = "Personen konnten nicht gespeichert werden"
+const ADD_ITEM = "Eintrag konnte nicht hinzugefügt werden"
+const UPDATE_ITEM = "Eintrag konnte nicht aktualisiert werden"
+const REMOVE_ITEM = "Eintrag konnte nicht gelöscht werden"
+/** For a write to an open checkout. One that turns out closed is not waited
+ * for any longer either: the next visit must not go into it. */
+const onCheckout = (id: string, errorMessage: string) => ({
+  errorMessage,
+  mapError: (err: unknown) => {
+    const told = asVisitClosed(err)
+    if (told instanceof VisitClosedError) forgetServerCheckout(id)
+    return told
+  },
+})
+
+/** Every write stamps `modifiedAt`; one of our own that the server hasn't
+ * dated yet counts as the oldest. */
+const versionOf = (checkout: { modifiedAt?: Timestamp | null }): number =>
+  checkout.modifiedAt?.toMillis?.() ?? 0
 
 export interface WizardContextValue {
   // ----- identification -----
@@ -208,6 +216,19 @@ export interface WizardContextValue {
   /** As `personsDispatch`, saved at once while a visit is running (#872): the
    * Besuch step is often left without its forward button. */
   editPersons: React.Dispatch<PersonsAction>
+  /**
+   * Save the persons' pending changes now, before the session is wiped. True:
+   * everything on screen is stored. False: something isn't, because the save
+   * failed (told) or took too long, or because a person is incomplete.
+   */
+  saveRosterNow: () => Promise<boolean>
+  /** A change to the persons isn't stored (yet). */
+  unsaved: boolean
+  /**
+   * The open checkout can't be paid like this: a person's details are
+   * missing, or somebody is with an owner who checks in alone (CHK-52).
+   */
+  rosterIncomplete: boolean
   /**
    * The visit's usage type, derived from the persons' own types (issue
    * #605, `deriveVisitUsageType`). Decides machine time and material.
@@ -436,7 +457,7 @@ export function WizardProvider({
   }, [functions])
 
   const fsMutation = useFirestoreMutation()
-  const { add, update, remove } = fsMutation
+  const { add, update, transact, remove } = fsMutation
   const { persons, dispatch: personsDispatch } = usePersonsState()
   const [tip, setTip] = useState(0)
   const [paymentData, setPaymentData] = useState<PaymentData | null>(null)
@@ -736,6 +757,7 @@ export function WizardProvider({
       openCheckout
         ? {
             checkoutId: openCheckout.id,
+            version: versionOf(openCheckout),
             persons: rehydratePersons(openCheckout, ownerId),
             running: isStartedVisit(openCheckout),
           }
@@ -747,20 +769,31 @@ export function WizardProvider({
     dispatch: personsDispatch,
     isAnonymous,
     stored: storedRoster,
-    save: (id, saved) => writeRoster(id, saved),
+    save: (id, merge) =>
+      transact(
+        checkoutRef(db, id),
+        (stored) => {
+          if (stored?.status !== "open") throw new VisitClosedError()
+          const saved = merge(rehydratePersons(stored, ownerId), versionOf(stored))
+          return (
+            saved && {
+              persons: saved.map((p) => personLocalToDoc(p, db)),
+              // The server re-derives it at close; kept current while open
+              // because it is what makes the checkout a visit or a purchase
+              // (CHK-9).
+              usageType: deriveVisitUsageType(usagePersons(saved, ownerId)),
+            }
+          )
+        },
+        onCheckout(id, SAVE_PERSONS),
+      ),
   })
-  const writeRoster = (id: string, saved: CheckoutPerson[]) =>
-    update(
-      checkoutRef(db, id),
-      {
-        persons: saved.map((p) => personLocalToDoc(p, db)),
-        // The server re-derives it at close; kept current while open because
-        // it is what makes the checkout a visit or a purchase (CHK-9).
-        usageType: deriveVisitUsageType(usagePersons(saved, ownerId)),
-      },
-      { mapError: asVisitClosed },
-    )
-
+  const rosterIncomplete =
+    roster.inStep(checkoutId) &&
+    (persons.some(
+      (p, i) => Object.keys(validatePerson(p, isAnonymous, i === 0)).length > 0,
+    ) ||
+      ownerMustBeAlone(persons, ownerId))
   // CHK-51: the owner's line holds only a type their groups offer — a
   // volunteer lands on Freiwilligengruppe after the pre-fill (and on a
   // checkout the terminal opened), an account that left a group drops back
@@ -876,8 +909,7 @@ export function WizardProvider({
           !!openCheckout &&
           rosterSignature(people) ===
             rosterSignature(rehydratePersons(openCheckout, ownerId))
-        roster.written(openId, people)
-        if (!unchanged) await writeRoster(openId, people)
+        if (!unchanged || roster.unsaved()) await roster.save(openId, people)
       } else if (checkoutCreateRef.current) {
         // Somebody pressed twice, or an item was quicker: the same visit.
         await checkoutCreateRef.current.promise
@@ -923,7 +955,6 @@ export function WizardProvider({
     auth,
     runCheckoutCreate,
     roster,
-    writeRoster,
   ])
 
   // Issue #605: keep ticked companions for next time. Called BEFORE the
@@ -1021,7 +1052,7 @@ export function WizardProvider({
             await update(
               checkoutRef(db, coId),
               { workshopsVisited: arrayUnion(item.workshop) },
-              ADD_ITEM,
+              onCheckout(coId, ADD_ITEM),
             )
           }
         } else if (!coId) {
@@ -1036,7 +1067,7 @@ export function WizardProvider({
               modifiedBy: callerUid,
               modifiedAt: serverTimestamp(),
               firebaseUid: callerUid,
-            }, ADD_ITEM),
+            }, { errorMessage: ADD_ITEM, mapError: asVisitClosed }),
           )
           checkoutCreateRef.current = { promise, workshop: item.workshop }
           try {
@@ -1048,7 +1079,7 @@ export function WizardProvider({
           await update(
             checkoutRef(db, coId),
             { workshopsVisited: arrayUnion(item.workshop) },
-            ADD_ITEM,
+            onCheckout(coId, ADD_ITEM),
           )
         }
         await add(checkoutItemsCollection(db, coId), {
@@ -1063,7 +1094,7 @@ export function WizardProvider({
           unitPrice: item.unitPrice,
           totalPrice: item.totalPrice,
           formInputs: item.formInputs ?? null,
-        }, ADD_ITEM)
+        }, onCheckout(coId, ADD_ITEM))
       } catch {
         // Hook already toasted; swallow at boundary.
       }
@@ -1094,7 +1125,7 @@ export function WizardProvider({
             // #105). A partial update otherwise leaves a missing `type`
             // missing; spread-omit when absent so we never write a bare null.
             ...(item.type ? { type: item.type } : {}),
-          }, UPDATE_ITEM)
+          }, onCheckout(checkoutId, UPDATE_ITEM))
         .catch(() => {})
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1104,7 +1135,7 @@ export function WizardProvider({
   const removeItem = useCallback(
     (id: string) => {
       if (!checkoutId) return
-      void remove(checkoutItemRef(db, checkoutId, id), REMOVE_ITEM)
+      void remove(checkoutItemRef(db, checkoutId, id), onCheckout(checkoutId, REMOVE_ITEM))
         .catch(() => {})
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1208,7 +1239,7 @@ export function WizardProvider({
     // must ride along — the server keeps a `userId` only when the owner or
     // the stored open roster vouches for it (issue #741).
     const personsPayload = persons.map((p) => ({
-      name: `${p.firstName} ${p.lastName}`,
+      name: personName(p),
       email: p.email,
       userType: p.userType,
       userId: p.userId ?? null,
@@ -1271,29 +1302,23 @@ export function WizardProvider({
   const submitCheckout = useCallback(async (
     paymentMethod?: PaymentMethod,
   ): Promise<PaymentData | null> => {
+    // Only what is open is paid: the page waits for it, and a checkout made
+    // up here instead would be billed beside the real one.
+    if (!checkoutId) {
+      toast.error(
+        openCheckoutLoading || pendingCheckout
+          ? STILL_LOADING_MESSAGE
+          : new VisitClosedError().message,
+      )
+      return null
+    }
     const payload = await buildClosePayload()
     if (!payload) return null
     const { personsPayload, summary } = payload
 
     const closeCheckoutAndGetPayment = rpcCallable<
       {
-        checkoutId?: string
-        newCheckout?: {
-          userId: string | null
-          workshopsVisited: string[]
-          items: {
-            workshop: string
-            description: string
-            origin: string
-            type?: string | null
-            catalogId: string | null
-            quantity: number
-            unitPrice: number
-            totalPrice: number
-            formInputs?: { quantity: number; unit: string }[]
-            pricingModel?: string | null
-          }[]
-        }
+        checkoutId: string
         persons: typeof personsPayload
         summary: typeof summary
         paymentMethod?: PaymentMethod
@@ -1302,48 +1327,19 @@ export function WizardProvider({
     >(functions, "billingCall", "closeCheckoutAndGetPayment")
 
     try {
-      let data: PaymentData
-      if (checkoutId) {
-        data = await submit.mutate(async () => {
-          try {
-            const res = await closeCheckoutAndGetPayment({
-              checkoutId,
-              persons: personsPayload,
-              summary,
-              ...(paymentMethod ? { paymentMethod } : {}),
-            })
-            return res.data
-          } catch (err) {
-            throw asCloseRefusal(err)
-          }
-        })
-      } else {
-        const newCheckout = {
-          userId: identifiedUserRef?.id ?? null,
-          workshopsVisited: [...new Set(items.map((i) => i.workshop))],
-          items: items.map((item) => ({
-            workshop: item.workshop,
-            description: item.description,
-            origin: item.origin,
-            ...(item.type ? { type: item.type } : {}),
-            catalogId: item.catalogId,
-            quantity: item.quantity,
-            unitPrice: item.unitPrice,
-            totalPrice: item.totalPrice,
-            ...(item.formInputs ? { formInputs: item.formInputs } : {}),
-            ...(item.pricingModel ? { pricingModel: item.pricingModel } : {}),
-          })),
-        }
-        data = await submit.mutate(async () => {
+      const data = await submit.mutate(async () => {
+        try {
           const res = await closeCheckoutAndGetPayment({
-            newCheckout,
+            checkoutId,
             persons: personsPayload,
             summary,
             ...(paymentMethod ? { paymentMethod } : {}),
           })
           return res.data
-        })
-      }
+        } catch (err) {
+          throw asCloseRefusal(err)
+        }
+      })
       setPaymentData(data)
       return data
     } catch {
@@ -1352,8 +1348,8 @@ export function WizardProvider({
     }
   }, [
     checkoutId,
-    identifiedUserRef,
-    items,
+    openCheckoutLoading,
+    pendingCheckout,
     buildClosePayload,
     functions,
     submit,
@@ -1389,6 +1385,9 @@ export function WizardProvider({
     persons,
     personsDispatch: roster.edit,
     editPersons,
+    saveRosterNow: roster.saveNow,
+    unsaved: guardStateRef.current.unsaved,
+    rosterIncomplete,
     cancelling,
     setCancelling,
     visitUsageType,
@@ -1626,7 +1625,7 @@ export function personLocalToDoc(
   db: ReturnType<typeof useDb>,
 ): CheckoutPersonDoc {
   const doc: CheckoutPersonDoc = {
-    name: `${p.firstName ?? ""} ${p.lastName ?? ""}`.trim(),
+    name: personName(p),
     email: p.email ?? "",
     userType: p.userType,
     usageType: p.usageType,

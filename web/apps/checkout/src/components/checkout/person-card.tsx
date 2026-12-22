@@ -68,12 +68,15 @@ export function PersonUsageColumns({
   index,
   isOwner,
   usage,
+  error,
   onChange,
 }: {
   person: CheckoutPerson
   index: number
   isOwner: boolean
   usage: PersonUsageProps
+  /** Why the chosen type can't stay. */
+  error?: string
   onChange: (t: UsageType) => void
 }) {
   const id = useId()
@@ -95,6 +98,7 @@ export function PersonUsageColumns({
           othersPresent={usage.othersPresent}
           ownerGroups={usage.ownerGroups}
         />
+        {error && <ErrorBadge message={error} />}
       </div>
       <div className="flex items-baseline gap-3 sm:block sm:space-y-1.5">
         <div className={COLUMN_LABEL}>Nutzungsgebühr</div>

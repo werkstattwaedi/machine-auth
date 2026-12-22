@@ -27,7 +27,7 @@ import {
 } from "@modules/lib/pricing"
 import { personEntryFee } from "@oww/shared"
 import type { PricingConfig } from "@modules/lib/workshop-config"
-import { validatePerson } from "./validation"
+import { ownerMustBeAlone, validatePerson } from "./validation"
 import { cn } from "@modules/lib/utils"
 import { toastsAboveFooter } from "@modules/lib/toast-clearance"
 import { CancelVisitButton } from "./cancel-visit-button"
@@ -98,6 +98,8 @@ interface StepCheckinProps {
    * wall covers it and shows the progress itself.
    */
   startScreen?: boolean
+  /** Sent back by Check Out: say at once what is missing. */
+  showErrors?: boolean
   badgeFieldRef?: Ref<HTMLDivElement>
   /** The first person's box: where the wall ends when a visit is running. */
   personCardRef?: Ref<HTMLDivElement>
@@ -147,12 +149,12 @@ const FOOTER_SECONDARY =
 const FOOTER_COMPACT =
   "whitespace-nowrap max-sm:px-2 max-sm:text-xs max-sm:[&>svg]:hidden"
 
-export function StepCheckin({ persons, personsDispatch, isAnonymous: anonymous, kiosk, isAccountLoggedIn, signedInUserId, isMember, onAdvance, onStartVisit: startVisit, visitStarted, visitLoading = false, visitOpen = false, recorded = null, cancelBlockedReason, onPersonDone, onCancelVisit, startScreen = false, badgeFieldRef, personCardRef, tagAuthLoading, tagAuthError, picc, ownerUserId, ownerUsageGroups = [], config = null, feePersons = [], savedPersons = [], onDeleteSavedPerson }: StepCheckinProps) {
+export function StepCheckin({ persons, personsDispatch, isAnonymous: anonymous, kiosk, isAccountLoggedIn, signedInUserId, isMember, onAdvance, onStartVisit: startVisit, visitStarted, visitLoading = false, visitOpen = false, recorded = null, cancelBlockedReason, onPersonDone, onCancelVisit, startScreen = false, showErrors = false, badgeFieldRef, personCardRef, tagAuthLoading, tagAuthError, picc, ownerUserId, ownerUsageGroups = [], config = null, feePersons = [], savedPersons = [], onDeleteSavedPerson }: StepCheckinProps) {
   const isAnonymous = anonymous || startScreen
   const onStartVisit = startScreen ? undefined : startVisit
   // touched: personId → field → true
   const [touched, setTouched] = useState<Record<string, Record<string, boolean>>>({})
-  const [submitted, setSubmitted] = useState(false)
+  const [submitted, setSubmitted] = useState(showErrors)
   // Disables the Weiter button while signing in anonymously so a double-tap
   // can't enqueue two anon sessions.
   const [advancing, setAdvancing] = useState(false)
@@ -161,7 +163,9 @@ export function StepCheckin({ persons, personsDispatch, isAnonymous: anonymous, 
 
   // What was just asked for must not stay hidden under the footer.
   const root = useRef<HTMLDivElement>(null)
-  const [reveal, setReveal] = useState<"added" | "error" | null>(null)
+  const [reveal, setReveal] = useState<"added" | "error" | null>(
+    showErrors ? "error" : null,
+  )
   useEffect(() => {
     if (!reveal) return
     const found = root.current?.querySelectorAll(
@@ -237,6 +241,7 @@ export function StepCheckin({ persons, personsDispatch, isAnonymous: anonymous, 
   // parent who only accompanies a child is still on the roster (ADR-0048).
   // Everyone else is removable down to "at least one person stays".
   const owner = ownerUserId ?? signedInUserId ?? null
+  const ownerNotAlone = ownerMustBeAlone(persons, owner)
   const canRemovePerson = useCallback(
     (person: CheckoutPerson) => {
       if (persons.length <= 1) return false
@@ -252,7 +257,7 @@ export function StepCheckin({ persons, personsDispatch, isAnonymous: anonymous, 
   // (check-in + terminal reset) behind the exact same form validation.
   const handleAction = async (action?: () => Promise<void>) => {
     setSubmitted(true)
-    if (!allValid) {
+    if (!allValid || ownerNotAlone) {
       setReveal("error")
       return
     }
@@ -381,6 +386,11 @@ export function StepCheckin({ persons, personsDispatch, isAnonymous: anonymous, 
                   index={i}
                   isOwner={isOwnerLine}
                   usage={usageFor(person)}
+                  error={
+                    isOwnerLine && ownerNotAlone
+                      ? `${USAGE_TYPE_LABELS[person.usageType]} ist nicht möglich, solange weitere Personen erfasst sind.`
+                      : undefined
+                  }
                   onChange={setUsage(person)}
                 />
               }

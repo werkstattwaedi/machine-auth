@@ -49,6 +49,17 @@ vi.mock("firebase/firestore", async () => {
       fakeDb.deleteDoc(ref)
       return Promise.resolve()
     },
+    runTransaction: async (
+      _db: unknown,
+      run: (tx: {
+        get: (ref: ReturnType<FakeFirestore["doc"]>) => Promise<unknown>
+        update: typeof FakeFirestore.prototype.updateDoc
+      }) => Promise<void>,
+    ) =>
+      run({
+        get: async (ref) => fakeDb.getDoc(ref),
+        update: (ref, data) => fakeDb.updateDoc(ref, data),
+      }),
     serverTimestamp: () => ({ _fake: "serverTimestamp" }),
   }
 })
@@ -120,6 +131,35 @@ describe("useFirestoreMutation", () => {
     const [, data] = [...allDocs.entries()][0]
     expect(data.name).toBe("Anna")
     expect(data.modifiedBy).toBe("test-user")
+  })
+
+  it("transact writes what follows from the stored doc, or nothing", async () => {
+    fakeDb.setDoc(fakeDb.doc("users", "u1"), { age: 30 })
+    const { result } = renderHook(() => useFirestoreMutation(), {
+      wrapper: createWrapper(),
+    })
+    const ref = docRef<{ age: number }>("users", "u1")
+
+    await act(() => result.current.transact(ref, () => null))
+    expect(fakeDb.getData("users", "u1")).toEqual({ age: 30 })
+    await act(() =>
+      result.current.transact(ref, (stored) => ({ age: stored!.age + 1 })),
+    )
+    expect(fakeDb.getData("users", "u1")).toMatchObject({
+      age: 31,
+      modifiedBy: "test-user",
+    })
+    await expect(
+      act(() =>
+        result.current.transact(
+          ref,
+          () => {
+            throw new Error("closed")
+          },
+          { mapError: () => new Error("told") },
+        ),
+      ),
+    ).rejects.toThrow("told")
   })
 
   it("update merges data into existing doc", async () => {

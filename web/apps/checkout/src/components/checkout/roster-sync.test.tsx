@@ -9,7 +9,12 @@ import {
   TYPING_SAVE_DELAY_MS,
   useRosterSync,
 } from "./roster-sync"
-import { usePersonsState, type CheckoutPerson } from "./use-checkout-state"
+import { VisitClosedError } from "./visit-closed"
+import {
+  usePersonsState,
+  type CheckoutPerson,
+  type PersonsAction,
+} from "./use-checkout-state"
 
 let ids = 0
 const person = (over: Partial<CheckoutPerson>): CheckoutPerson => ({
@@ -28,26 +33,60 @@ const owner = (over: Partial<CheckoutPerson> = {}) =>
 const guest = (firstName: string, over: Partial<CheckoutPerson> = {}) =>
   person({ firstName, ...over })
 
-/** The one checkout, and a screen that shows it. `refused` = the server says
- * no; `held` = the answer (not the write) is still on its way. */
+/** As a checkout's document gives a line back: without its id, and with the
+ * name in one piece. */
+const reread = (p: CheckoutPerson): CheckoutPerson => {
+  const [firstName, ...rest] = `${p.firstName} ${p.lastName}`.trim().split(" ")
+  return {
+    ...p,
+    id: `stored${++ids}`,
+    firstName,
+    lastName: rest.join(" ").trim(),
+    isPreFilled: true,
+    saveForLater: undefined,
+  }
+}
+
+/** The one checkout. `refused` = the server says no; `hold()` keeps answers
+ * (not the writes) on their way until released. */
 class Store {
   persons: CheckoutPerson[]
+  version = 1
   open = true
-  refused = false
+  refused: Error | null = null
   writes: CheckoutPerson[][] = []
   running = true
   clients: Client[] = []
+  answer: Promise<void> = Promise.resolve()
   constructor(persons: CheckoutPerson[]) {
     this.persons = persons
   }
-  /** As a query would: a new object each time, the lines without their ids. */
+  hold() {
+    let release = () => {}
+    this.answer = new Promise((r) => (release = r))
+    return () => act(async () => release())
+  }
+  /** As a query would: a new object each time. */
   snapshot() {
     if (!this.open) return null
     return {
       checkoutId: "co1",
+      version: this.version,
       running: this.running,
-      persons: this.persons.map((p) => ({ ...p, id: `stored${++ids}` })),
+      persons: this.persons.map(reread),
     }
+  }
+  async save(
+    merge: (persons: CheckoutPerson[], version: number) => CheckoutPerson[] | null,
+  ) {
+    if (this.refused) throw this.refused
+    const saved = merge(this.persons.map(reread), this.version)
+    if (saved) {
+      this.writes.push(saved)
+      this.persons = saved
+      this.version++
+    }
+    await this.answer
   }
   publish() {
     for (const c of this.clients) c.show()
@@ -68,11 +107,7 @@ class Client {
         dispatch,
         isAnonymous: false,
         stored: this.stored,
-        save: async (_id, saved) => {
-          if (store.refused) throw new Error("refused")
-          store.writes.push(saved)
-          store.persons = saved
-        },
+        save: (_id, merge) => store.save(merge),
       })
       return { persons, ...sync }
     })
@@ -80,26 +115,28 @@ class Client {
   get persons() {
     return this.hook.result.current.persons
   }
+  get names() {
+    return this.persons.map((p) => p.firstName)
+  }
   line(name: string) {
     return this.persons.find((p) => p.firstName === name)!
   }
-  show() {
-    this.stored = this.store.snapshot()
+  show(snapshot = this.store.snapshot()) {
+    this.stored = snapshot
     this.hook.rerender()
   }
-  async edit(id: string, updates: Partial<CheckoutPerson>) {
-    await act(async () =>
-      this.hook.result.current.editAndSave({ type: "UPDATE_PERSON", id, updates }),
-    )
+  async do(action: PersonsAction) {
+    await act(async () => this.hook.result.current.editAndSave(action))
+  }
+  edit(id: string, updates: Partial<CheckoutPerson>) {
+    return this.do({ type: "UPDATE_PERSON", id, updates })
   }
   async add() {
-    await act(async () => this.hook.result.current.editAndSave({ type: "ADD_PERSON" }))
+    await this.do({ type: "ADD_PERSON" })
     return this.persons.at(-1)!.id
   }
-  async remove(id: string) {
-    await act(async () =>
-      this.hook.result.current.editAndSave({ type: "REMOVE_PERSON", id }),
-    )
+  remove(id: string) {
+    return this.do({ type: "REMOVE_PERSON", id })
   }
 }
 const pause = () =>
@@ -151,13 +188,108 @@ describe("a running visit", () => {
     expect(store.persons[0].usageType).toBe("regular")
   })
 
-  it("shows what is stored again when the write is refused", async () => {
+  it("shows what is stored again when the visit is over", async () => {
     const store = new Store([owner()])
     const phone = new Client(store)
-    store.refused = true
+    store.refused = new VisitClosedError()
     await phone.edit(phone.line("Ada").id, { usageType: "ermaessigt" })
-    store.publish()
     expect(phone.line("Ada").usageType).toBe("regular")
+    expect(phone.hook.result.current.unsaved()).toBe(false)
+  })
+
+  it("keeps what couldn't be saved, and saves it with the next try", async () => {
+    const store = new Store([owner(), guest("Bo")])
+    const phone = new Client(store)
+    store.refused = new Error("offline")
+    await phone.edit(phone.line("Ada").id, { usageType: "ermaessigt" })
+    expect(phone.line("Ada").usageType).toBe("ermaessigt")
+    let done = await act(() => phone.hook.result.current.saveNow())
+    expect(done).toBe(false)
+    expect(phone.hook.result.current.unsaved()).toBe(true)
+
+    store.refused = null
+    done = await act(() => phone.hook.result.current.saveNow())
+    expect(done).toBe(true)
+    expect(store.persons[0].usageType).toBe("ermaessigt")
+  })
+
+  it("saves typing right away when asked to, except for a half person", async () => {
+    const store = new Store([owner()])
+    const phone = new Client(store)
+    const id = await phone.add()
+    await phone.edit(id, { firstName: "Cy" })
+    expect(await act(() => phone.hook.result.current.saveNow())).toBe(false)
+    await phone.edit(id, { lastName: "M" })
+    expect(await act(() => phone.hook.result.current.saveNow())).toBe(true)
+    expect(store.persons).toHaveLength(2)
+  })
+
+  it("one typed on while the save is on its way is saved after it", async () => {
+    const store = new Store([owner()])
+    const phone = new Client(store)
+    const id = await phone.add()
+    await phone.edit(id, { firstName: "Cy", lastName: "M" })
+    const release = store.hold()
+    await pause()
+    await phone.edit(id, { lastName: "Mo" })
+    await pause()
+    expect(store.writes).toHaveLength(1)
+    store.publish()
+    expect(phone.line("Cy").lastName).toBe("Mo")
+    await release()
+    expect(store.persons[1].lastName).toBe("Mo")
+    expect(phone.persons.map((p) => p.id)).toContain(id)
+    expect(phone.persons).toHaveLength(2)
+  })
+
+  it("the only complete person removed: stored once the next one is complete", async () => {
+    const store = new Store([guest("Ada")])
+    const phone = new Client(store)
+    const id = await phone.add()
+    await phone.remove(phone.line("Ada").id)
+    // The visit changes elsewhere (its usage type, say).
+    store.persons = [{ ...store.persons[0], usageType: "ermaessigt" }]
+    store.version++
+    store.publish()
+    expect(phone.persons.map((p) => p.id)).toEqual([id])
+    expect(phone.hook.result.current.unsaved()).toBe(true)
+    await phone.edit(id, { firstName: "Cy", lastName: "M", email: "cy@example.com" })
+    await pause()
+    expect(store.persons.map((p) => p.firstName)).toEqual(["Cy"])
+  })
+
+  it("doesn't take its own person for another one, spaces or not", async () => {
+    const store = new Store([owner()])
+    const phone = new Client(store)
+    const id = await phone.add()
+    await phone.edit(id, { firstName: "Bo ", lastName: "M", saveForLater: true })
+    await pause()
+    store.publish()
+    await phone.edit(id, { lastName: "Mo" })
+    await pause()
+    store.publish()
+    expect(phone.persons).toHaveLength(2)
+    expect(phone.persons[1]).toMatchObject({
+      id,
+      firstName: "Bo ",
+      lastName: "Mo",
+      saveForLater: true,
+      isPreFilled: false,
+    })
+  })
+
+  it("a snapshot from before the save doesn't undo it", async () => {
+    const store = new Store([owner()])
+    const phone = new Client(store)
+    const id = await phone.add()
+    await phone.edit(id, { firstName: "Cy", lastName: "M" })
+    const before = store.snapshot()
+    await pause()
+    phone.show(before)
+    expect(phone.persons.at(-1)!.id).toBe(id)
+    store.publish()
+    expect(phone.persons.map((p) => p.id)).toContain(id)
+    expect(phone.persons).toHaveLength(2)
   })
 
   it("writes nothing once it is closed or cancelled", async () => {
@@ -194,6 +326,82 @@ describe("the same visit on two devices", () => {
     store.publish()
     await pause()
     expect(store.writes).toHaveLength(1)
+  })
+
+  it("an edit on an older screen leaves the other's alone", async () => {
+    const store = new Store([owner(), guest("Bo")])
+    const phone = new Client(store)
+    const laptop = new Client(store)
+    await phone.edit(phone.line("Ada").id, { usageType: "materialbezug" })
+    await phone.do({
+      type: "ADD_SAVED_PERSON",
+      saved: { id: "s1", firstName: "Cy", lastName: "M", userType: "kind" },
+    })
+    await laptop.edit(laptop.line("Bo").id, { usageType: "ermaessigt" })
+    expect(store.persons.map((p) => [p.firstName, p.usageType])).toEqual([
+      ["Ada", "materialbezug"],
+      ["Bo", "ermaessigt"],
+      ["Cy", "regular"],
+    ])
+    // The answer already says so; the query comes later.
+    expect(laptop.names).toEqual(["Ada", "Bo", "Cy"])
+    store.publish()
+    expect(laptop.names).toEqual(["Ada", "Bo", "Cy"])
+    expect(laptop.line("Ada").usageType).toBe("materialbezug")
+  })
+
+  it("the other's person arriving with an edit here stays", async () => {
+    const store = new Store([owner()])
+    const phone = new Client(store)
+    const laptop = new Client(store)
+    const id = await phone.add()
+    await phone.edit(id, { firstName: "Cy", lastName: "M" })
+    await pause()
+    await act(async () => {
+      laptop.show()
+      laptop.hook.result.current.editAndSave({
+        type: "UPDATE_PERSON",
+        id: laptop.line("Ada").id,
+        updates: { usageType: "ermaessigt" },
+      })
+    })
+    expect(store.persons.map((p) => p.firstName)).toEqual(["Ada", "Cy"])
+    expect(laptop.names).toEqual(["Ada", "Cy"])
+  })
+
+  it("an address filled in here leaves the usage type to the other", async () => {
+    const store = new Store([owner()])
+    const phone = new Client(store)
+    const laptop = new Client(store)
+    act(() =>
+      laptop.hook.result.current.edit({
+        type: "UPDATE_PERSON",
+        id: laptop.line("Ada").id,
+        updates: { billingStreet: "Seestrasse 1" },
+      }),
+    )
+    await phone.edit(phone.line("Ada").id, { usageType: "ermaessigt" })
+    store.publish()
+    expect(laptop.line("Ada")).toMatchObject({
+      usageType: "ermaessigt",
+      billingStreet: "Seestrasse 1",
+    })
+    await act(() => laptop.hook.result.current.saveNow())
+    expect(store.persons[0]).toMatchObject({
+      usageType: "ermaessigt",
+      billingStreet: "Seestrasse 1",
+    })
+  })
+
+  it("the same field on both: the later one counts", async () => {
+    const store = new Store([owner()])
+    const phone = new Client(store)
+    const laptop = new Client(store)
+    await phone.edit(phone.line("Ada").id, { usageType: "ermaessigt" })
+    await laptop.edit(laptop.line("Ada").id, { usageType: "materialbezug" })
+    store.publish()
+    expect(store.persons[0].usageType).toBe("materialbezug")
+    expect(phone.line("Ada").usageType).toBe("materialbezug")
   })
 
   it("a half-typed person survives, and is added to the other's change", async () => {
@@ -236,6 +444,6 @@ describe("the same visit on two devices", () => {
 it("keeps the lines apart when two share a name", () => {
   const synced = [guest("Kim"), guest("Kim", { userType: "kind" })]
   const stored = [guest("Kim", { userType: "kind", usageType: "materialbezug" })]
-  const { persons } = mergeRoster(synced, synced, stored, new Set())
+  const { persons } = mergeRoster(synced, synced, stored, new Map())
   expect(rosterSignature(persons)).toBe(rosterSignature(stored))
 })
