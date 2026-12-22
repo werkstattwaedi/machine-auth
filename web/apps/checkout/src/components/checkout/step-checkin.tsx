@@ -29,6 +29,7 @@ import { personEntryFee } from "@oww/shared"
 import type { PricingConfig } from "@modules/lib/workshop-config"
 import { validatePerson } from "./validation"
 import { cn } from "@modules/lib/utils"
+import { toastsAboveFooter } from "@modules/lib/toast-clearance"
 import { CancelVisitButton } from "./cancel-visit-button"
 import { useStepForward } from "./step-nav-context"
 import type { PricedPerson } from "./same-day-waiver"
@@ -563,7 +564,7 @@ export function StepCheckin({ persons, personsDispatch, isAnonymous: anonymous, 
           primary.
           With a checkout open (#872) it can be cancelled on the left, and
           paid right away once something is recorded. */}
-      <div className="sticky bottom-0 -mx-4 sm:-mx-6 px-4 sm:px-6 py-3 bg-background border-t border-border flex flex-wrap items-center gap-2 sm:gap-3">
+      <div ref={toastsAboveFooter} className="sticky bottom-0 -mx-4 sm:-mx-6 px-4 sm:px-6 py-3 bg-background border-t border-border flex flex-wrap items-center gap-2 sm:gap-3">
         {visitRunning && onCancelVisit && (
           <CancelVisitButton
             recorded={recorded}

@@ -19,6 +19,7 @@ import {
   pendingReset,
 } from "./page-replacement"
 import { getKioskSessionState, startPendingVisit } from "./kiosk-session-guard"
+import { STARTED_TOAST_ID } from "./start-screen-messages"
 
 const mockNavigate = vi.fn()
 let mockSearch: Record<string, string> = {}
@@ -29,7 +30,15 @@ vi.mock("@tanstack/react-router", () => ({
 }))
 const mockBridge = { available: true }
 vi.mock("@modules/lib/use-bridge", () => ({ useBridge: () => mockBridge }))
-vi.mock("sonner", () => ({ toast: { error: vi.fn() } }))
+let toastsUp: Array<{ id: string }> = []
+const dismissToast = vi.fn()
+vi.mock("sonner", () => ({
+  toast: {
+    error: vi.fn(),
+    getToasts: () => toastsUp,
+    dismiss: (id: string) => dismissToast(id),
+  },
+}))
 
 let tokenUser: object | null = null
 vi.mock("@modules/lib/token-auth", () => ({
@@ -107,6 +116,8 @@ beforeEach(() => {
   forgetPageReplacementForTest()
   mockSearch = {}
   mockBridge.available = true
+  toastsUp = []
+  dismissToast.mockReset()
 })
 afterEach(() => {
   cleanup()
@@ -119,6 +130,12 @@ describe("KioskGreeting", () => {
     mockBridge.available = false
     render(ui())
     expect(screen.queryByTestId("greeting-wall")).toBeNull()
+  })
+
+  it("a tap clears the toasts of the person before, but a started visit's", () => {
+    toastsUp = [{ id: "kiosk-farewell" }, { id: STARTED_TOAST_ID }, { id: "x" }]
+    greet()
+    expect(dismissToast.mock.calls).toEqual([["kiosk-farewell"], ["x"]])
   })
 
   it("greets; the page below can't be used and looks like the start screen", () => {

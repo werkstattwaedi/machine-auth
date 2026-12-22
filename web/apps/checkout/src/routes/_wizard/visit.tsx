@@ -35,6 +35,7 @@ import {
   type CatalogItem,
   type WorkshopId,
 } from "@modules/lib/workshop-config"
+import { toastsAboveFooter } from "@modules/lib/toast-clearance"
 import { partitionMembership } from "@oww/shared"
 import { WorkshopSectionWithCatalog } from "@/components/usage/workshop-section-with-catalog"
 import { MembershipInlineSection } from "@/components/usage/membership-inline-section"
@@ -574,7 +575,7 @@ function VisitRoute() {
         <div className="flex-1" />
 
         {/* Sticky bottom navigation */}
-        <div className="sticky bottom-0 -mx-4 sm:-mx-6 px-4 sm:px-6 py-3 bg-background border-t border-border flex items-center gap-3 justify-between">
+        <div ref={toastsAboveFooter} className="sticky bottom-0 -mx-4 sm:-mx-6 px-4 sm:px-6 py-3 bg-background border-t border-border flex items-center gap-3 justify-between">
           <button
             type="button"
             className="inline-flex items-center gap-2 px-3 py-1.5 text-sm font-bold text-cog-teal border border-cog-teal rounded-[3px] bg-white hover:bg-cog-teal-light transition-colors"

@@ -42,6 +42,7 @@ import {
 } from "@/components/usage/position-table"
 import type { UsageType } from "@modules/lib/pricing"
 import type { PricingModel } from "@modules/lib/workshop-config"
+import { toastsAboveFooter } from "@modules/lib/toast-clearance"
 import {
   partitionMembership,
   partitionBadge,
@@ -741,6 +742,7 @@ export function StepCheckout({
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
+  useEffect(() => toastsAboveFooter(footerRef.current), [])
   const wasChosen = useRef(false)
   useEffect(() => {
     if (paymentChoice && !wasChosen.current) {

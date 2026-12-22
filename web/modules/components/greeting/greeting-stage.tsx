@@ -13,6 +13,7 @@ import type { CSSProperties, ReactNode } from "react"
 import { Check } from "lucide-react"
 import type { KioskGreeting } from "@oww/shared"
 import { AppHeader } from "@modules/components/app-header/app-header"
+import { toastsAbove } from "@modules/lib/toast-clearance"
 import { useFittedTitle } from "./fit-title"
 import { Pennants } from "./pennants"
 import "./greeting-stage.css"
@@ -58,6 +59,9 @@ export function GreetingHeader({ menu }: { menu?: ReactNode }) {
   )
 }
 
+/** The stage's footer ends at the bottom of the screen. */
+const toastsAboveActions = toastsAbove(0)
+
 /** Everything of one greeting that stands on the wall and the bench. */
 export function GreetingContent({
   greeting,
@@ -102,7 +106,11 @@ export function GreetingContent({
           <span>{notice}</span>
         </div>
       )}
-      {footer && <div className="gst-footer">{footer}</div>}
+      {footer && (
+        <div ref={toastsAboveActions} className="gst-footer">
+          {footer}
+        </div>
+      )}
     </div>
   )
 }

@@ -1,7 +1,7 @@
 // Copyright Offene Werkstatt Wädenswil
 // SPDX-License-Identifier: MIT
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { createFileRoute, useNavigate, useSearch } from "@tanstack/react-router"
 import { QrCode } from "lucide-react"
 import { toast } from "sonner"
@@ -11,6 +11,7 @@ import { useWizardContext } from "@/components/checkout/wizard-context"
 import { useKioskGreeting } from "@/components/checkout/kiosk-greeting-context"
 import {
   CANCELLED_MESSAGE,
+  STARTED_TOAST_ID,
   startedMessage,
   triedMessage,
 } from "@/components/checkout/start-screen-messages"
@@ -36,6 +37,11 @@ function CheckinRoute() {
 
   const { phase, startScreen, badgeField, personCard } = useKioskGreeting()
 
+  const latestPicc = useRef(ctx.picc)
+  useEffect(() => {
+    latestPicc.current = ctx.picc
+  })
+
   // ── What the start screen says after a reset ──────────────────────────
   // The reset wipes storage, so it rides through the reload in the address.
   // Said once, then stripped, so that a later reload doesn't repeat it. A
@@ -54,7 +60,7 @@ function CheckinRoute() {
     if (message === null) return
     toast.success(message, {
       // A fixed id dedupes StrictMode's double effect run.
-      id: "kiosk-start-screen",
+      id: started ? STARTED_TOAST_ID : "kiosk-farewell",
       duration: START_SCREEN_TOAST_MS,
     })
     // From the address as it is by then: the next tap may already be in it.
@@ -161,7 +167,11 @@ function CheckinRoute() {
         picc={ctx.picc}
         onAdvance={async (to = "/visit") => {
           // Issue #151: eager anonymous sign-in so /visit can write items.
-          if (ctx.isAnonymous) await ctx.signInAnonymouslyIfNeeded()
+          if (ctx.isAnonymous) {
+            await ctx.signInAnonymouslyIfNeeded()
+            // A badge tapped meanwhile: the page is that person's.
+            if (latestPicc.current !== ctx.picc) return
+          }
           // Issue #605: keep ticked companions first so the persisted lines
           // link to them; never blocks the advance.
           const persons = await ctx.saveCompanions()

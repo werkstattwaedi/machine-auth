@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react"
 import { useLocation, useNavigate, useSearch } from "@tanstack/react-router"
+import { toast } from "sonner"
 import {
   GREETING_WALL_TIMING,
   GreetingWall,
@@ -26,7 +27,7 @@ import {
 } from "./greeting-flow"
 import { KioskGreetingContext, NO_GREETING } from "./kiosk-greeting-context"
 import { announceReset, isBadgeTakingOver } from "./page-replacement"
-import { startedNotice } from "./start-screen-messages"
+import { STARTED_TOAST_ID, startedNotice } from "./start-screen-messages"
 import { STOPPING_EVENTS } from "./use-auto-start-countdown"
 import type { StartOverHints } from "./start-over"
 import { useStartVisit } from "./use-start-visit"
@@ -100,6 +101,14 @@ function GreetingLayer({ menu, children }: KioskGreetingProps) {
       }
     }
   }, [waiting])
+
+  // Farewells to the person before don't stand over the next one's greeting.
+  useEffect(() => {
+    if (phase !== "loading") return
+    for (const { id } of toast.getToasts()) {
+      if (id !== STARTED_TOAST_ID) toast.dismiss(id)
+    }
+  }, [phase])
 
   const stopCountdown = () =>
     setFlow((f) => (f.countdownRunning ? { ...f, countdownRunning: false } : f))

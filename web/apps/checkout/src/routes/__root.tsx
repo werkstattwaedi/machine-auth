@@ -7,6 +7,7 @@ import { AuthProvider } from "@modules/lib/auth"
 import { Toaster } from "@modules/components/ui/sonner"
 import { MarkerIO } from "@modules/components/marker-io"
 import { ClientVersionGate } from "@modules/lib/client-version"
+import { TOASTS_ABOVE_FOOTER } from "@modules/lib/toast-clearance"
 import { auth, db, functions } from "@modules/lib/firebase"
 import { BridgeNfcRouter } from "@/components/bridge-nfc-router"
 import { KioskElevationProvider } from "@/components/checkout/kiosk-elevation-dialog"
@@ -36,7 +37,7 @@ function RootLayout() {
           <KioskPcGate>
             <Outlet />
           </KioskPcGate>
-          <Toaster />
+          <Toaster {...TOASTS_ABOVE_FOOTER} />
           <ClientVersionGate />
           <MarkerIO app="checkout" />
         </KioskElevationProvider>

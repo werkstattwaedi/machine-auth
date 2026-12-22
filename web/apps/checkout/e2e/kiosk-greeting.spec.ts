@@ -16,12 +16,14 @@ import type { KioskGreeting } from "@oww/shared"
 import {
   clearCheckoutsDeep,
   E2E_PORTS,
+  expectToastOffFooter,
   fakeNfcTap,
   getAdminFirestore,
   getCheckoutDocs,
   greetingWall,
   installFakeKioskBridge,
   KIOSK_DESKTOP_ONLY,
+  openGuestSection,
   resetBadge,
 } from "./helpers"
 import {
@@ -199,6 +201,15 @@ test.describe("a badge's first tap", () => {
     await expect(page).not.toHaveURL(/tried=/)
     expect(await resets(page)).toBe("1")
     expect(await getCheckoutDocs()).toHaveLength(0)
+    await expectToastOffFooter(page)
+
+    // The next person isn't bid farewell: long before the toast's time is up.
+    const { picc2, cmac2 } = taps()
+    await fakeNfcTap(page, picc2, cmac2)
+    await expect(greetingWall(page)).toContainText("Zweit", { timeout: 3_500 })
+    await expect(page.locator("[data-sonner-toast]")).toHaveCount(0, {
+      timeout: 500,
+    })
   })
 
   test("'Besuch jetzt starten' starts the visit", async ({ page }) => {
@@ -277,6 +288,7 @@ test.describe("a second badge", () => {
     await expect(page.getByTestId("identity-strip")).toContainText("Zweit", ARRIVES)
     await expect(page.getByText("Besuch von NFC gestartet.")).toBeVisible()
     await expect(greetingWall(page, "idle")).toBeAttached()
+    await expectToastOffFooter(page)
     expect(await openVisits(NFC_USER_ID)).toHaveLength(1)
     expect(await openVisits(NFC_USER_ID_2)).toHaveLength(1)
   })
@@ -415,6 +427,54 @@ for (const [name, delay] of [
     await expect(page.getByText("Besuch von Zweit gestartet.")).toBeVisible(STARTED)
     expect(await openVisits(NFC_USER_ID)).toHaveLength(0)
     expect(await openVisits(NFC_USER_ID_2)).toHaveLength(1)
+  })
+}
+
+for (const emptied of [false, true]) {
+  test(`a badge tapped during a guest's slow sign-in is the one signed in${
+    emptied ? ", also over the emptied form" : ""
+  }`, async ({ page }) => {
+    test.slow()
+    await page.route("**/accounts:signUp**", async (route) => {
+      await new Promise((r) => setTimeout(r, 3_000))
+      await route.continue().catch(() => {})
+    })
+    await page.goto("/checkin?kiosk")
+    await openGuestSection(page)
+    const typed = {
+      Vorname: "Gast",
+      Nachname: "Muster",
+      "E-Mail": "gast@example.com",
+    }
+    const field = (label: string) =>
+      page.locator(`label:has-text("${label}")`).locator("..").locator("input")
+    for (const [label, text] of Object.entries(typed)) {
+      await field(label).fill(text)
+    }
+    await page.locator("#terms-accept").click()
+    const guestSignIn = page.waitForRequest("**/accounts:signUp**")
+    await page.getByRole("button", { name: "Weiter" }).click()
+    await guestSignIn
+    if (emptied) {
+      for (const label of Object.keys(typed)) await field(label).fill("")
+      await page.locator("#terms-accept").click()
+    }
+    const { picc, cmac } = taps()
+    await fakeNfcTap(page, picc, cmac)
+    if (!emptied) {
+      await page
+        .getByRole("alertdialog")
+        .getByRole("button")
+        .last()
+        .click(ARRIVES)
+    }
+    await expect(greetingWall(page)).toContainText("NFC", ARRIVES)
+    await page.waitForTimeout(3_000)
+    // The rules let only the signed-in person start their visit.
+    await button(page, "Besuch starten").click()
+    await expect(page.getByText("Besuch von NFC gestartet.")).toBeVisible(STARTED)
+    expect(await getCheckoutDocs()).toHaveLength(1)
+    expect(await openVisits(NFC_USER_ID)).toHaveLength(1)
   })
 }
 
