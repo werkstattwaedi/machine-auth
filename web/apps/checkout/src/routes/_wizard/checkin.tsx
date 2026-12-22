@@ -57,11 +57,17 @@ function CheckinRoute() {
       id: "kiosk-start-screen",
       duration: START_SCREEN_TOAST_MS,
     })
-    const rest = { ...search }
-    delete rest.started
-    delete rest.cancelled
-    delete rest.tried
-    navigate({ to: "/checkin", search: rest, replace: true })
+    // From the address as it is by then: the next tap may already be in it.
+    void navigate({
+      to: ".",
+      search: (now) => ({
+        ...now,
+        started: undefined,
+        cancelled: undefined,
+        tried: undefined,
+      }),
+      replace: true,
+    })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settled, started, cancelled, tried])
 

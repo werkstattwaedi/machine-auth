@@ -358,6 +358,16 @@ describe("CheckinRoute — saved persons on advance (issue #605)", () => {
   })
 })
 
+/** Only the hints go; what has come into the address since stays. */
+function expectHintsStripped() {
+  const { to, search, replace } = mockNavigate.mock.lastCall![0]
+  expect({ to, replace }).toEqual({ to: ".", replace: true })
+  expect(search({ ...mockSearch.current, picc: "p2" })).toEqual({
+    kiosk: "",
+    picc: "p2",
+  })
+}
+
 describe("CheckinRoute — start-screen toast (issue #732)", () => {
   it("shows the toast once for ?started= and strips the param", () => {
     mockSearch.current = { kiosk: "", started: "Andrea" }
@@ -367,11 +377,7 @@ describe("CheckinRoute — start-screen toast (issue #732)", () => {
       "Besuch von Andrea gestartet. Viel Spass in der Werkstatt!",
       expect.objectContaining({ duration: 6_000 }),
     )
-    expect(mockNavigate).toHaveBeenCalledWith({
-      to: "/checkin",
-      search: { kiosk: "" },
-      replace: true,
-    })
+    expectHintsStripped()
   })
 
   it("tells someone who only tried their badge that nothing was started", () => {
@@ -379,11 +385,7 @@ describe("CheckinRoute — start-screen toast (issue #732)", () => {
     renderCheckin({ isAnonymous: true, kiosk: true })
     expect(mockToastSuccess).toHaveBeenCalledOnce()
     expect(mockToastSuccess.mock.calls[0][0]).toContain("Andrea")
-    expect(mockNavigate).toHaveBeenCalledWith({
-      to: "/checkin",
-      search: { kiosk: "" },
-      replace: true,
-    })
+    expectHintsStripped()
   })
 
   it("keeps quiet as long as the next person's greeting may say it", () => {
@@ -541,10 +543,6 @@ describe("CheckinRoute — the running visit (#872)", () => {
     mockSearch.current = { kiosk: "", cancelled: "" }
     renderCheckin({ isAnonymous: true, kiosk: true })
     expect(mockToastSuccess).toHaveBeenCalledOnce()
-    expect(mockNavigate).toHaveBeenCalledWith({
-      to: "/checkin",
-      search: { kiosk: "" },
-      replace: true,
-    })
+    expectHintsStripped()
   })
 })

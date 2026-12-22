@@ -24,6 +24,9 @@ export interface GreetingFlow {
    * then the wall is waiting, for the reload or for the check to begin.
    */
   verifying: boolean
+  /** A click or key press while the badge was verified: somebody is at it, so
+   * the greeting comes without its countdown (KIO-11). */
+  touched: boolean
 }
 
 export interface GreetingFlowInput {
@@ -31,8 +34,10 @@ export interface GreetingFlowInput {
   enabled: boolean
   tap: string
   verifying: boolean
-  /** The badge has a person, and they are signed in. */
+  /** A person is signed in with a badge. */
   identified: boolean
+  /** That was this very tap. A tap may fail while an older session lives on. */
+  verified: boolean
   checkoutLoading: boolean
   /** Where the open checkout is picked up; null without one. */
   openCheckout: "/checkin" | "/checkout" | null
@@ -49,6 +54,7 @@ const IDLE: GreetingFlow = {
   startTried: false,
   startedBy: null,
   verifying: false,
+  touched: false,
 }
 
 /** `keepsWall`: the page was loaded for a second badge, tapped over a wall. */
@@ -75,7 +81,7 @@ export function advanceFlow(
         return flow.verifying ? flow : { ...flow, verifying: true }
       }
       if (flow.phase === "switching" && !flow.verifying) return flow
-      if (!input.identified) {
+      if (!input.identified || !input.verified) {
         // An unknown badge or a failed check: back to the start screen.
         return to(flow.phase === "switching" ? "leaving" : "idle")
       }
@@ -89,15 +95,18 @@ export function advanceFlow(
         phase: "greeting",
         tap: input.tap,
         greeting: input.greeting,
-        countdownRunning: input.greeting.countdownSeconds !== null,
+        countdownRunning:
+          input.greeting.countdownSeconds !== null && !flow.touched,
         startTried: false,
         startedBy: input.startedBy,
         verifying: false,
+        touched: false,
       }
     }
 
     case "greeting":
-      if (!input.identified) return IDLE
+      // The session ended, or another tap is in the address.
+      if (!input.identified || input.tap !== flow.tap) return IDLE
       // Opened meanwhile by something else: a badge just bought, a machine.
       if (input.openCheckout && !flow.startTried) return to("visit")
       return flow

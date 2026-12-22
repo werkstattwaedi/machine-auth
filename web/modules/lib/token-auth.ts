@@ -21,6 +21,11 @@ export interface TokenUser {
    * established without a badge (email-code sign-in — ADR-0022).
    */
   tokenId: string | null
+  /**
+   * The `picc` of the tap that opened this session: a later tap may fail
+   * while the session lives on, and must not pass for having opened it.
+   */
+  tap?: string
   userId: string
   firstName?: string
   lastName?: string
@@ -142,14 +147,25 @@ export function subscribeKioskSession(listener: () => void): () => void {
  * restarts. inMemoryPersistence applies to subsequent sign-ins on this Auth
  * instance; combined with the Electron partition wipe, a closed kiosk
  * window equals a closed session.
+ *
+ * `isCurrent` turning false (a newer tap) drops the session, also when that
+ * happens while Firebase is signing in.
  */
 export async function establishKioskSession(
   auth: Auth,
   customToken: string,
-  tokenUser: TokenUser
+  tokenUser: TokenUser,
+  isCurrent: () => boolean = () => true
 ): Promise<void> {
+  const before = kioskTokenUser
   await setPersistence(auth, inMemoryPersistence)
+  if (!isCurrent()) return
   await signInWithCustomToken(auth, customToken)
+  if (!isCurrent()) {
+    // Nobody may stay signed in unseen — unless a newer session is there.
+    if (kioskTokenUser === before) await firebaseSignOut(auth)
+    return
+  }
   publishKioskSession(tokenUser)
 }
 
@@ -223,11 +239,13 @@ export function useTokenAuth(
           // Drop the cache entry once settled so a fresh tap (after tagSignOut)
           // can re-issue. Failures also clear so a retry with the same picc
           // re-attempts the verify rather than being stuck on the prior error.
-          pending.finally(() => {
+          const forget = () => {
             if (inflightVerifyByKey.get(cacheKey) === pending) {
               inflightVerifyByKey.delete(cacheKey)
             }
-          })
+          }
+          // Not `finally`: its promise would reject too, with nobody listening.
+          pending.then(forget, forget)
         }
         const data = await pending
         if (cancelled) return
@@ -246,8 +264,9 @@ export function useTokenAuth(
         // Sign into Firebase Auth so Firestore rules allow reads/writes.
         // The custom token uses a synthetic UID with `actsAs` claim — see
         // functions/src/checkout/verify_tag.ts.
-        await establishKioskSession(auth, data.customToken, {
+        const tokenUser: TokenUser = {
           tokenId: data.tokenId,
+          tap: picc,
           userId: data.userId,
           firstName: data.firstName,
           lastName: data.lastName,
@@ -258,7 +277,13 @@ export function useTokenAuth(
           elevatedUntil: data.elevatedUntil ?? null,
           profileComplete: data.profileComplete,
           greeting: data.greeting ?? null,
-        })
+        }
+        await establishKioskSession(
+          auth,
+          data.customToken,
+          tokenUser,
+          () => !cancelled
+        )
       } catch (err) {
         if (cancelled) return
         const msg = err instanceof Error ? err.message : "Tag-Verifizierung fehlgeschlagen"
