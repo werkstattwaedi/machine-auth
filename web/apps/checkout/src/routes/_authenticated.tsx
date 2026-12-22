@@ -1,7 +1,7 @@
 // Copyright Offene Werkstatt Wädenswil
 // SPDX-License-Identifier: MIT
 
-import { createFileRoute, Link } from "@tanstack/react-router"
+import { createFileRoute, Link, useLocation } from "@tanstack/react-router"
 import { where } from "firebase/firestore"
 import {
   AlertTriangle,
@@ -27,6 +27,7 @@ import { useDb } from "@modules/lib/firebase-context"
 import { isCheckoutStale } from "@modules/lib/session-day"
 import { useBridge } from "@modules/lib/use-bridge"
 import { cn } from "@modules/lib/utils"
+import { PaymentElsewhere } from "@/components/checkout/payment-elsewhere"
 import { runStartOver } from "@/components/checkout/start-over"
 import { HELP_MENU_ENTRY } from "@/lib/help-links"
 
@@ -58,7 +59,15 @@ const courseLeaderItem: AuthenticatedLayoutNavItem = {
 
 function CheckoutAuthenticatedLayout() {
   const bridge = useBridge()
-  const { signOut, userDoc } = useAuth()
+  const { signOut, userDoc, user, loading, sessionKind } = useAuth()
+  const returnedFromPayment = useLocation({
+    select: (l) => l.pathname === "/account/bills" && "paid" in l.search,
+  })
+  // Back from Wallee's page in a browser nobody is signed in to (ADR-0055):
+  // say so, instead of the sign-in page out of nowhere.
+  if (returnedFromPayment && !loading && (!user || sessionKind === "anonymous")) {
+    return <PaymentReturnSignedOut />
+  }
   const items = userDoc?.edooboxLeaderId ? [...navItems, courseLeaderItem] : navItems
   return (
     <AuthenticatedLayout
@@ -87,6 +96,27 @@ function CheckoutAuthenticatedLayout() {
           : undefined
       }
     />
+  )
+}
+
+function PaymentReturnSignedOut() {
+  return (
+    <div className="min-h-screen bg-background flex flex-col gap-8 px-4 sm:px-6 py-10 max-w-[680px] mx-auto">
+      <img
+        src="/logo_oww.png"
+        alt="Offene Werkstatt Wädenswil"
+        className="h-12 self-start"
+      />
+      <PaymentElsewhere>
+        <Link
+          to="/login"
+          search={{ redirect: "/account/bills" }}
+          className="self-start inline-flex items-center rounded-[4px] bg-cog-teal px-5 h-12 text-sm font-bold text-white hover:bg-cog-teal-dark transition-colors"
+        >
+          Hier anmelden
+        </Link>
+      </PaymentElsewhere>
+    </div>
   )
 }
 

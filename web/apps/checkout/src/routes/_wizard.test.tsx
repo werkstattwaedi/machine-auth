@@ -12,13 +12,14 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 
 let Layout: (() => React.JSX.Element) | null = null
 const mockNavigate = vi.fn()
+let pathname = "/checkout"
 vi.mock("@tanstack/react-router", () => ({
   createFileRoute: () => (opts: { component: () => React.JSX.Element }) => {
     Layout = opts.component
     return { ...opts, fullPath: "/", useSearch: () => ({ kiosk: "" }) }
   },
   Outlet: () => null,
-  useLocation: () => ({ pathname: "/checkout" }),
+  useLocation: () => ({ pathname }),
   useNavigate: () => mockNavigate,
 }))
 
@@ -52,7 +53,7 @@ vi.mock("@/components/checkout/legacy-redirect-banner", () => ({ LegacyRedirectB
 vi.mock("@/components/checkout/start-over-confirm", () => ({ StartOverConfirm: nothing }))
 vi.mock("@/components/checkout/start-over-menu-entry", () => ({ useStartOverMenuEntry: () => null }))
 vi.mock("@/components/checkout/kiosk-inactivity-watcher", () => ({ KioskInactivityWatcher: nothing }))
-vi.mock("@/components/checkout/no-checkout-gate", () => ({ NoCheckoutGate: nothing }))
+vi.mock("@/components/checkout/no-checkout-gate", () => ({ NoCheckoutGate: () => <div data-testid="gate" /> }))
 vi.mock("@/components/account/welcome-onboarding", () => ({ WelcomeOnboarding: nothing }))
 vi.mock("@/components/account/kiosk-welcome-onboarding", () => ({ KioskWelcomeOnboarding: nothing }))
 vi.mock("@/components/checkout/tag-auth-overlay", () => ({ TagAuthOverlay: nothing }))
@@ -68,6 +69,7 @@ beforeAll(async () => {
 afterEach(() => {
   cleanup()
   mockNavigate.mockReset()
+  pathname = "/checkout"
 })
 
 function renderAtTerminal(phase: string) {
@@ -122,4 +124,61 @@ describe("leaving a payment terminal through the step indicator", () => {
       expect(mockNavigate).not.toHaveBeenCalled()
     },
   )
+})
+
+describe("online payment (ADR-0055)", () => {
+  function renderWith(webPayment: object | null, openCheckout: object | null = null) {
+    const ctx = {
+      openCheckout,
+      pendingCheckout: false,
+      paymentData: null,
+      paymentChoice: null,
+      setPaymentChoice: vi.fn(),
+      clearPayment: vi.fn(),
+      submitting: false,
+      terminal: null,
+      webPayment,
+      clearWebPayment: vi.fn(),
+      kiosk: false,
+    }
+    mockContext.mockReturnValue(ctx)
+    const Component = Layout!
+    return { ctx, view: render(<Component />), Component }
+  }
+
+  it.each(["checking", "paid", "failed", "pending", "elsewhere", "starting"])(
+    "%s holds the page although the visit is closed",
+    (phase) => {
+      renderWith({ phase })
+      expect(screen.queryByTestId("gate")).toBeNull()
+    },
+  )
+
+  it("without one there is no visit to show", () => {
+    renderWith(null)
+    expect(screen.getByTestId("gate")).toBeTruthy()
+  })
+
+  it("only a failed one leads back to the visit", async () => {
+    for (const phase of ["checking", "pending", "paid"]) {
+      renderWith({ phase }, { id: "c1" })
+      expect(step("Material").disabled).toBe(true)
+      cleanup()
+    }
+    const { ctx } = renderWith({ phase: "failed" }, { id: "c1" })
+    await act(async () => fireEvent.click(step("Material")))
+    expect(ctx.clearWebPayment).toHaveBeenCalled()
+    expect(mockNavigate).toHaveBeenCalledWith({ to: "/visit", search: {} })
+  })
+
+  it("is forgotten on leaving Check Out, not on arriving there", () => {
+    pathname = "/checkin"
+    const { ctx, view, Component } = renderWith({ phase: "paid" })
+    pathname = "/checkout"
+    view.rerender(<Component />)
+    expect(ctx.clearWebPayment).not.toHaveBeenCalled()
+    pathname = "/checkin"
+    view.rerender(<Component />)
+    expect(ctx.clearWebPayment).toHaveBeenCalledOnce()
+  })
 })

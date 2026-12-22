@@ -1,8 +1,16 @@
 // Copyright Offene Werkstatt Wädenswil
 // SPDX-License-Identifier: MIT
 
-import { BILL_DOCUMENT_INFO, billDocumentOf, isCollectedBeleg, isOpenBill } from "@oww/shared"
-import { createFileRoute } from "@tanstack/react-router"
+import {
+  BILL_DOCUMENT_INFO,
+  billDocumentOf,
+  billOnlinePayability,
+  isCollectedBeleg,
+  isOpenBill,
+  type BillOnlinePayability,
+} from "@oww/shared"
+import { createFileRoute, useNavigate } from "@tanstack/react-router"
+import { z } from "zod/v4/mini"
 import { useAuth, type UserDoc } from "@modules/lib/auth"
 import { useCollection, useDocument } from "@modules/lib/firestore"
 import { where, orderBy } from "firebase/firestore"
@@ -12,6 +20,7 @@ import {
   billsCollection,
   checkoutsCollection,
   membershipRef,
+  paymentImportRef,
 } from "@modules/lib/firestore-helpers"
 import type { BillDoc, PaidVia } from "@modules/lib/firestore-entities"
 import { useDb, useFunctions } from "@modules/lib/firebase-context"
@@ -28,8 +37,21 @@ import { ChevronRight, FileText, Download, Loader2 } from "lucide-react"
 import { useId, useMemo, useState, type ReactNode } from "react"
 import { firstOfNextMonth } from "@/components/checkout/payment-methods"
 import { groupBills, workshopNames, type BillRow } from "@/lib/bill-groups"
+import { ExplainedButton } from "@/components/explained-button"
+import {
+  useBillPayment,
+  type BillPaymentPhase,
+} from "@/components/account/use-bill-payment"
+import { paymentMethodConfig } from "@/lib/payment-config"
+
+const billsSearchSchema = z.object({
+  /** Back from paying this bill on Wallee's page, whatever the result
+   * (`billPaymentReturnPath`, ADR-0055). */
+  paid: z.optional(z.string()),
+})
 
 export const Route = createFileRoute("/_authenticated/account/bills")({
+  validateSearch: billsSearchSchema,
   component: BillsPage,
 })
 
@@ -96,13 +118,32 @@ function BillsContent({ userDoc }: { userDoc: UserDoc }) {
     userDoc.activeMembership ? membershipRef(db, userDoc.activeMembership) : null,
   )
 
+  // Wallee's page opens in the person's own browser: never at the kiosk,
+  // whose session the server refuses.
+  const { sessionKind } = useAuth()
+  const paysOnline = paymentMethodConfig.web.includes("wallee_web") && sessionKind !== "tag"
+  const { data: paymentImport, loading: paymentImportLoading } = useDocument(
+    paysOnline ? paymentImportRef(db) : null,
+  )
+  const reconciledUntilMs = paymentImport?.reconciledUntil?.toMillis() ?? null
+  const { paid: returnedBillId } = Route.useSearch()
+  const navigate = useNavigate()
+  const online = useBillPayment({
+    returnedBillId:
+      bills.find((b) => b.id === returnedBillId && isOpenBill(b))?.id ?? null,
+    dropReturn: async () => {
+      if (!returnedBillId) return
+      await navigate({ to: "/account/bills", search: {}, replace: true })
+    },
+  })
+
   const [filter, setFilter] = useState<FilterKey>("all")
 
   const { upcoming, groups } = useMemo(() => groupBills(bills), [bills])
   const checkoutById = useMemo(() => new Map(checkouts.map((c) => [c.id, c])), [checkouts])
   const awaiting = checkouts.filter((c) => c.status === "awaiting_payment")
 
-  if (billsLoading || checkoutsLoading) return <PageLoading />
+  if (billsLoading || checkoutsLoading || paymentImportLoading) return <PageLoading />
   if (billsError || checkoutsError) return <QueryError context="bills" />
 
   const membershipCheckouts = new Set(membership?.paymentCheckouts?.map((c) => c.id))
@@ -197,23 +238,41 @@ function BillsContent({ userDoc }: { userDoc: UserDoc }) {
 
           {shownGroups.length > 0 ? (
             <Panel testId="bills">
-              {shownGroups.map(({ bill, belege }) => (
-                <Row
-                  key={bill.id}
-                  // One from before ADR-0052 that collected a single visit is
-                  // stored as a plain Rechnung.
-                  title={
-                    belege.length > 0 ? BILL_DOCUMENT_INFO.sammelrechnung.label : titleOf(bill)
-                  }
-                  details={[formatDate(bill.created), formatBillReference(bill)]}
-                  amount={bill.amount}
-                  status={<BillStatusBadge bill={bill} />}
-                  belege={belege}
-                  titleOf={titleOf}
-                  action={bill.storagePath && <DownloadButton billId={bill.id} />}
-                  muted={!!bill.cancelledAt}
-                />
-              ))}
+              {shownGroups.map(({ bill, belege }) => {
+                const phase =
+                  isOpenBill(bill) && online.payment?.billId === bill.id
+                    ? online.payment.phase
+                    : null
+                return (
+                  <Row
+                    key={bill.id}
+                    // One from before ADR-0052 that collected a single visit is
+                    // stored as a plain Rechnung.
+                    title={
+                      belege.length > 0 ? BILL_DOCUMENT_INFO.sammelrechnung.label : titleOf(bill)
+                    }
+                    details={[formatDate(bill.created), formatBillReference(bill)]}
+                    amount={bill.amount}
+                    note={phase && PAYMENT_NOTE[phase]}
+                    status={
+                      <BillStatus
+                        bill={bill}
+                        payability={
+                          paysOnline ? billOnlinePayability(bill, reconciledUntilMs) : "not-due"
+                        }
+                        phase={phase}
+                        busy={online.payment?.phase === "starting"}
+                        onPay={() => void online.pay(bill.id)}
+                        onRecheck={() => void online.recheck(bill.id)}
+                      />
+                    }
+                    belege={belege}
+                    titleOf={titleOf}
+                    action={bill.storagePath && <DownloadButton billId={bill.id} />}
+                    muted={!!bill.cancelledAt}
+                  />
+                )
+              })}
             </Panel>
           ) : (
             !showAll && (
@@ -256,6 +315,7 @@ function Panel({ children, testId }: { children: ReactNode; testId?: string }) {
 function Row({
   title,
   details,
+  note,
   amount,
   status,
   belege = [],
@@ -266,6 +326,8 @@ function Row({
 }: {
   title: string
   details: string[]
+  /** What became of paying it online. */
+  note?: PaymentNote | null
   amount: number
   status?: ReactNode
   belege?: BillRow[]
@@ -288,6 +350,14 @@ function Row({
           </span>
         ))}
       </span>
+      {note && (
+        <span
+          role="status"
+          className={cn("text-xs font-semibold", note.failed && "text-destructive")}
+        >
+          {note.text}
+        </span>
+      )}
     </span>
   )
 
@@ -377,6 +447,92 @@ function FilterPill({
   )
 }
 
+interface PaymentNote {
+  text: string
+  failed?: boolean
+}
+
+const PAYMENT_NOTE: Partial<Record<BillPaymentPhase, PaymentNote>> = {
+  failed: { text: "Zahlung nicht abgeschlossen", failed: true },
+  pending: { text: "Zahlung wird bestätigt" },
+  unreachable: { text: "Zahlung konnte nicht geprüft werden" },
+}
+
+/** Why a bill the last bank import hasn't covered can't be paid online: it
+ * may already be paid by bank transfer (ADR-0055). */
+const NOT_RECONCILED_REASON =
+  "Neue Rechnungen sind erst nach dem nächsten Zahlungsabgleich online bezahlbar."
+
+const PAY_BUTTON =
+  "inline-flex h-10 items-center justify-center gap-2 rounded-[4px] bg-cog-teal px-3.5 text-sm font-bold text-white transition-colors hover:bg-cog-teal-dark disabled:opacity-50 disabled:cursor-not-allowed aria-disabled:cursor-not-allowed aria-disabled:bg-muted aria-disabled:text-muted-foreground"
+
+/** A bill's status, or — while it is due and can be paid online — the way to
+ * pay it and what became of that. */
+function BillStatus({
+  bill,
+  payability,
+  phase,
+  busy,
+  onPay,
+  onRecheck,
+}: {
+  bill: BillRow
+  payability: BillOnlinePayability
+  phase: BillPaymentPhase | null
+  /** A payment is on its way to Wallee's page. */
+  busy: boolean
+  onPay: () => void
+  onRecheck: () => void
+}) {
+  // The server's word; the bill itself follows within moments.
+  if (phase === "paid") return <PaidBadge via="wallee_web" />
+  if (phase === "checking") {
+    return (
+      <span role="status" className="inline-flex items-center gap-2 text-sm whitespace-nowrap">
+        <Loader2 className="h-4 w-4 animate-spin text-cog-teal-dark" aria-hidden />
+        Wird geprüft
+      </span>
+    )
+  }
+  const reference = formatBillReference(bill)
+  if (phase === "pending" || phase === "unreachable") {
+    return (
+      <button
+        type="button"
+        className={PAY_BUTTON}
+        aria-label={`Zahlung von ${reference} nochmals prüfen`}
+        onClick={onRecheck}
+      >
+        Nochmals prüfen
+      </button>
+    )
+  }
+  if (payability === "not-due") return <BillStatusBadge bill={bill} />
+  return (
+    <ExplainedButton
+      className={PAY_BUTTON}
+      aria-label={`${reference} online bezahlen`}
+      blockedReason={payability === "not-reconciled" ? NOT_RECONCILED_REASON : null}
+      align="end"
+      disabled={busy}
+      onClick={onPay}
+    >
+      {phase === "starting" && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+      Bezahlen
+    </ExplainedButton>
+  )
+}
+
+function PaidBadge({ via }: { via: PaidVia | null | undefined }) {
+  const label = via && paidViaLabel[via]
+  return (
+    <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100 border-transparent">
+      Bezahlt
+      {label ? ` (${label})` : ""}
+    </Badge>
+  )
+}
+
 /**
  * Status pill for a bill row. A Beleg for the Sammelrechnung is never
  * payable on its own (the monthly
@@ -395,14 +551,7 @@ function BillStatusBadge({ bill }: { bill: BillDoc }) {
   if (isCollectedBeleg(bill)) {
     return <Badge variant="secondary">Beleg</Badge>
   }
-  if (bill.paidAt) {
-    return (
-      <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100 border-transparent">
-        Bezahlt
-        {bill.paidVia && paidViaLabel[bill.paidVia] ? ` (${paidViaLabel[bill.paidVia]})` : ""}
-      </Badge>
-    )
-  }
+  if (bill.paidAt) return <PaidBadge via={bill.paidVia} />
   return <Badge variant="outline">Offen</Badge>
 }
 

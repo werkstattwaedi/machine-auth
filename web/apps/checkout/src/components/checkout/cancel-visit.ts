@@ -42,7 +42,7 @@ const REFUSALS: Record<string, string> = {
   "machine-running":
     "Nicht möglich: Mit deinem Badge scheint noch eine Maschine zu laufen. Läuft keine, hilft dir das Team vor Ort.",
   "payment-pending":
-    "Nicht möglich: Für diesen Besuch läuft noch eine Zahlung am Terminal. Versuche es in ein paar Minuten nochmals.",
+    "Nicht möglich: Für diesen Besuch läuft noch eine Zahlung. Versuche es in ein paar Minuten nochmals.",
 }
 
 /**

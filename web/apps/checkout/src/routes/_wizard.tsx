@@ -4,6 +4,7 @@
 import {
   useCallback,
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -79,6 +80,9 @@ const wizardSearchSchema = z.object({
   /** `legacy` when the old checkout forwarded the visitor here — shows the
    * "Willkommen im neuen Checkout" banner. */
   from: z.optional(z.string()),
+  /** `return`: back from Wallee's payment page, whatever the result
+   * (`VISIT_PAYMENT_RETURN_PATH`, ADR-0055). */
+  payment: z.optional(z.string()),
 })
 
 const STEP_PATHS: readonly StepPath[] = ["/checkin", "/visit", "/checkout"]
@@ -92,7 +96,7 @@ function WizardLayout() {
   const auth = useFirebaseAuth()
   const { user, userDoc, loading, userDocLoading, sessionKind } = useAuth()
   const shownEmail = useShownEmail()
-  const { picc, cmac, kiosk } = Route.useSearch()
+  const { picc, cmac, kiosk, payment } = Route.useSearch()
   const isKiosk = kiosk !== undefined
   const { data: pricingConfig, loading: loadingConfig, configError } =
     usePricingConfig()
@@ -206,6 +210,7 @@ function WizardLayout() {
       picc={picc}
       cmac={cmac}
       kiosk={isKiosk}
+      paymentReturned={payment === "return"}
       pricingConfig={pricingConfig}
     >
       <StepNavProvider>
@@ -258,6 +263,8 @@ function WizardChrome({
     submitting,
     terminal,
     abortTerminalPayment,
+    webPayment,
+    clearWebPayment,
     kiosk,
   } = useWizardContext()
   const { canContinue, goForward } = useStepNav()
@@ -270,6 +277,18 @@ function WizardChrome({
       clearPayment()
     }
   }, [pathname, paymentData, paymentChoice, terminal, clearPayment])
+  // The same for an online payment, but only on leaving /checkout: one found
+  // paid while the person is on another step is on its way there.
+  const lastPath = useRef(pathname)
+  useEffect(() => {
+    const left = lastPath.current.startsWith("/checkout") && !pathname.startsWith("/checkout")
+    lastPath.current = pathname
+    if (left && webPayment) clearWebPayment()
+  }, [pathname, webPayment, clearWebPayment])
+  // Leaving for Wallee's page still belongs to step 3, except on the way out
+  // of a failed payment's screen.
+  const leavingForWallee = webPayment?.phase === "starting"
+  const onlineResult = !!webPayment && (!leavingForWallee || webPayment.retry === true)
   const gateState = {
     pathname,
     hasOpenCheckout: !!openCheckout,
@@ -277,8 +296,8 @@ function WizardChrome({
     paymentChosen: !!paymentChoice,
     // A terminal payment holds the page from its first attempt on: Wallee
     // may close the checkout any time after the tap (ADR-0051).
-    committed: !!paymentData || !!terminal,
-    submitting,
+    committed: !!paymentData || !!terminal || onlineResult,
+    submitting: submitting || leavingForWallee,
   }
   // /checkout is step 3 until a payment card is chosen, then step 4 in
   // place (issue #750).
@@ -288,9 +307,15 @@ function WizardChrome({
   const reachable = reachableSteps({
     currentStep,
     canContinue,
-    completed: !!paymentData || terminal?.phase === "approved",
+    completed:
+      !!paymentData ||
+      terminal?.phase === "approved" ||
+      webPayment?.phase === "paid" ||
+      webPayment?.phase === "elsewhere",
     busy:
       submitting ||
+      // Until it is decided, a step back could end in paying twice.
+      (!!webPayment && webPayment.phase !== "failed") ||
       terminal?.phase === "processing" ||
       terminal?.phase === "checking",
   })
@@ -305,6 +330,7 @@ function WizardChrome({
     // for a card is stopped before anything else happens.
     if (currentStep === 3) {
       if (terminal) await abortTerminalPayment()
+      if (webPayment) clearWebPayment()
       setPaymentChoice(null)
     }
     if (!pathname.startsWith(to)) {

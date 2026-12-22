@@ -39,9 +39,10 @@ const bridgeStub = {
   },
 }
 let kioskMethods = ["rechnung", "monthly", "raisenow"]
+let webMethods = ["rechnung", "monthly", "raisenow"]
 vi.mock("@/lib/payment-config", () => ({
   get paymentMethodConfig() {
-    return { kiosk: kioskMethods, web: ["rechnung", "monthly", "raisenow"] }
+    return { kiosk: kioskMethods, web: webMethods }
   },
 }))
 vi.mock("@modules/lib/use-bridge", () => ({
@@ -63,6 +64,11 @@ vi.mock("@/components/checkout/step-checkout", () => ({
 // A badge session without a code masks the addresses (ACC-10); the mask
 // itself is `maskEmail`'s, tested in @oww/shared.
 let maskShown = false
+vi.mock("@/components/checkout/web-payment-result", () => ({
+  WebPaymentResult: ({ payment }: { payment: { phase: string } }) => (
+    <div data-testid="web-payment-result">{payment.phase}</div>
+  ),
+}))
 vi.mock("@/components/checkout/use-shown-email", () => ({
   useShownEmail: () => (email: string) => (maskShown ? `masked(${email})` : email),
 }))
@@ -154,6 +160,7 @@ beforeEach(() => {
   stepProps = null
   bridgeAvailable = false
   kioskMethods = ["rechnung", "monthly", "raisenow"]
+  webMethods = ["rechnung", "monthly", "raisenow"]
   bridgeStub.features = []
   delete (bridgeStub as { terminalPay?: unknown }).terminalPay
   paymentConfirmed = null
@@ -361,6 +368,44 @@ describe("Check Out route — commit (#750)", () => {
     )
     renderRoute()
     expect(finishSignedIn).toBe(false)
+  })
+
+  describe("online payment (ADR-0055)", () => {
+    it("is offered on a person's own device only", () => {
+      webMethods = ["rechnung", "wallee_web"]
+      mockUseWizardContext.mockReturnValue(ctx())
+      renderRoute()
+      expect(stepProps?.paymentMethods).toEqual(["rechnung", "wallee_web"])
+      cleanup()
+
+      // A badge session, which the server refuses.
+      mockUseWizardContext.mockReturnValue(ctx({ isTagIdentified: true }))
+      renderRoute()
+      expect(stepProps?.paymentMethods).toEqual(["rechnung"])
+      cleanup()
+
+      // Even if a kiosk were configured for it.
+      kioskMethods = ["rechnung", "wallee_web"]
+      mockUseWizardContext.mockReturnValue(ctx({ kiosk: true }))
+      renderRoute()
+      expect(stepProps?.paymentMethods).toEqual(["rechnung"])
+    })
+
+    it("keeps step 3 on the way out and shows the result on the way back", () => {
+      const at = (webPayment: object) => {
+        cleanup()
+        mockUseWizardContext.mockReturnValue(
+          ctx({ openCheckout: null, openCheckoutLoading: true, webPayment }),
+        )
+        renderRoute()
+        return screen.queryByTestId("web-payment-result")?.textContent
+      }
+      expect(at({ phase: "starting" })).toBeUndefined()
+      expect(at({ phase: "starting", retry: true })).toBe("starting")
+      // Before the visit is loaded, and long after it was closed.
+      expect(at({ phase: "checking" })).toBe("checking")
+      expect(at({ phase: "paid" })).toBe("paid")
+    })
   })
 
   describe("payment terminal (ADR-0051)", () => {
