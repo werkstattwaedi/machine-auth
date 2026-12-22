@@ -435,6 +435,12 @@ describe("Checkout update: payment method and terminal fields are server-only (#
     ["status", "awaiting_payment"],
     ["walleeTransactionId", 123],
     ["paymentMethod", "wallee_terminal"],
+    // Online payment (ADR-0055): an attempt says which transaction closes
+    // the visit, and at what price.
+    ["webAttempts", { "1": { reference: "P-web-x-1", amount: 0.01, transactionId: 1 } }],
+    ["webAttempts.1.transactionId", 1],
+    ["webAttemptCount", 7],
+    ["paymentMethod", "wallee_web"],
     ["paymentMethod", "rechnung"],
     // Cancelling goes through cancelVisit (#872), corrections through
     // correctCheckouts (ADR-0042).
@@ -478,6 +484,13 @@ describe("Checkout update: payment method and terminal fields are server-only (#
     await assertFails(
       updateDoc(doc(anonDb, "checkouts", "co-term3"), { terminalAttemptCount: 1 }),
     )
+    for (const fields of [
+      { webAttempts: { "1": { amount: 0.01, transactionId: 1 } } },
+      { webAttemptCount: 1 },
+      { paymentMethod: "wallee_web" },
+    ]) {
+      await assertFails(updateDoc(doc(anonDb, "checkouts", "co-term3"), fields))
+    }
   })
 
   it("owner can neither claim nor leave wallee_terminal on a closed checkout", async () => {

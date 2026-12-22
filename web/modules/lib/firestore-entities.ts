@@ -389,6 +389,15 @@ export interface CheckoutDoc extends AuditFields {
       persons?: CheckoutDoc["persons"]
     }
   > | null
+  /**
+   * Priced online attempts by number (ADR-0055), function-written. How a
+   * payment stands is `checkWebPayment`'s answer, never read from here.
+   */
+  webAttempts?: Record<
+    string,
+    { amount: number; reference: string; transactionId: number | null; createdAt: Timestamp }
+  >
+  webAttemptCount?: number
   cancelledAt?: Timestamp | null
   cancelledBy?: string | null
   cancellationReason?: string | null
@@ -478,9 +487,15 @@ export interface BillDoc extends AuditFields {
   pdfGeneratedAt?: Timestamp | null
   emailSentAt?: Timestamp | null
   paymentMethodConfirmationTime?: Timestamp | null
-  paymentMethodConfirmationSource?: "user" | "auto" | "terminal" | null
+  paymentMethodConfirmationSource?: "user" | "auto" | "terminal" | "online" | null
   walleeTransactionId?: number | null
   walleeReceiptText?: string | null
+  /** Attempts to pay this open bill online (ADR-0055), function-written. */
+  webAttempts?: Record<
+    string,
+    { amount: number; reference: string; transactionId: number | null; createdAt: Timestamp }
+  >
+  webAttemptCount?: number
   // The committed payment method and the document (ADR-0052). Missing on
   // bills minted before it — read them through the `@oww/shared` resolvers
   // (`isCollectedBeleg`, `billDocumentOf`), never directly. Mirrors
@@ -688,6 +703,15 @@ export interface GreetingRuleDoc extends GreetingRule, AuditFields {}
 
 /** Doc at `greeting_illustrations/{id}` (#872), written like the rules. */
 export interface GreetingIllustrationDoc extends GreetingIllustration, AuditFields {}
+
+/**
+ * Doc at `config/paymentImport`, function-written: up to when bank
+ * statements are imported. Only older bills can be paid online
+ * (`billOnlinePayability`). Absent before the first import.
+ */
+export interface PaymentImportDoc {
+  reconciledUntil?: Timestamp
+}
 
 export type ConfigDoc =
   | PricingConfigDoc

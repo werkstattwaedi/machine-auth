@@ -44,6 +44,7 @@ import type {
   MembershipDoc,
   MembershipInviteDoc,
   OperationsLogDoc,
+  PaymentImportDoc,
   PermissionDoc,
   PrintJobDoc,
   PriceListDoc,
@@ -318,6 +319,13 @@ export function catalogReferencesRef(
     "config",
     "catalog-references",
   ) as DocumentReference<CatalogReferencesDoc>
+}
+
+/** Typed handle to the singleton `config/paymentImport` document. */
+export function paymentImportRef(
+  db: Firestore,
+): DocumentReference<PaymentImportDoc> {
+  return doc(db, "config", "paymentImport") as DocumentReference<PaymentImportDoc>
 }
 
 /** Typed handle to the singleton `config/greetings` document (#872). */

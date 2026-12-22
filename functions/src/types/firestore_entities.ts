@@ -394,6 +394,13 @@ export interface CheckoutEntity {
   // The kiosk's report that the terminal approved an attempt, which moved
   // the checkout to "awaiting_payment" (#812). Deleted at close.
   terminalApproval?: TerminalApprovalEntity;
+  // --- Online payment on Wallee's page (ADR-0055). Server-only, admins
+  // included. ---
+  // Attempts `prepareWebPayment` priced, keyed by attempt number; settleable
+  // until the checkout closes, like the terminal's. Deleted at close.
+  webAttempts?: Record<string, WebAttemptEntity>;
+  // Last online attempt number handed out; only ever grows.
+  webAttemptCount?: number;
   // The Wallee transaction whose payment closed this checkout.
   walleeTransactionId?: number | null;
 }
@@ -432,6 +439,19 @@ export interface TerminalAttemptEntity {
   /** The principal that prepared it; stamped as `modifiedBy` on the close. */
   preparedBy: string;
   createdAt: Timestamp;
+}
+
+/**
+ * One priced online attempt (ADR-0055): a terminal attempt whose Wallee
+ * transaction we created ourselves, so its id is known from the start. Only
+ * that transaction settles it.
+ */
+export interface WebAttemptEntity extends TerminalAttemptEntity {
+  /**
+   * Null between storing the attempt and Wallee's answer, and for good when
+   * creating the transaction failed; nobody ever got a payment page then.
+   */
+  transactionId: number | null;
 }
 
 

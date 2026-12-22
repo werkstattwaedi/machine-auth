@@ -1108,6 +1108,50 @@ describe("cross-user: closed checkouts take no client writes", () => {
     )
   })
 
+  // ADR-0055: an online attempt names the transaction that may close the
+  // visit and its price, so no client writes it — not even an admin.
+  it("denies everybody writing online payment fields on a checkout", async () => {
+    await seedOpenCheckout("co1", "alice")
+    const forged = [
+      { webAttempts: { "1": { reference: "P-web-co1-1", amount: 0.05, transactionId: 1 } } },
+      { webAttemptCount: 1 },
+      { paymentMethod: "wallee_web" },
+    ]
+    const sessions = {
+      alice: authedDb("alice"),
+      bob: authedDb("bob"),
+      "tag-tap as alice": tagSessionDb("alice"),
+      "tag-tap as bob": tagSessionDb("bob"),
+      anonymous: anonAuthDb("anon-x"),
+      admin: adminDb(),
+    }
+    for (const [who, db] of Object.entries(sessions)) {
+      for (const fields of forged) {
+        await assertCrossUserDenied(
+          `checkouts/{id} ${Object.keys(fields)[0]} writable by ${who}`,
+          "firestore.rules:checkouts update",
+          () => updateDoc(doc(db, "checkouts", "co1"), fields),
+        )
+      }
+    }
+  })
+
+  it("still lets an admin edit a checkout with an online attempt", async () => {
+    await seedClosedCheckout("co1", "alice", { paymentMethod: "wallee_web", webAttemptCount: 1 })
+    await assertSucceeds(
+      updateDoc(doc(adminDb(), "checkouts", "co1"), { notes: "nachgeprüft" }),
+    )
+  })
+
+  it("denies bob reading alice's visit with an online attempt", async () => {
+    await seedClosedCheckout("co1", "alice", { webAttempts: { "1": { amount: 25 } } })
+    await assertCrossUserDenied(
+      "checkouts/{id} webAttempts read leaked to non-owner",
+      "firestore.rules:checkouts read",
+      () => getDoc(doc(authedDb("bob"), "checkouts", "co1")),
+    )
+  })
+
   it("denies the creating anonymous session relabelling its terminal-paid checkout", async () => {
     await seedClosedCheckout("co-anon", null, {
       firebaseUid: "anon-x",
@@ -1320,6 +1364,29 @@ describe("cross-user: bills", () => {
           amount: 0,
         }),
     )
+  })
+
+  it("denies everybody writing online payment fields on a bill (ADR-0055)", async () => {
+    await seedBill("b1", "alice")
+    const sessions = {
+      alice: authedDb("alice"),
+      bob: authedDb("bob"),
+      anonymous: anonAuthDb("anon-x"),
+      admin: adminDb(),
+    }
+    for (const [who, db] of Object.entries(sessions)) {
+      for (const fields of [
+        { webAttempts: { "1": { reference: "P-bill-b1-1", amount: 0.05, transactionId: 1 } } },
+        { webAttemptCount: 1 },
+        { paidVia: "wallee_web" },
+      ]) {
+        await assertCrossUserDenied(
+          `bills/{id} ${Object.keys(fields)[0]} writable by ${who}`,
+          "firestore.rules:bills write",
+          () => updateDoc(doc(db, "bills", "b1"), fields),
+        )
+      }
+    }
   })
 
   // Positive carve-outs

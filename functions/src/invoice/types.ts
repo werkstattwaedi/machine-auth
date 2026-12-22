@@ -33,10 +33,22 @@ export type BillSource = "checkout" | "membership-renewal";
  * Who committed a bill's payment method: the person (`user`), the server
  * on nobody's word (`auto`: a CHF 0 bill, the monthly Sammelrechnung, a
  * renewal invoice, a correction, and — before #757 — the overnight job),
- * or the payment terminal's confirmed payment (`terminal`, ADR-0051 — the
- * bill is born paid).
+ * or a payment Wallee confirmed, at the terminal (`terminal`, ADR-0051) or
+ * on its payment page (`online`, ADR-0055) — the bill is born paid then.
  */
-export type BillAckSource = "user" | "auto" | "terminal";
+export type BillAckSource = "user" | "auto" | "terminal" | "online";
+
+/** One attempt to pay an existing bill on Wallee's page (ADR-0055). */
+export interface BillWebAttempt {
+  reference: string;
+  /** CHF, the amount of the transaction. */
+  amount: number;
+  /** The transaction we created; null until Wallee answered. */
+  transactionId: number | null;
+  createdAt: Timestamp;
+  /** The principal that prepared it. */
+  preparedBy: string;
+}
 
 export interface BillEntity {
   userId: DocumentReference;
@@ -58,20 +70,24 @@ export interface BillEntity {
   emailSkippedReason?: "no-recipient" | null;
   // The "I'll pay this" ack (BillAckSource). Server-only, written when the
   // bill is minted — by the close (source: "user"), a Wallee-confirmed
-  // terminal payment ("terminal") or the server itself ("auto"). The email
+  // payment ("terminal", "online") or the server itself ("auto"). The email
   // and membership-activation triggers key off a bill born committed
   // (`isCommittedAtClose`), or off this transitioning from null to set on
   // a legacy bill nobody committed.
   paymentMethodConfirmationTime: Timestamp | null;
   paymentMethodConfirmationSource: BillAckSource | null;
-  // The Wallee transaction that paid the bill at the terminal, and the
-  // cardholder receipt text Wallee rendered for it (masked card number,
-  // auth code — printed on the Quittung), and what was paid with ("Visa",
-  // "TWINT"; null when Wallee didn't say). Server-only; null otherwise and
-  // on legacy docs (absent).
+  // The Wallee transaction that paid the bill, the cardholder receipt text
+  // Wallee rendered for a terminal payment (masked card number, auth code —
+  // printed on the Quittung), and what was paid with ("Visa", "TWINT"; null
+  // when Wallee didn't say). Server-only; null otherwise and on legacy docs
+  // (absent).
   walleeTransactionId?: number | null;
   walleeReceiptText?: string | null;
   walleePaymentBrand?: string | null;
+  // Attempts to pay this open bill online (ADR-0055), keyed by attempt
+  // number, and the last number handed out. Server-only.
+  webAttempts?: Record<string, BillWebAttempt>;
+  webAttemptCount?: number;
   // The committed payment method (ADR-0052): null until committed, and for
   // a CHF 0 bill. What the bill does follows from its PAYMENT_METHOD_INFO
   // properties — an aggregated method makes it a Beleg for the
@@ -189,7 +205,7 @@ export interface InvoiceData {
   paidVia?: PaidVia | null;
   /** Wallee's cardholder receipt of a terminal payment (bill `walleeReceiptText`). */
   terminalReceiptText?: string | null;
-  /** What a terminal payment was made with (bill `walleePaymentBrand`). */
+  /** What a Wallee payment was made with (bill `walleePaymentBrand`). */
   terminalPaymentBrand?: string | null;
   /**
    * The bill's committed payment method; null for a CHF 0 bill and a
