@@ -674,6 +674,17 @@ describe("BridgeNfcRouter — kiosk check-in switch rules (issue #732)", () => {
   })
 })
 
+/** A promise answered by hand. */
+function deferred() {
+  let resolve!: (value: unknown) => void
+  let reject!: (error: Error) => void
+  const promise = new Promise<unknown>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
 describe("a tap whose lookup is answered later than something else happens", () => {
   const replace = vi.fn()
   const greeted = {
@@ -731,9 +742,88 @@ describe("a tap whose lookup is answered later than something else happens", () 
     expect(mockNavigate).not.toHaveBeenCalled()
   })
 
-  it("during the reset of that very badge: nothing", async () => {
+  // Their visit was cancelled, or somebody chose "Neuer Checkout".
+  it.each([[{}], [{ cancelledHint: true }]])(
+    "during any other reset their own badge is a new tap: %o",
+    async (hints) => {
+      holderTokenId = "t1"
+      announceReset(hints)
+      holderTokenId = null
+      render(<BridgeNfcRouter />)
+      tap(TAG_URL)
+      await vi.waitFor(() =>
+        expect(replace).toHaveBeenCalledExactlyOnceWith(
+          "/checkin?kiosk=&picc=PICC1&cmac=CMAC1",
+        ),
+      )
+    },
+  )
+
+  describe("two badges in a row", () => {
+    /** Taps P1, then P2; both lookups are answered by hand. */
+    const twoTaps = () => {
+      const lookups: Record<string, ReturnType<typeof deferred>> = {
+        P1: deferred(),
+        P2: deferred(),
+      }
+      mockProbeTag.mockImplementation(
+        ({ picc }: { picc: string }) => lookups[picc].promise,
+      )
+      render(<BridgeNfcRouter />)
+      for (const picc of ["P1", "P2"]) {
+        tap(`https://id.example.ch/?picc=${picc}&cmac=C`)
+      }
+      return lookups
+    }
+    const known = (tokenId: string) => ({ data: { tokenId, registered: true } })
+
+    it("the later tap wins, though answered first", async () => {
+      mockSessionState.mockReturnValue({ ...PRISTINE, identified: true })
+      const { P1, P2 } = twoTaps()
+      P2.resolve(known("t2"))
+      await settle()
+      P1.resolve(known("t1"))
+      await settle()
+      expect(replace).toHaveBeenCalledExactlyOnceWith(
+        "/checkin?kiosk=&picc=P2&cmac=C",
+      )
+    })
+
+    it("the later tap wins while the first one's hand-off still runs", async () => {
+      mockSessionState.mockReturnValue({ ...greeted, autoStartPending: true })
+      const started = deferred()
+      mockStartPendingVisit.mockReturnValue(started.promise)
+      const { P1, P2 } = twoTaps()
+      P1.resolve(known("t1"))
+      await settle()
+      P2.resolve(known("t2"))
+      await settle()
+      started.resolve("Andrea")
+      await settle()
+      expect(replace).toHaveBeenCalledExactlyOnceWith(
+        "/checkin?kiosk=&picc=P2&cmac=C&started=Andrea&wall=",
+      )
+    })
+
+    it("a later tap that can't be read leaves the first one to it", async () => {
+      mockSessionState.mockReturnValue({ ...PRISTINE, identified: true })
+      const { P1, P2 } = twoTaps()
+      P2.reject(new Error("unreadable"))
+      await settle()
+      P1.resolve(known("t1"))
+      await settle()
+      expect(replace).toHaveBeenCalledExactlyOnceWith(
+        "/checkin?kiosk=&picc=P1&cmac=C",
+      )
+    })
+  })
+
+  it.each([
+    [{ triedHint: "Andrea" }],
+    [{ startedHint: "Andrea" }],
+  ])("during the reset after their own %o: nothing", async (hints) => {
     holderTokenId = "t1"
-    announceReset({ triedHint: "Andrea" })
+    announceReset(hints)
     holderTokenId = null
     render(<BridgeNfcRouter />)
     tap(TAG_URL)

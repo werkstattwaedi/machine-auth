@@ -12,6 +12,7 @@ import {
 } from "firebase/auth"
 import { useFunctions, useFirebaseAuth } from "./firebase-context"
 import { resolveBridgeBearer } from "./use-bridge"
+import { settlesWithin } from "./settles-within"
 import { rpcCallable } from "./rpc"
 import type { KioskGreeting } from "@oww/shared"
 
@@ -140,6 +141,17 @@ export function subscribeKioskSession(listener: () => void): () => void {
 }
 
 /**
+ * The kiosk's sign-ins, one after the other (never rejects). Firebase makes
+ * whichever finishes last the current user: a slow one overtaken by the next
+ * person's would leave that person on screen and the first one signed in.
+ */
+let signIns: Promise<void> = Promise.resolve()
+
+/** How long the next sign-in waits for one that hangs. It must not overtake
+ * it, so after that it gives up — a badge tap with a fresh page. */
+export const SIGN_IN_WAIT_MS = 4_000
+
+/**
  * Sign into Firebase with a kiosk custom token (synthetic uid + `actsAs`
  * claim) and publish the session to every useTokenAuth consumer.
  *
@@ -157,16 +169,29 @@ export async function establishKioskSession(
   tokenUser: TokenUser,
   isCurrent: () => boolean = () => true
 ): Promise<void> {
-  const before = kioskTokenUser
-  await setPersistence(auth, inMemoryPersistence)
-  if (!isCurrent()) return
-  await signInWithCustomToken(auth, customToken)
-  if (!isCurrent()) {
-    // Nobody may stay signed in unseen — unless a newer session is there.
-    if (kioskTokenUser === before) await firebaseSignOut(auth)
-    return
+  const previous = signIns
+  let begun = false
+  let withdrawn = false
+  const turn = previous.then(async () => {
+    if (withdrawn || !isCurrent()) return
+    begun = true
+    await setPersistence(auth, inMemoryPersistence)
+    if (!isCurrent()) return
+    await signInWithCustomToken(auth, customToken)
+    if (!isCurrent()) {
+      // Nobody may stay signed in unseen, nor another person be shown.
+      publishKioskSession(null)
+      await firebaseSignOut(auth)
+      return
+    }
+    publishKioskSession(tokenUser)
+  })
+  signIns = turn.catch(() => {})
+  if (!(await settlesWithin(previous, SIGN_IN_WAIT_MS)) && !begun) {
+    withdrawn = true
+    throw new Error("Eine frühere Anmeldung hängt noch. Bitte nochmals versuchen.")
   }
-  publishKioskSession(tokenUser)
+  await turn
 }
 
 /**
@@ -212,9 +237,19 @@ export function useTokenAuth(
     setError(null)
 
     let cancelled = false
+    let reloading = false
 
     ;(async () => {
       try {
+        // Before the check, which uses the tap up: should an earlier sign-in
+        // hang, a fresh page can still make this very tap, without it.
+        if (!(await settlesWithin(signIns, SIGN_IN_WAIT_MS))) {
+          if (cancelled) return
+          reloading = true
+          window.location.reload()
+          return
+        }
+        if (cancelled) return
         const cacheKey = `${picc}|${cmac}`
         let pending = inflightVerifyByKey.get(cacheKey)
         if (!pending) {
@@ -289,7 +324,7 @@ export function useTokenAuth(
         const msg = err instanceof Error ? err.message : "Tag-Verifizierung fehlgeschlagen"
         setError(msg)
       } finally {
-        if (!cancelled) setLoading(false)
+        if (!cancelled && !reloading) setLoading(false)
       }
     })()
 
