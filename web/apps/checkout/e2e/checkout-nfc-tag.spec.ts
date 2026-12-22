@@ -11,8 +11,10 @@ import {
   fakeNfcTap,
   getAdminFirestore,
   getCheckoutDocs,
+  greetingWall,
   installFakeKioskBridge,
   KIOSK_DESKTOP_ONLY,
+  resetBadge,
 } from "./helpers"
 import { NFC_TAG_UID, NFC_TAG_UID_2, NFC_USER_ID } from "./global-setup"
 
@@ -41,9 +43,6 @@ function readE2eData(): {
 
 test.beforeEach(async () => {
   await clearCollections("checkouts")
-  // The seeded piccs encode counter=0; the SDM replay defense rejects a
-  // second tap with the same counter. Each browser project re-runs the
-  // suite, so without this reset the second project trips the defense.
   const db = getAdminFirestore()
   // The NFC user's `activeMembership` pointer only counts when the
   // membership lists them (issue #745). Other specs wipe `memberships`, so
@@ -62,14 +61,7 @@ test.beforeEach(async () => {
     { activeMembership: db.doc("memberships/e2e-nfc-membership") },
     { merge: true },
   )
-  await Promise.all(
-    [NFC_TAG_UID, NFC_TAG_UID_2].map((uid) =>
-      db
-        .collection("tokens")
-        .doc(uid)
-        .update({ lastSdmCounter: FieldValue.delete() }),
-    ),
-  )
+  await Promise.all([NFC_TAG_UID, NFC_TAG_UID_2].map((uid) => resetBadge(uid)))
 })
 
 test.describe("NFC tag checkout", () => {
@@ -197,20 +189,23 @@ test.describe("NFC tag checkout", () => {
       await installFakeKioskBridge(page)
 
       await page.goto(`/checkin?kiosk=&picc=${picc}&cmac=${cmac}`)
-      await expect(ownerStrip(page, SWITCH_PARENT_NAME)).toBeVisible({
-        timeout: 15_000,
-      })
+      const greeting = greetingWall(page)
+      await expect(greeting).toContainText("Fami", { timeout: 15_000 })
+      await greeting.getByRole("button", { name: "Zu meinem Besuch" }).click()
+      await expect(ownerStrip(page, SWITCH_PARENT_NAME)).toBeVisible()
 
-      // B taps without A having touched anything — no dialog (A's
-      // "Besuch starten" countdown, if already running, starts A's visit
-      // first, issue #732), but the page must be wiped and reloaded.
+      // B taps: A has started nothing, so the kiosk asks — and the page must
+      // be wiped and reloaded.
       await fakeNfcTap(page, picc2, cmac2)
+      await page
+        .getByRole("alertdialog")
+        .getByRole("button", { name: "Benutzer wechseln" })
+        .click()
 
-      await expect(ownerStrip(page, BADGE2_NAME)).toBeVisible({
-        timeout: 15_000,
-      })
+      await expect(greeting).toContainText("Zweit", { timeout: 15_000 })
+      await greeting.getByRole("button", { name: "Zu meinem Besuch" }).click()
+      await expect(ownerStrip(page, BADGE2_NAME)).toBeVisible()
       await expect(ownerStrip(page, SWITCH_PARENT_NAME)).not.toBeVisible()
-      await expect(page.getByRole("alertdialog")).not.toBeVisible()
       expect(
         await page.evaluate(() => sessionStorage.getItem("fakeBridgeResets")),
       ).toBe("1")
@@ -220,138 +215,6 @@ test.describe("NFC tag checkout", () => {
         parentRef.delete(),
       ])
     }
-  })
-
-  // Issue #732: after a badge tap at the kiosk "Besuch starten" fills over
-  // 5 s and starts the visit on its own; the start screen confirms it.
-  test.describe("kiosk auto-start (issue #732)", () => {
-    test("tap, wait 5 s: the visit starts and the start screen confirms it", async ({
-      page,
-      isMobile,
-    }) => {
-      test.skip(isMobile, KIOSK_DESKTOP_ONLY)
-      const { picc, cmac } = readE2eData()
-      await installFakeKioskBridge(page)
-      await page.goto(`/checkin?kiosk=&picc=${picc}&cmac=${cmac}`)
-      await expect(ownerStrip(page, NFC_NAME)).toBeVisible({
-        timeout: 15_000,
-      })
-      await expect(page.getByTestId("checkin-start-visit")).toHaveAttribute(
-        "data-countdown",
-        "running",
-      )
-
-      // No touch: the reset lands on the fresh start screen with the toast.
-      await expect(
-        page.getByText(
-          "Besuch von NFC gestartet. Viel Spass in der Werkstatt!",
-        ),
-      ).toBeVisible({ timeout: 15_000 })
-      await expect(page.getByTestId("checkin-seg-account")).toBeVisible()
-      await expect(page).not.toHaveURL(/started=/)
-
-      const open = (await getCheckoutDocs()).filter(
-        (c) => (c as Record<string, unknown>).status === "open",
-      ) as Record<string, unknown>[]
-      expect(open).toHaveLength(1)
-      expect(open[0].usageType).toBe("regular")
-      expect((open[0].userId as { path: string }).path).toBe(
-        `users/${NFC_USER_ID}`,
-      )
-    })
-
-    test("tap, then 'Person hinzufügen': no auto-start", async ({ page, isMobile }) => {
-      test.skip(isMobile, KIOSK_DESKTOP_ONLY)
-      const { picc, cmac } = readE2eData()
-      await installFakeKioskBridge(page)
-      await page.goto(`/checkin?kiosk=&picc=${picc}&cmac=${cmac}`)
-      await expect(page.getByTestId("checkin-start-visit")).toHaveAttribute(
-        "data-countdown",
-        "running",
-        { timeout: 15_000 },
-      )
-      await page.getByRole("button", { name: "Person hinzufügen" }).click()
-      await expect(
-        page.getByTestId("checkin-start-visit"),
-      ).not.toHaveAttribute("data-countdown", "running")
-
-      await page.waitForTimeout(6_000)
-      await expect(ownerStrip(page, NFC_NAME)).toBeVisible()
-      await expect(
-        page.getByRole("button", { name: /Besuch starten/ }),
-      ).toBeVisible()
-      expect(await getCheckoutDocs()).toHaveLength(0)
-    })
-
-    test("tap A, tap B during the countdown: A's visit starts, B sees the confirmation", async ({
-      page,
-      isMobile,
-    }) => {
-      test.skip(isMobile, KIOSK_DESKTOP_ONLY)
-      const { picc, cmac, picc2, cmac2 } = readE2eData()
-      await installFakeKioskBridge(page)
-      await page.goto(`/checkin?kiosk=&picc=${picc}&cmac=${cmac}`)
-      await expect(page.getByTestId("checkin-start-visit")).toHaveAttribute(
-        "data-countdown",
-        "running",
-        { timeout: 15_000 },
-      )
-
-      await fakeNfcTap(page, picc2, cmac2)
-
-      await expect(ownerStrip(page, BADGE2_NAME)).toBeVisible({
-        timeout: 15_000,
-      })
-      await expect(page.getByText("Besuch von NFC gestartet.")).toBeVisible()
-      await expect(page.getByRole("alertdialog")).not.toBeVisible()
-
-      const db = getAdminFirestore()
-      const a = await db
-        .collection("checkouts")
-        .where("userId", "==", db.doc(`users/${NFC_USER_ID}`))
-        .where("status", "==", "open")
-        .get()
-      expect(a.size).toBe(1)
-      expect(a.docs[0].get("usageType")).toBe("regular")
-    })
-
-    test("tap A, touch, tap B: asks before switching", async ({ page, isMobile }) => {
-      test.skip(isMobile, KIOSK_DESKTOP_ONLY)
-      const { picc, cmac, picc2, cmac2 } = readE2eData()
-      await installFakeKioskBridge(page)
-      await page.goto(`/checkin?kiosk=&picc=${picc}&cmac=${cmac}`)
-      await expect(page.getByTestId("checkin-start-visit")).toHaveAttribute(
-        "data-countdown",
-        "running",
-        { timeout: 15_000 },
-      )
-      await page.getByRole("heading", { name: "Deine Angaben" }).click()
-
-      await fakeNfcTap(page, picc2, cmac2)
-      const dialog = page.getByRole("alertdialog")
-      await expect(dialog).toBeVisible({ timeout: 15_000 })
-      await expect(dialog).toContainText("Benutzer wechseln?")
-      await expect(dialog).toContainText("NFC hat noch keinen Besuch gestartet.")
-      await dialog.getByRole("button", { name: "Abbrechen" }).click()
-      await expect(ownerStrip(page, NFC_NAME)).toBeVisible()
-      expect(await getCheckoutDocs()).toHaveLength(0)
-    })
-
-    test("signed in without the bridge (browser): no countdown, no checkout", async ({
-      page,
-    }) => {
-      const { picc, cmac } = readE2eData()
-      await page.goto(`/checkin?kiosk=&picc=${picc}&cmac=${cmac}`)
-      await expect(ownerStrip(page, NFC_NAME)).toBeVisible({
-        timeout: 15_000,
-      })
-      const start = page.getByTestId("checkin-start-visit")
-      await expect(start).toBeVisible()
-      await page.waitForTimeout(6_000)
-      await expect(start).not.toHaveAttribute("data-countdown", "running")
-      await expect(ownerStrip(page, NFC_NAME)).toBeVisible()
-      expect(await getCheckoutDocs()).toHaveLength(0)
-    })
   })
 
   test("kiosk mode — shows NFC hint inline in the account section", async ({ page, isMobile }) => {

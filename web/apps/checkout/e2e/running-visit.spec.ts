@@ -8,7 +8,7 @@
  */
 
 import { test, expect, type Page } from "@playwright/test"
-import { FieldValue, Timestamp } from "firebase-admin/firestore"
+import { Timestamp } from "firebase-admin/firestore"
 import { readFileSync } from "fs"
 import path from "path"
 import { fileURLToPath } from "url"
@@ -19,6 +19,7 @@ import {
   getBillDocs,
   installFakeKioskBridge,
   KIOSK_DESKTOP_ONLY,
+  resetBadge,
   waitForLoginCode,
 } from "./helpers"
 import { AUTH_USER_EMAIL, NFC_TAG_UID, NFC_USER_ID } from "./global-setup"
@@ -105,10 +106,7 @@ const step = (page: Page, name: string) =>
 test.beforeEach(async () => {
   await clearCheckoutsDeep()
   await clearCollections("bills", "loginCodes")
-  // The seeded picc encodes counter=0; reset the SDM replay defense.
-  await getAdminFirestore()
-    .doc(`tokens/${NFC_TAG_UID}`)
-    .update({ lastSdmCounter: FieldValue.delete() })
+  await resetBadge(NFC_TAG_UID)
 })
 
 test.afterEach(() => clearCheckoutsDeep())

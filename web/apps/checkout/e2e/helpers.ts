@@ -656,8 +656,8 @@ export async function installFakeKioskBridge(
     const listeners: ((e: { physicalUid: string; url?: string }) => void)[] =
       []
     const w = window as unknown as Record<string, unknown>
-    // Screenshot hook: the "Besuch starten" countdown renders a fixed fill
-    // and never fires (use-auto-start-countdown.ts).
+    // Screenshot hook: the greeting's countdown renders a fixed fill and
+    // never fires (use-auto-start-countdown.ts).
     if (freeze) w.__OWW_FREEZE_AUTO_START__ = true
     w.__fakeNfcTap = (url: string) =>
       listeners.forEach((cb) => cb({ physicalUid: "fake", url }))
@@ -680,6 +680,33 @@ export async function installFakeKioskBridge(
       },
     }
   }, opts.freezeAutoStart ?? false)
+}
+
+/**
+ * Makes the seeded tap of a badge usable (again): it encodes counter=0, which
+ * the SDM replay defense takes only once. An ordinary badge, greeted a day
+ * ago, or one that never was (KIO-37).
+ */
+export async function resetBadge(
+  tagUid: string,
+  { firstTap = false }: { firstTap?: boolean } = {},
+) {
+  await getAdminFirestore()
+    .doc(`tokens/${tagUid}`)
+    .update({
+      lastSdmCounter: FieldValue.delete(),
+      firstGreetedAt: firstTap
+        ? FieldValue.delete()
+        : Timestamp.fromMillis(Date.now() - 24 * 3600 * 1000),
+    })
+}
+
+/** The greeting screen (#872), once a phase of its wall has come. */
+export function greetingWall(
+  page: import("@playwright/test").Page,
+  phase = "greeting",
+) {
+  return page.locator(`[data-testid="greeting-wall"][data-phase="${phase}"]`)
 }
 
 /** Delivers a badge tap to the fake kiosk bridge (installFakeKioskBridge). */
