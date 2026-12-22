@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * VisitRoute — the wizard's "Kosten" step. Regression coverage for issue
+ * VisitRoute — the wizard's "Material" step. Regression coverage for issue
  * #362: buying a membership during an open visit must NOT hide the workshop
  * selectors. The `membershipOnly` gate used to flip true whenever the cart
  * held a membership SKU and no material line items — but a visitor who had
@@ -526,9 +526,9 @@ describe("VisitRoute — (×) on a block with tracked machine usage (issue #657)
 
 describe("VisitRoute — continue-gating on field errors", () => {
   const continueBtn = () =>
-    screen.getByRole("button", { name: /Zum Checkout/ }) as HTMLButtonElement
+    screen.getByRole("button", { name: /Zum Check Out/ }) as HTMLButtonElement
 
-  it("disables 'Zum Checkout' while a workshop reports an unparseable field, re-enables when fixed", async () => {
+  it("disables 'Zum Check Out' while a workshop reports an unparseable field, re-enables when fixed", async () => {
     renderVisit({ workshopsVisited: ["makerspace"] })
     expect(continueBtn().disabled).toBe(false)
 

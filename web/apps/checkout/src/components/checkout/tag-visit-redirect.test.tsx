@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * TagVisitRedirect — forwards a tag-identified user with an open checkout
- * from /checkin to /visit (or /checkout when stale), mirroring the "/"
- * dispatcher for the kiosk's direct-to-/checkin tap path:
+ * TagVisitRedirect — a person identified on /checkin with an open checkout
+ * (CHK-60, KIO-34): one from an earlier day goes on to /checkout, today's
+ * stays on /checkin.
  *   - waits for the open-checkout query to resolve before deciding
- *   - decides once per identified user: a checkout created LATER on this
- *     terminal ("Besuch starten") must not trigger a bounce
+ *   - decides once per identified user, so a later deliberate way back to
+ *     /checkin isn't bounced
  *   - preserves picc/cmac/kiosk on the redirect
  */
 
@@ -36,7 +36,6 @@ afterEach(() => {
 
 function ctx(overrides: Record<string, unknown> = {}) {
   return {
-    isTagIdentified: true,
     identifiedUserRef: { id: "user-1" },
     openCheckout: null,
     openCheckoutLoading: false,
@@ -51,30 +50,26 @@ function todayCheckout(id = "co-1") {
   return { id, created: { toDate: () => new Date() } }
 }
 
+function staleCheckout(id = "co-1") {
+  const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000)
+  return { id, created: { toDate: () => twoDaysAgo } }
+}
+
 describe("TagVisitRedirect", () => {
-  it("forwards to /visit when the tag user has an open checkout from today", () => {
-    mockUseWizardContext.mockReturnValue(
-      ctx({ openCheckout: todayCheckout() }),
-    )
+  it("keeps a person with an open checkout from today on /checkin", () => {
+    mockUseWizardContext.mockReturnValue(ctx({ openCheckout: todayCheckout() }))
     render(<TagVisitRedirect />)
-    expect(mockNavigate).toHaveBeenCalledWith({
-      to: "/visit",
-      search: { picc: "P1", cmac: "C1", kiosk: "" },
-      replace: true,
-    })
+    expect(mockNavigate).not.toHaveBeenCalled()
   })
 
   it("forwards to /checkout when the open checkout is stale", () => {
-    const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000)
-    mockUseWizardContext.mockReturnValue(
-      ctx({
-        openCheckout: { id: "co-1", created: { toDate: () => twoDaysAgo } },
-      }),
-    )
+    mockUseWizardContext.mockReturnValue(ctx({ openCheckout: staleCheckout() }))
     render(<TagVisitRedirect />)
-    expect(mockNavigate).toHaveBeenCalledWith(
-      expect.objectContaining({ to: "/checkout" }),
-    )
+    expect(mockNavigate).toHaveBeenCalledWith({
+      to: "/checkout",
+      search: { picc: "P1", cmac: "C1", kiosk: "" },
+      replace: true,
+    })
   })
 
   it("waits while the open-checkout query is still loading", () => {
@@ -85,38 +80,30 @@ describe("TagVisitRedirect", () => {
     expect(mockNavigate).not.toHaveBeenCalled()
 
     // Query resolves WITH a checkout — now it forwards.
-    mockUseWizardContext.mockReturnValue(
-      ctx({ openCheckout: todayCheckout(), openCheckoutLoading: false }),
-    )
+    mockUseWizardContext.mockReturnValue(ctx({ openCheckout: staleCheckout() }))
     rerender(<TagVisitRedirect />)
     expect(mockNavigate).toHaveBeenCalledOnce()
   })
 
-  it("never fires for a checkout created after the decision (Besuch starten)", () => {
-    // First resolution: no open checkout → decision latched as "stay".
-    mockUseWizardContext.mockReturnValue(ctx({ openCheckout: null }))
+  it("lets the person go back to /checkin after the redirect", () => {
+    mockUseWizardContext.mockReturnValue(ctx({ openCheckout: staleCheckout() }))
     const { rerender } = render(<TagVisitRedirect />)
-    expect(mockNavigate).not.toHaveBeenCalled()
-
-    // The user creates a checkout on this terminal — no bounce.
-    mockUseWizardContext.mockReturnValue(
-      ctx({ openCheckout: todayCheckout("co-new") }),
-    )
+    mockPathname = "/checkout"
     rerender(<TagVisitRedirect />)
-    expect(mockNavigate).not.toHaveBeenCalled()
+    mockPathname = "/checkin"
+    rerender(<TagVisitRedirect />)
+    expect(mockNavigate).toHaveBeenCalledOnce()
   })
 
   it("redirects again when a different badge identifies a new user", () => {
-    mockUseWizardContext.mockReturnValue(
-      ctx({ openCheckout: todayCheckout() }),
-    )
+    mockUseWizardContext.mockReturnValue(ctx({ openCheckout: staleCheckout() }))
     const { rerender } = render(<TagVisitRedirect />)
     expect(mockNavigate).toHaveBeenCalledTimes(1)
 
     mockUseWizardContext.mockReturnValue(
       ctx({
         identifiedUserRef: { id: "user-2" },
-        openCheckout: todayCheckout("co-2"),
+        openCheckout: staleCheckout("co-2"),
       }),
     )
     rerender(<TagVisitRedirect />)
@@ -125,11 +112,7 @@ describe("TagVisitRedirect", () => {
 
   it("does nothing for anonymous sessions", () => {
     mockUseWizardContext.mockReturnValue(
-      ctx({
-        isTagIdentified: false,
-        identifiedUserRef: null,
-        openCheckout: todayCheckout(),
-      }),
+      ctx({ identifiedUserRef: null, openCheckout: staleCheckout() }),
     )
     render(<TagVisitRedirect />)
     expect(mockNavigate).not.toHaveBeenCalled()
@@ -137,9 +120,7 @@ describe("TagVisitRedirect", () => {
 
   it("does not navigate when already past /checkin", () => {
     mockPathname = "/visit"
-    mockUseWizardContext.mockReturnValue(
-      ctx({ openCheckout: todayCheckout() }),
-    )
+    mockUseWizardContext.mockReturnValue(ctx({ openCheckout: staleCheckout() }))
     render(<TagVisitRedirect />)
     expect(mockNavigate).not.toHaveBeenCalled()
   })

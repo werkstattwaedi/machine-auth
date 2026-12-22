@@ -16,6 +16,7 @@ import { closeCheckoutAndGetPaymentHandler } from "./close_checkout_and_get_paym
 import { prepareTerminalPaymentHandler, reportTerminalApprovalHandler } from "./terminal_payment";
 import { adminMarkBillsPaidHandler } from "./mark_bills_paid";
 import { correctCheckoutsHandler } from "./correct_checkouts";
+import { cancelVisitHandler } from "../checkout/cancel_visit";
 import { addBadgeToCheckoutHandler } from "../badge/purchase";
 import { diversificationMasterKey } from "../config/tag-secrets";
 
@@ -31,6 +32,8 @@ const HANDLERS: Record<string, RpcHandler> = {
   prepareTerminalPayment: prepareTerminalPaymentHandler,
   // The terminal approved: parks the checkout until Wallee confirms (#812).
   reportTerminalApproval: reportTerminalApprovalHandler,
+  // The person cancels their own visit with nothing recorded (#872).
+  cancelVisit: cancelVisitHandler,
   adminMarkBillsPaid: adminMarkBillsPaidHandler,
   correctCheckouts: correctCheckoutsHandler,
 

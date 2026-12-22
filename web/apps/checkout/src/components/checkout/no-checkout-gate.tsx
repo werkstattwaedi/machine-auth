@@ -28,7 +28,7 @@ interface NoCheckoutGateProps {
  * forward path.
  */
 export function NoCheckoutGate({
-  description = "Du hast aktuell keinen offenen Besuch. Bitte zuerst einchecken, um diese Seite zu nutzen.",
+  description = "Du hast aktuell keinen offenen Besuch. Starte zuerst einen Besuch, um diese Seite zu nutzen.",
 }: NoCheckoutGateProps) {
   const navigate = useNavigate()
   const { kiosk } = useWizardContext()
@@ -51,7 +51,7 @@ export function NoCheckoutGate({
               })
             }
           >
-            Zum Check-In
+            Besuch starten
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

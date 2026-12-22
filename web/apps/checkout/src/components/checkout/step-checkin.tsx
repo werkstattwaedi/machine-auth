@@ -1,7 +1,7 @@
 // Copyright Offene Werkstatt Wädenswil
 // SPDX-License-Identifier: MIT
 
-import { useState, useMemo, useCallback, useEffect } from "react"
+import { useState, useMemo, useCallback, useEffect, type Ref } from "react"
 import { Checkbox } from "@modules/components/ui/checkbox"
 import {
   PersonCard,
@@ -29,7 +29,8 @@ import { personEntryFee } from "@oww/shared"
 import type { PricingConfig } from "@modules/lib/workshop-config"
 import { validatePerson } from "./validation"
 import { cn } from "@modules/lib/utils"
-import { useAutoStartCountdown } from "./use-auto-start-countdown"
+import { CancelVisitButton } from "./cancel-visit-button"
+import { useStepForward } from "./step-nav-context"
 import type { PricedPerson } from "./same-day-waiver"
 
 interface StepCheckinProps {
@@ -53,8 +54,9 @@ interface StepCheckinProps {
    * #151), persists persons to the open checkout doc (#246), and then
    * navigates to /visit. A no-op identity-side for already-identified
    * users (real login or tag-tap), but the route nav still happens.
+   * `to` skips ahead to Check Out; the default is /visit.
    */
-  onAdvance?: () => Promise<void>
+  onAdvance?: (to?: "/visit" | "/checkout") => Promise<void>
   /**
    * Kiosk-only primary action: check the visitor in (create the checkout)
    * and hand the terminal back to the next person. When provided, the
@@ -75,14 +77,25 @@ interface StepCheckinProps {
    */
   visitStarted?: boolean
   /**
-   * Issue #732: kiosk badge tap — "Besuch starten" fills over this many ms
-   * and then fires on its own (same validation path as a click). Any touch,
-   * or a dialog opening, ends the countdown for good (`onCountdownCancel`).
-   * Undefined = no countdown; turning it undefined stops a running one.
+   * Whether the person has an open checkout is still loading. Nothing goes
+   * ahead until it is known: a tap before that would open a second one.
    */
-  autoStartMs?: number
-  /** Called once when the countdown ends without firing (touch / dialog). */
-  onCountdownCancel?: () => void
+  visitLoading?: boolean
+  /** The person has an open checkout: the footer is the running visit's. */
+  visitOpen?: boolean
+  /** Something is recorded on it; null while that is still loading. */
+  recorded?: boolean | null
+  /** Opens the cancel dialog (CHK-57); undefined for a guest. */
+  onCancelVisit?: () => void
+  /**
+   * The greeting's wall comes from this page or goes back to it (#872): look
+   * like the start screen, with the badge field at its resting size — the
+   * wall covers it and shows the progress itself.
+   */
+  startScreen?: boolean
+  badgeFieldRef?: Ref<HTMLDivElement>
+  /** The first person's box: where the wall ends when a visit is running. */
+  personCardRef?: Ref<HTMLDivElement>
   /** True while a tapped badge is verified — the kiosk NFC affordance
    *  box shows the progress state instead of a blocking overlay. */
   tagAuthLoading?: boolean
@@ -124,7 +137,14 @@ const FOOTER_PRIMARY =
 const FOOTER_SECONDARY =
   "inline-flex h-[42px] items-center gap-2 rounded-md border border-cog-teal bg-white px-5 text-[15px] font-semibold text-cog-teal-dark transition-colors hover:bg-cog-teal-light disabled:opacity-60 disabled:cursor-not-allowed"
 
-export function StepCheckin({ persons, personsDispatch, isAnonymous, kiosk, isAccountLoggedIn, signedInUserId, isMember, onAdvance, onStartVisit, visitStarted, autoStartMs, onCountdownCancel, tagAuthLoading, tagAuthError, picc, ownerUserId, ownerUsageGroups = [], config = null, feePersons = [], savedPersons = [], onDeleteSavedPerson }: StepCheckinProps) {
+// With a visit running up to three buttons share a phone's width; on one
+// narrower than 360px they wrap.
+const FOOTER_COMPACT =
+  "whitespace-nowrap max-sm:px-2 max-sm:text-xs max-sm:[&>svg]:hidden"
+
+export function StepCheckin({ persons, personsDispatch, isAnonymous: anonymous, kiosk, isAccountLoggedIn, signedInUserId, isMember, onAdvance, onStartVisit: startVisit, visitStarted, visitLoading = false, visitOpen = false, recorded = null, onCancelVisit, startScreen = false, badgeFieldRef, personCardRef, tagAuthLoading, tagAuthError, picc, ownerUserId, ownerUsageGroups = [], config = null, feePersons = [], savedPersons = [], onDeleteSavedPerson }: StepCheckinProps) {
+  const isAnonymous = anonymous || startScreen
+  const onStartVisit = startScreen ? undefined : startVisit
   // touched: personId → field → true
   const [touched, setTouched] = useState<Record<string, Record<string, boolean>>>({})
   const [submitted, setSubmitted] = useState(false)
@@ -138,7 +158,7 @@ export function StepCheckin({ persons, personsDispatch, isAnonymous, kiosk, isAc
   // carries data (typed earlier, or rehydrated from an open anon checkout):
   // hiding a half-filled form behind the account tab would look like data
   // loss.
-  const [section, setSection] = useState<"account" | "guest">(() =>
+  const [initialSection] = useState<"account" | "guest">(() =>
     persons.some(
       (p) =>
         p.isPreFilled ||
@@ -149,6 +169,12 @@ export function StepCheckin({ persons, personsDispatch, isAnonymous, kiosk, isAc
       ? "guest"
       : "account",
   )
+  const [picked, setSection] = useState<"account" | "guest" | null>(null)
+  // A guest who reopens the app has a visit running, but its persons arrive
+  // after the first render: show them, not the sign-in.
+  const section = startScreen
+    ? "account"
+    : (picked ?? (visitOpen ? "guest" : initialSection))
 
   // A badge tap is accepted at any time (the kiosk reader is always
   // listening), including while the guest form is open — flip to the
@@ -214,20 +240,26 @@ export function StepCheckin({ persons, personsDispatch, isAnonymous, kiosk, isAc
     }
   }
 
+  // On the account side of the switcher there is nothing to advance with
+  // yet — the visitor signs in (or switches to the guest form) first.
+  // Enabling it would validate the hidden guest form and surface errors for
+  // fields that aren't on screen.
+  const canContinue =
+    !advancing && !visitLoading && !(isAnonymous && section === "account")
+  useStepForward(canContinue, (to) =>
+    void handleAction(onAdvance && (() => onAdvance(to))),
+  )
+  const advanceToMaterial = () =>
+    void handleAction(onAdvance && (() => onAdvance()))
+
+  // A guest at the kiosk keeps the plain "Weiter" (KIO-12).
+  const visitRunning = visitOpen && !(kiosk && isAnonymous)
+
   // With everyone on Begleitung nobody works in the workshop: there is no
   // visit to start, so "Material erfassen" becomes the default and "Besuch
   // starten" is greyed out (KIO-21).
   const nobodyWorks =
     persons.length > 0 && persons.every((p) => p.usageType === "materialbezug")
-
-  // Issue #732: the kiosk's default action after a badge tap. Fires the
-  // same validated "Besuch starten" path as a click.
-  const countdown = useAutoStartCountdown({
-    durationMs:
-      onStartVisit && !visitStarted && !nobodyWorks ? autoStartMs : undefined,
-    onFire: () => void handleAction(onStartVisit),
-    onCancel: onCountdownCancel,
-  })
 
   const handleAddPerson = () => {
     setSubmitted(false)
@@ -300,6 +332,7 @@ export function StepCheckin({ persons, personsDispatch, isAnonymous, kiosk, isAc
           return (
             <IdentityStrip
               key={person.id}
+              ref={i === 0 ? personCardRef : undefined}
               person={person}
               index={i}
               // No e-mail line (#668, CHK-55): the header menu shows the
@@ -375,8 +408,6 @@ export function StepCheckin({ persons, personsDispatch, isAnonymous, kiosk, isAc
             await onDeleteSavedPerson?.(saved)
           }}
           disabledReason={addDisabledReason}
-          // Opening the menu is a touch: the kiosk countdown stops (#732).
-          onOpen={onCountdownCancel}
         />
 
         {isAnonymous && (
@@ -476,8 +507,9 @@ export function StepCheckin({ persons, personsDispatch, isAnonymous, kiosk, isAc
                   unmounts once the tag identifies the visitor. */}
               {kiosk ? (
                 <NfcBadgeAffordance
+                  ref={badgeFieldRef}
                   collapsed={false}
-                  verifying={tagAuthLoading ?? false}
+                  verifying={!startScreen && (tagAuthLoading ?? false)}
                   error={tagAuthError ?? null}
                   picc={picc}
                 />
@@ -528,78 +560,61 @@ export function StepCheckin({ persons, personsDispatch, isAnonymous, kiosk, isAc
           action is checking in; the /visit detour is the outline secondary.
           Issue #465: once the visit is started (visitStarted) "Besuch
           starten" is dropped and "Material erfassen" becomes the filled
-          primary. Issue #732: on a kiosk badge tap the primary fills and
-          fires on its own — the filling button is the only cue. */}
-      <div className="sticky bottom-0 -mx-4 sm:-mx-6 px-4 sm:px-6 py-3 bg-background border-t border-border flex items-center gap-3">
-        {/* The mock's mono URL in this corner was browser-frame dressing,
-            not UI — just a spacer keeping the actions right-aligned. */}
+          primary.
+          With a checkout open (#872) it can be cancelled on the left, and
+          paid right away once something is recorded. */}
+      <div className="sticky bottom-0 -mx-4 sm:-mx-6 px-4 sm:px-6 py-3 bg-background border-t border-border flex flex-wrap items-center gap-2 sm:gap-3">
+        {visitRunning && onCancelVisit && (
+          <CancelVisitButton
+            recorded={recorded}
+            onCancel={onCancelVisit}
+            className={cn(FOOTER_SECONDARY, FOOTER_COMPACT)}
+          />
+        )}
         <span className="flex-1" />
-        {onStartVisit ? (
-          visitStarted ? (
+        {visitRunning && recorded && (
+          <button
+            type="button"
+            className={cn(FOOTER_SECONDARY, FOOTER_COMPACT)}
+            onClick={() =>
+              void handleAction(onAdvance && (() => onAdvance("/checkout")))
+            }
+            disabled={!canContinue}
+          >
+            Zum Check Out
+            <ArrowRight className="h-4 w-4" />
+          </button>
+        )}
+        {onStartVisit && !visitStarted ? (
+          <>
             <button
               type="button"
-              className={FOOTER_PRIMARY}
-              onClick={() => handleAction(onAdvance)}
-              disabled={advancing}
+              className={nobodyWorks ? FOOTER_PRIMARY : FOOTER_SECONDARY}
+              onClick={advanceToMaterial}
+              disabled={!canContinue}
             >
               Material erfassen
               <ArrowRight className="h-4 w-4" />
             </button>
-          ) : (
-            <>
-              <button
-                type="button"
-                className={nobodyWorks ? FOOTER_PRIMARY : FOOTER_SECONDARY}
-                onClick={() => handleAction(onAdvance)}
-                disabled={advancing}
-              >
-                Material erfassen
-                <ArrowRight className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                className={cn(
-                  nobodyWorks ? FOOTER_SECONDARY : FOOTER_PRIMARY,
-                  "relative overflow-hidden",
-                )}
-                onClick={() => handleAction(onStartVisit)}
-                disabled={advancing || nobodyWorks}
-                data-testid="checkin-start-visit"
-                data-countdown={countdown.running ? "running" : undefined}
-              >
-                {countdown.running && (
-                  <span
-                    aria-hidden
-                    data-testid="auto-start-progress"
-                    className="absolute inset-y-0 left-0 bg-cog-teal-dark"
-                    style={{
-                      width: `${countdown.fillPercent}%`,
-                      transitionProperty: "width",
-                      transitionTimingFunction: "linear",
-                      transitionDuration: `${countdown.fillDurationMs}ms`,
-                    }}
-                  />
-                )}
-                <span className="relative z-10 inline-flex items-center gap-2">
-                  <Check className="h-4 w-4" />
-                  Besuch starten
-                </span>
-              </button>
-            </>
-          )
+            <button
+              type="button"
+              className={nobodyWorks ? FOOTER_SECONDARY : FOOTER_PRIMARY}
+              onClick={() => handleAction(onStartVisit)}
+              disabled={!canContinue || nobodyWorks}
+              data-testid="checkin-start-visit"
+            >
+              <Check className="h-4 w-4" />
+              Besuch starten
+            </button>
+          </>
         ) : (
           <button
             type="button"
-            className={FOOTER_PRIMARY}
-            onClick={() => handleAction(onAdvance)}
-            // On the account side of the switcher there is nothing to
-            // advance with yet — the visitor signs in (or switches to the
-            // guest form) first. Enabling it would validate the hidden
-            // guest form and surface errors for fields that aren't on
-            // screen.
-            disabled={advancing || (isAnonymous && section === "account")}
+            className={cn(FOOTER_PRIMARY, visitRunning && FOOTER_COMPACT)}
+            onClick={advanceToMaterial}
+            disabled={!canContinue}
           >
-            Weiter
+            {onStartVisit || visitRunning ? "Material erfassen" : "Weiter"}
             <ArrowRight className="h-4 w-4" />
           </button>
         )}
@@ -620,12 +635,14 @@ export function StepCheckin({ persons, personsDispatch, isAnonymous, kiosk, isAc
  * lives in the header account menu (issue #710), not on the strip.
  */
 function IdentityStrip({
+  ref,
   person,
   index,
   suffix,
   usage,
   onRemove,
 }: {
+  ref?: Ref<HTMLDivElement>
   person: CheckoutPerson
   index: number
   suffix: string | null
@@ -636,6 +653,7 @@ function IdentityStrip({
   const name = `${person.firstName} ${person.lastName}`.trim() || "—"
   return (
     <div
+      ref={ref}
       data-testid="identity-strip"
       // Name | Nutzungsart | Nutzungsgebühr (| remove) — the three columns
       // stack on a phone, with the remove button staying top-right. The fee

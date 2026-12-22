@@ -37,6 +37,8 @@ interface InterruptibleButtonProps {
   onAction: () => void
   /** The countdown was stopped by the person, or a dialog. */
   onStop?: () => void
+  /** Stops the countdown from outside; it doesn't come back. */
+  stopped?: boolean
   disabled?: boolean
   className?: string
   children: ReactNode
@@ -47,7 +49,8 @@ function InterruptibleButton({
   delayMs = 0,
   onAction,
   onStop,
-  disabled,
+  stopped = false,
+  disabled = false,
   className,
   children,
 }: InterruptibleButtonProps) {
@@ -55,6 +58,8 @@ function InterruptibleButton({
   const { running, fired, frozen } = useAutoStartCountdown({
     seconds,
     delayMs,
+    // Whatever disabled it has taken over; it must not press itself as well.
+    halted: stopped || disabled,
     onFire: onAction,
     onCancel: onStop,
   })
@@ -114,8 +119,7 @@ interface TimedButtonProps {
  * Action button whose background fills while an auto-accept timer drains —
  * the MaCo terminal's "Beenden?" pattern. Shared by every kiosk auto-dismiss
  * flow (the checkout's "Fertig", the idle watcher) so they all look
- * and behave identically; the check-in "Besuch starten" countdown reuses the
- * same fill technique (use-auto-start-countdown.ts).
+ * and behave identically.
  *
  * The fill is a single CSS width transition over the full duration. The
  * previous per-tick JS repaint rounded the width to whole percent, which
