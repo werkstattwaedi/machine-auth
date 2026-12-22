@@ -124,7 +124,7 @@ const seg=(id,arr,cur,fn)=>{const e=$(id);e.querySelectorAll("button").forEach(b
 function show(to,auto){clearTimeout(timer);if(!ids.includes(to))to="summary";s=to;
  if(auto&&to.endsWith("checking"))timer=setTimeout(()=>show(to.replace("checking","paid")),1600);
  if(location.hash.slice(1)!==to)history.replaceState(null,"","#"+to);draw()}
-function draw(){const d=$("dev");d.className=wide?"wide":"";d.innerHTML=S.get(s)();
+function draw(){const d=$("dev");d.className=wide?"wide":"";const view=S.get(s);if(typeof view!=="function")return;d.innerHTML=view();
  const[h,...p]=N[s];$("note").innerHTML=`<h2>${h}</h2>`+p.map(x=>`<p>${x}</p>`).join("");
  seg("sw",[["h","Handy"],["d","Desktop"]],wide?"d":"h",k=>{wide=k==="d";draw()});
  seg("s1",VISIT,s,k=>show(k));seg("s2",ACC,s,k=>show(k))}
