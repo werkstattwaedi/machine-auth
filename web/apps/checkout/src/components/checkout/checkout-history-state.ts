@@ -13,7 +13,7 @@
  */
 declare module "@tanstack/history" {
   interface HistoryState {
-    /** Arrived from the material step ("Zum Checkout"). */
+    /** Arrived from the material step ("Zum Check Out"). */
     fromVisit?: boolean
   }
 }

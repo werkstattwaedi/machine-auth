@@ -202,7 +202,7 @@ test.describe("Imported-member welcome onboarding", () => {
     ).toBeVisible()
     await page.getByTestId("welcome-terms").click()
     await page.getByTestId("welcome-next").click() // → step 4
-    await page.getByTestId("welcome-next").click() // → Zum Check-in
+    await page.getByTestId("welcome-next").click() // → Zum Besuch
 
     await expect(dialog).not.toBeVisible({ timeout: 10_000 })
 

@@ -7,11 +7,11 @@ import {
   showNoCheckoutGate,
   wizardStep,
 } from "@/components/checkout/wizard-gate"
+import { StepNavProvider } from "@/components/checkout/step-nav"
 import {
-  StepNavProvider,
   useStepNav,
   type StepPath,
-} from "@/components/checkout/step-nav"
+} from "@/components/checkout/step-nav-context"
 import {
   createFileRoute,
   Outlet,

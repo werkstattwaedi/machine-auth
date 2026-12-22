@@ -7,14 +7,14 @@ import { isCheckoutStale } from "@modules/lib/session-day"
 
 /** Why a visit with something recorded can't be cancelled (CHK-58). */
 export const CANCEL_HAS_COSTS_REASON =
-  "Nicht möglich: Es sind schon Kosten erfasst. Das Team vor Ort hilft dir weiter."
+  "Nicht möglich: Auf deinem Besuch ist schon Material oder Maschinenzeit erfasst. Das Team vor Ort hilft dir weiter."
 
 /** The callable's `details.reason` → what the person can do about it. */
 const REFUSALS: Record<string, string> = {
   "has-costs": CANCEL_HAS_COSTS_REASON,
   "not-open": "Dieser Besuch ist nicht mehr offen.",
   "machine-running":
-    "Nicht möglich: Mit deinem Badge läuft noch eine Maschine. Schalte sie zuerst aus.",
+    "Nicht möglich: Mit deinem Badge scheint noch eine Maschine zu laufen. Läuft keine, hilft dir das Team vor Ort.",
   "payment-pending":
     "Nicht möglich: Für diesen Besuch läuft noch eine Zahlung am Terminal. Versuche es in ein paar Minuten nochmals.",
 }

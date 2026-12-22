@@ -104,7 +104,7 @@ test.describe("NFC tag checkout", () => {
     await page.getByRole("button", { name: "Weiter" }).click()
     await expect(page.getByText("Werkstätten wählen")).toBeVisible()
 
-    await page.getByRole("button", { name: "Zum Checkout" }).click()
+    await page.getByRole("button", { name: "Zum Check Out" }).click()
     await expect(page.getByText("Dein Besuch")).toBeVisible()
 
     // Issue #414: the seeded NFC user is a Vereinsmitglied, so the

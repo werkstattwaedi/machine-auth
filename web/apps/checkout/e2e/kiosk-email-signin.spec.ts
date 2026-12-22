@@ -152,7 +152,7 @@ test.describe("Kiosk email-code sign-in", () => {
       page.getByTestId("kiosk-onboarding-instructions")
     ).toContainText("E-Mail geschickt")
 
-    // "Zum Check-in" dismisses the overlay — the member is identified.
+    // "Zum Besuch" dismisses the overlay — the member is identified.
     await page.getByTestId("welcome-next").click()
     await expect(
       page.getByTestId("welcome-onboarding-dialog")

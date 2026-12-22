@@ -30,7 +30,7 @@ import type { PricingConfig } from "@modules/lib/workshop-config"
 import { validatePerson } from "./validation"
 import { cn } from "@modules/lib/utils"
 import { CancelVisitButton } from "./cancel-visit-button"
-import { useStepForward } from "./step-nav"
+import { useStepForward } from "./step-nav-context"
 import { useAutoStartCountdown } from "./use-auto-start-countdown"
 import type { PricedPerson } from "./same-day-waiver"
 
@@ -77,6 +77,11 @@ interface StepCheckinProps {
    * "Weiter" already advances to /visit.
    */
   visitStarted?: boolean
+  /**
+   * Whether the person has an open checkout is still loading. Nothing goes
+   * ahead until it is known: a tap before that would open a second one.
+   */
+  visitLoading?: boolean
   /** The person has an open checkout: the footer is the running visit's. */
   visitOpen?: boolean
   /** Something is recorded on it; null while that is still loading. */
@@ -138,7 +143,7 @@ const FOOTER_SECONDARY =
 const FOOTER_COMPACT =
   "whitespace-nowrap max-sm:px-2 max-sm:text-xs max-sm:[&>svg]:hidden"
 
-export function StepCheckin({ persons, personsDispatch, isAnonymous, kiosk, isAccountLoggedIn, signedInUserId, isMember, onAdvance, onStartVisit, visitStarted, visitOpen = false, recorded = null, onCancelVisit, autoStartMs, onCountdownCancel, tagAuthLoading, tagAuthError, picc, ownerUserId, ownerUsageGroups = [], config = null, feePersons = [], savedPersons = [], onDeleteSavedPerson }: StepCheckinProps) {
+export function StepCheckin({ persons, personsDispatch, isAnonymous, kiosk, isAccountLoggedIn, signedInUserId, isMember, onAdvance, onStartVisit, visitStarted, visitLoading = false, visitOpen = false, recorded = null, onCancelVisit, autoStartMs, onCountdownCancel, tagAuthLoading, tagAuthError, picc, ownerUserId, ownerUsageGroups = [], config = null, feePersons = [], savedPersons = [], onDeleteSavedPerson }: StepCheckinProps) {
   // touched: personId → field → true
   const [touched, setTouched] = useState<Record<string, Record<string, boolean>>>({})
   const [submitted, setSubmitted] = useState(false)
@@ -152,7 +157,7 @@ export function StepCheckin({ persons, personsDispatch, isAnonymous, kiosk, isAc
   // carries data (typed earlier, or rehydrated from an open anon checkout):
   // hiding a half-filled form behind the account tab would look like data
   // loss.
-  const [section, setSection] = useState<"account" | "guest">(() =>
+  const [initialSection] = useState<"account" | "guest">(() =>
     persons.some(
       (p) =>
         p.isPreFilled ||
@@ -163,6 +168,10 @@ export function StepCheckin({ persons, personsDispatch, isAnonymous, kiosk, isAc
       ? "guest"
       : "account",
   )
+  const [picked, setSection] = useState<"account" | "guest" | null>(null)
+  // A guest who reopens the app has a visit running, but its persons arrive
+  // after the first render: show them, not the sign-in.
+  const section = picked ?? (visitOpen ? "guest" : initialSection)
 
   // A badge tap is accepted at any time (the kiosk reader is always
   // listening), including while the guest form is open — flip to the
@@ -171,12 +180,6 @@ export function StepCheckin({ persons, personsDispatch, isAnonymous, kiosk, isAc
   useEffect(() => {
     if (tagAuthLoading) setSection("account")
   }, [tagAuthLoading])
-
-  // A guest who reopens the app lands here with a visit running, but its
-  // persons arrive after the first render: show them, not the sign-in.
-  useEffect(() => {
-    if (isAnonymous && visitOpen) setSection("guest")
-  }, [isAnonymous, visitOpen])
 
   const handleBlur = useCallback((personId: string, field: string) => {
     setTouched((prev) => ({
@@ -238,7 +241,8 @@ export function StepCheckin({ persons, personsDispatch, isAnonymous, kiosk, isAc
   // yet — the visitor signs in (or switches to the guest form) first.
   // Enabling it would validate the hidden guest form and surface errors for
   // fields that aren't on screen.
-  const canContinue = !advancing && !(isAnonymous && section === "account")
+  const canContinue =
+    !advancing && !visitLoading && !(isAnonymous && section === "account")
   useStepForward(canContinue, (to) =>
     void handleAction(onAdvance && (() => onAdvance(to))),
   )
@@ -594,7 +598,7 @@ export function StepCheckin({ persons, personsDispatch, isAnonymous, kiosk, isAc
               type="button"
               className={nobodyWorks ? FOOTER_PRIMARY : FOOTER_SECONDARY}
               onClick={advanceToMaterial}
-              disabled={advancing}
+              disabled={!canContinue}
             >
               Material erfassen
               <ArrowRight className="h-4 w-4" />
@@ -606,7 +610,7 @@ export function StepCheckin({ persons, personsDispatch, isAnonymous, kiosk, isAc
                 "relative overflow-hidden",
               )}
               onClick={() => handleAction(onStartVisit)}
-              disabled={advancing || nobodyWorks}
+              disabled={!canContinue || nobodyWorks}
               data-testid="checkin-start-visit"
               data-countdown={countdown.running ? "running" : undefined}
             >

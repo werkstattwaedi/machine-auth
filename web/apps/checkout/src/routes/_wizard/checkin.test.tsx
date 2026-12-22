@@ -123,6 +123,7 @@ interface CtxOverrides {
     usageType: string
     created?: { toDate(): Date }
   } | null
+  openCheckoutLoading?: boolean
   items?: unknown[]
   itemsLoading?: boolean
   persistPersons?: ReturnType<typeof vi.fn>
@@ -134,6 +135,7 @@ function buildCtx({
   kiosk,
   identifiedByBadge = false,
   openCheckout = null,
+  openCheckoutLoading = false,
   items = [],
   itemsLoading = false,
   persistPersons = vi.fn().mockResolvedValue(undefined),
@@ -153,7 +155,7 @@ function buildCtx({
     isMember: false,
     openCheckout,
     checkoutId: openCheckout?.id ?? null,
-    openCheckoutLoading: false,
+    openCheckoutLoading,
     items,
     itemsLoading,
     tagAuthLoading: false,
@@ -220,6 +222,32 @@ describe("CheckinRoute — kiosk 'Besuch starten' gating (issue #467)", () => {
     renderCheckin({ isAnonymous: true, kiosk: false })
     expect(screen.queryByRole("button", { name: /Besuch starten/ })).toBeNull()
     expect(screen.getByRole("button", { name: /^Weiter$/ })).toBeTruthy()
+  })
+})
+
+// A tap before the open checkout is known would create a second one.
+describe("CheckinRoute — while the open checkout is loading", () => {
+  const loading = { isAnonymous: false, openCheckoutLoading: true }
+
+  it("holds both kiosk start buttons", () => {
+    const { ctx } = renderCheckin({ ...loading, kiosk: true })
+    for (const name of [/Besuch starten/, /Material erfassen/]) {
+      const button = screen.getByRole("button", { name }) as HTMLButtonElement
+      expect(button.disabled).toBe(true)
+      fireEvent.click(button)
+    }
+    expect(ctx.saveCompanions).not.toHaveBeenCalled()
+  })
+
+  it("holds 'Weiter' on an own device", () => {
+    renderCheckin({ ...loading, kiosk: false })
+    const button = screen.getByRole("button", { name: /^Weiter$/ })
+    expect((button as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it("lets the person go ahead once it is known", () => {
+    renderCheckin({ ...loading, openCheckoutLoading: false, kiosk: true })
+    expect((startButton() as HTMLButtonElement).disabled).toBe(false)
   })
 })
 

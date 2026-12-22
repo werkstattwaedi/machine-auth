@@ -6,7 +6,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { CheckoutProgress } from "./checkout-progress"
-import { StepNavProvider, useStepForward, useStepNav } from "./step-nav"
+import { StepNavProvider } from "./step-nav"
+import { useStepForward, useStepNav } from "./step-nav-context"
 
 afterEach(cleanup)
 

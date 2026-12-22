@@ -41,7 +41,7 @@ import { MembershipInlineSection } from "@/components/usage/membership-inline-se
 import { BadgeCtaHint } from "@/components/usage/badge-cta-hint"
 import { ScanFab } from "@/components/qr-scanner/scan-fab"
 import { useWizardContext } from "@/components/checkout/wizard-context"
-import { useStepForward } from "@/components/checkout/step-nav"
+import { useStepForward } from "@/components/checkout/step-nav-context"
 import { CHECKOUT_FROM_VISIT_STATE } from "@/components/checkout/checkout-history-state"
 import { capturePickerScrollAnchor } from "@/components/usage/picker-scroll-anchor"
 
@@ -218,7 +218,7 @@ function VisitRoute() {
     })
 
   // Per-workshop "has an unparseable field" flags, reported up from each
-  // WorkshopInlineSection. Gates "Zum Checkout" so a half-typed unit (e.g.
+  // WorkshopInlineSection. Gates "Zum Check Out" so a half-typed unit (e.g.
   // "12.34sdfs" hours) can't be carried into the checkout. `reportWsValidity`
   // hands each section a *stable* callback so its report effect doesn't churn.
   const [wsErrors, setWsErrors] = useState<Record<string, boolean>>({})
@@ -599,7 +599,7 @@ function VisitRoute() {
             onClick={goToCheckout}
           >
             <ShoppingCart className="h-4 w-4 mr-2" />
-            Zum Checkout
+            Zum Check Out
             <ArrowRight className="h-4 w-4 ml-1" />
           </Button>
         </div>
