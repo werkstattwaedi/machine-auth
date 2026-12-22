@@ -94,20 +94,25 @@ read tool covers the questions scripts answer today:
 
 - Each collection has a list of fields that may be shown as they are, such as
   amounts, dates and statuses. Every other value, including all ids, is
-  replaced by a handle such as `person_7k2f9c`. A new field is a handle until
+  replaced by an encrypted handle, written `person_7k2f…` here. A new field is a handle until
   someone decides otherwise, and an empty value stays visibly empty.
-- Handles belong to a *query session*. The server derives them with a random
-  secret of that session, so the same value has the same handle within a
-  session and an unrelated one in the next. Claude can count, group and
-  compare by handle.
-- Follow-up queries accept a handle where a value would go ("the bills of
-  `person_7k2f9c`"). For that the server keeps a table from handle to
-  document reference, not a copy of the value.
-- Handles can only be matched for equality. Sorting, ranges, text search and
+- Handles belong to a *query session*, which has one random key. The server
+  encrypts with that key and can decrypt a handle again, so it stores the key
+  and no table of handles.
+- What is encrypted is a reference, never the hidden value itself: the id of
+  a person, bill or visit, or the record and field of any other hidden value.
+  Handles stay short, and no name reaches a transcript even encrypted.
+- The encryption is deterministic and authenticated (AES-SIV, from a
+  maintained library). The same id gives the same handle within a session, so
+  Claude can count and group by it, and an altered or invented handle is
+  refused. Another session has another key and unrelated handles.
+- Follow-up queries accept a handle where an id would go ("the bills of
+  `person_7k2f…`").
+- Id handles can only be matched for equality. Sorting, ranges, text search and
   plain values are refused on hidden fields, because each could reveal them.
-- A session belongs to the account that started it. Secret and table are
-  deleted after 30 days; from then on the handles left in a transcript lead
-  nowhere.
+- A session belongs to the account that started it. Its key is
+  deleted after 30 days; from then on nobody can decrypt the handles left in
+  a transcript.
 - Results are limited in size, to protect the transcript and the Firestore
   read budget.
 - Derived values come from shared code. "Overdue" must mean the same here as
@@ -167,6 +172,9 @@ rules goes into a Claude skill, which grants no access.
 - Query sessions and views are more server state to store, expire and enter
   in the subject-data map.
 - Seeing names takes a click out of the chat.
+- Handles are around 60 characters long, which makes large results bulkier.
+- Claude can't tell whether two people share a hidden value, such as an
+  address, because only the reference is encrypted.
 - Text stored in our data could try to steer Claude. Stored previews limit
   what a misled Claude can change, but it could also call the apply tool
   itself. The human check there is Claude's own tool confirmation, which the
@@ -202,9 +210,10 @@ rules goes into a Claude skill, which grants no access.
 - **Permanent ids with a link to the admin app** — rejected. The same id in
   every transcript links a person's data across chats for good, and a list
   would need one click per name.
-- **Handles as plain hashes** — rejected. Names and ids could be guessed and
-  checked against the hash, and the server could not turn a handle back into
-  a record.
+- **Hashed handles** — rejected. A hash can't be turned back into a record, so
+  the server would also have to store a table of every handle.
+- **One key for all sessions** — rejected. Handles would be the same in every
+  transcript, and no session's handles could expire on their own.
 - **Statistics-style totals only** — rejected. It could not answer which
   bills are overdue, or whose. For long-term trends, the
   pseudonymized BigQuery statistics (ADR-0039) remain the better source.
