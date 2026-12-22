@@ -27,8 +27,9 @@ import { dirname, resolve } from "node:path";
 // Transaction, in Wallee's webhook entity list.
 const TRANSACTION_ENTITY_ID = 1472041829003;
 // What settles (AUTHORIZED/COMPLETED/FULFILL), what we ignore cheaply
-// (FAILED), and what must raise an alert after a settlement (VOIDED).
-const ENTITY_STATES = ["AUTHORIZED", "COMPLETED", "FULFILL", "FAILED", "VOIDED"];
+// (FAILED), and what must raise an alert after a settlement (VOIDED, and
+// DECLINE for a captured online payment).
+const ENTITY_STATES = ["AUTHORIZED", "COMPLETED", "FULFILL", "FAILED", "VOIDED", "DECLINE"];
 const REGION = "europe-west6";
 
 function arg(name: string): string | null {

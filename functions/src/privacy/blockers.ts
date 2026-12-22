@@ -103,7 +103,14 @@ export async function findBlockers(
     for (const doc of open.docs) {
       const checkout = doc.data() as CheckoutEntity;
       if (checkout.userId?.id === subject.uid) continue; // already reported
-      const match = (checkout.persons ?? []).some(
+      // An attempt to pay it carries its own copy of the persons, and the
+      // close takes that one (ADR-0051, ADR-0055).
+      const attempts = [
+        ...Object.values(checkout.terminalAttempts ?? {}),
+        ...Object.values(checkout.webAttempts ?? {}),
+      ];
+      const persons = [checkout, ...attempts].flatMap((c) => c.persons ?? []);
+      const match = persons.some(
         (p) =>
           (subject.uid && p.userRef?.id === subject.uid) ||
           (subject.email && p.email?.toLowerCase() === subject.email)

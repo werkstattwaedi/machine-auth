@@ -4,7 +4,7 @@
 /**
  * @fileoverview The Wallee terminal path (ADR-0051) against the Firestore
  * emulator: `prepareTerminalPayment` prices an attempt on the open
- * checkout, `settleTerminalPayment` closes it from Wallee's confirmation,
+ * checkout, `settleTransaction` closes it from Wallee's confirmation,
  * the webhook and the nightly reconcile feed it. Wallee itself is a fake
  * (`setWalleeApiForTest`); the shapes come from the A35 spike.
  */
@@ -48,7 +48,7 @@ import {
   alertUnconfirmedApprovals,
   prepareTerminalPaymentHandler,
   reportTerminalApprovalHandler,
-  settleTerminalPayment,
+  settleTransaction,
   type PrepareTerminalPaymentResponse,
 } from "../../src/invoice/terminal_payment";
 import { closeCheckoutAndGetPaymentHandler } from "../../src/invoice/close_checkout_and_get_payment";
@@ -224,6 +224,15 @@ async function prepare(checkoutId: string, tip = 0): Promise<PrepareTerminalPaym
 
 async function report(checkoutId: string, attempt: number, uid: string | null = OWNER) {
   return reportTerminalApprovalHandler(request({ checkoutId, attempt }, uid) as never);
+}
+
+/** As the webhook does it: read the transaction, then settle it. */
+async function settleTerminalPayment(id: number, source: "webhook" | "reconcile") {
+  return settleTransaction(
+    await wallee.getTransaction(id),
+    source,
+    walleeModule.walleeConfig()!,
+  );
 }
 
 async function checkout(id: string): Promise<CheckoutEntity> {

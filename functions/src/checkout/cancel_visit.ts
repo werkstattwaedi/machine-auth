@@ -28,6 +28,7 @@ import {
   isAnonymousCaller,
 } from "../invoice/close_checkout_and_get_payment";
 import { APPROVAL_REPORT_WINDOW_MS } from "../invoice/terminal_payment";
+import { askWalleeAbout, type AskedAttempts } from "../invoice/web_settlement";
 
 export interface CancelVisitRequest {
   checkoutId?: string;
@@ -57,8 +58,12 @@ const REFUSAL_MESSAGES: Record<CancelRefusal, string> = {
     "es in ein paar Minuten nochmals.",
 };
 
-function refuse(reason: CancelRefusal): never {
-  throw new HttpsError("failed-precondition", REFUSAL_MESSAGES[reason], { reason });
+const ONLINE_PAYMENT_PENDING_MESSAGE =
+  "Für diesen Besuch läuft noch eine Online-Zahlung. Schliesse sie auf der " +
+  "Zahlungsseite ab oder storniere sie dort, oder versuche es später nochmals.";
+
+function refuse(reason: CancelRefusal, message = REFUSAL_MESSAGES[reason]): never {
+  throw new HttpsError("failed-precondition", message, { reason });
 }
 
 /**
@@ -67,7 +72,7 @@ function refuse(reason: CancelRefusal): never {
  * presence can't block the cancellation for good; after the window in which
  * the kiosk could report an approval, nobody is at the terminal any more.
  * Money that arrives even later raises the alert for a payment on a checkout
- * that is no longer open (`settleTransaction`). Pure.
+ * that is no longer open (`settleVisit`). Pure.
  */
 export function hasPendingTerminalAttempt(
   checkout: Pick<CheckoutEntity, "terminalAttempts">,
@@ -76,6 +81,39 @@ export function hasPendingTerminalAttempt(
   return Object.values(checkout.terminalAttempts ?? {}).some(
     (a) => nowMs - a.createdAt.toMillis() <= APPROVAL_REPORT_WINDOW_MS,
   );
+}
+
+/**
+ * What Wallee says about the visit's online payments, just before it is
+ * cancelled; a paid one closes the visit here. Fails when Wallee can't be
+ * asked: unlike a close there is no hurry to cancel.
+ */
+async function askAboutOnlinePayments(checkout: CheckoutEntity): Promise<AskedAttempts> {
+  try {
+    return await askWalleeAbout(checkout.webAttempts ?? {});
+  } catch (err) {
+    logger.warn("cancelVisit: online payments not checked", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+    throw new HttpsError(
+      "unavailable",
+      "Der Zahlungsdienst antwortet gerade nicht. Bitte versuche es nochmals.",
+    );
+  }
+}
+
+/**
+ * Whether an online payment may still take money (ADR-0055). By Wallee's
+ * state, never by age; an attempt we didn't ask about is too new to know.
+ */
+export function hasPendingWebAttempt(
+  checkout: Pick<CheckoutEntity, "webAttempts">,
+  asked: AskedAttempts,
+): boolean {
+  return Object.keys(checkout.webAttempts ?? {}).some((n) => {
+    const state = asked.get(n)?.state;
+    return state !== "failed" && state !== "not-created";
+  });
 }
 
 /**
@@ -168,56 +206,71 @@ export const cancelVisitHandler = async (
   const db = getFirestore();
   const checkoutRef = db.collection("checkouts").doc(checkoutId);
 
-  await db.runTransaction(async (tx) => {
-    const snap = await tx.get(checkoutRef);
-    if (!snap.exists) {
-      throw new HttpsError("not-found", `Checkout ${checkoutId} not found`);
-    }
-    const checkout = snap.data() as CheckoutEntity;
-    assertCheckoutPrincipal(checkout, callerUid, isAnonymous);
-    // A guest starts over instead ("Von vorne beginnen"); their checkout has
-    // no account the cancelled visit would belong to.
-    if (!checkout.userId) {
-      throw new HttpsError("permission-denied", "Guests can't cancel a visit");
-    }
+  /**
+   * Cancels, or returns the visit when its online payments must be asked
+   * about first: that can't happen inside the transaction, and a visit
+   * without any (nearly all) needs no read beforehand.
+   */
+  const cancel = (asked: AskedAttempts | null) =>
+    db.runTransaction(async (tx): Promise<CheckoutEntity | null> => {
+      const snap = await tx.get(checkoutRef);
+      if (!snap.exists) {
+        throw new HttpsError("not-found", `Checkout ${checkoutId} not found`);
+      }
+      const checkout = snap.data() as CheckoutEntity;
+      assertCheckoutPrincipal(checkout, callerUid, isAnonymous);
+      // A guest starts over instead ("Von vorne beginnen"); their checkout has
+      // no account the cancelled visit would belong to.
+      if (!checkout.userId) {
+        throw new HttpsError("permission-denied", "Guests can't cancel a visit");
+      }
 
-    // A repeated call (double tap, retry after a lost response) finds its
-    // own cancellation. An admin's (ADR-0042) voided a closed visit.
-    if (
-      checkout.status === "cancelled" &&
-      checkout.cancelledBy === callerUid &&
-      !checkout.closedAt
-    ) {
-      return;
-    }
-    if (checkout.status === "awaiting_payment") refuse("payment-pending");
-    if (checkout.status !== "open") refuse("not-open");
+      // A repeated call (double tap, retry after a lost response) finds its
+      // own cancellation. An admin's (ADR-0042) voided a closed visit.
+      if (
+        checkout.status === "cancelled" &&
+        checkout.cancelledBy === callerUid &&
+        !checkout.closedAt
+      ) {
+        return null;
+      }
+      if (checkout.status === "awaiting_payment") refuse("payment-pending");
+      if (checkout.status !== "open") refuse("not-open");
+      if (!asked && Object.keys(checkout.webAttempts ?? {}).length > 0) return checkout;
 
-    // Clients write items directly, without touching the checkout. Reading
-    // the collection here is what catches one written meanwhile: the
-    // transaction is serializable, so an item that commits before it does
-    // makes it retry, and one that comes after is refused by the rules,
-    // which require an open parent.
-    const items = await tx.get(checkoutRef.collection("items").limit(1));
-    if (!items.empty) refuse("has-costs");
-    const usage = await tx.get(linkedUsageQuery(db, checkoutRef));
-    if (!usage.empty) refuse("has-costs");
-    const now = new Date();
-    if (hasPendingTerminalAttempt(checkout, now.getTime())) refuse("payment-pending");
-    if (await hasRunningMachineSession(tx, db, checkout.userId, now)) {
-      refuse("machine-running");
-    }
+      // Clients write items directly, without touching the checkout. Reading
+      // the collection here is what catches one written meanwhile: the
+      // transaction is serializable, so an item that commits before it does
+      // makes it retry, and one that comes after is refused by the rules,
+      // which require an open parent.
+      const items = await tx.get(checkoutRef.collection("items").limit(1));
+      if (!items.empty) refuse("has-costs");
+      const usage = await tx.get(linkedUsageQuery(db, checkoutRef));
+      if (!usage.empty) refuse("has-costs");
+      const now = new Date();
+      if (hasPendingTerminalAttempt(checkout, now.getTime())) refuse("payment-pending");
+      if (hasPendingWebAttempt(checkout, asked ?? new Map())) {
+        refuse("payment-pending", ONLINE_PAYMENT_PENDING_MESSAGE);
+      }
+      if (await hasRunningMachineSession(tx, db, checkout.userId, now)) {
+        refuse("machine-running");
+      }
 
-    tx.update(checkoutRef, {
-      status: "cancelled",
-      cancelledAt: FieldValue.serverTimestamp(),
-      cancelledBy: callerUid,
-      modifiedBy: callerUid,
-      modifiedAt: FieldValue.serverTimestamp(),
-      // As at a close: money that still arrives for one is an alert.
-      terminalAttempts: FieldValue.delete(),
+      tx.update(checkoutRef, {
+        status: "cancelled",
+        cancelledAt: FieldValue.serverTimestamp(),
+        cancelledBy: callerUid,
+        modifiedBy: callerUid,
+        modifiedAt: FieldValue.serverTimestamp(),
+        // As at a close: money that still arrives for one is an alert.
+        terminalAttempts: FieldValue.delete(),
+        webAttempts: FieldValue.delete(),
+      });
+      return null;
     });
-  });
+
+  const paying = await cancel(null);
+  if (paying) await cancel(await askAboutOnlinePayments(paying));
 
   logger.info("visit_cancelled", { event: "visit_cancelled", checkoutId });
   return { cancelled: true };

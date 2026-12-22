@@ -704,6 +704,11 @@
     // EMULATOR ONLY: the e2e tests' edoobox (functions/src/courses/edoobox_fake.ts).
     "state": {}
   },
+  "testing_wallee": {
+    // EMULATOR ONLY: Wallee's side of an online payment, one doc per
+    // transaction (functions/src/payments/wallee_fake.ts).
+    "{transactionId}": {}
+  },
   "tokens": {
     "{tokenId}": { // NTag UID (e.g., "04c339aa1e1890")
       "userId": "DocumentReference", // DocumentReference to /users/{userId}
@@ -731,14 +736,14 @@
   },
   "terminalPaymentAlerts": {
     // Server-only (Admin SDK; no client rules). One marker per Wallee
-    // transaction and alert outcome (ADR-0051), so the webhook's retries and
+    // transaction and alert outcome (ADR-0051, ADR-0055), so the webhook's retries and
     // the nightly reconcile — which sees each payment for three days —
-    // raise an alert like terminal_double_charge once, not every night.
+    // raise an alert like terminal_double_charge or web_double_charge once, not every night.
     // Auto-deleted via the `expiresAt` TTL policy.
     "{transactionId}_{outcome}": {
       "transactionId": "number",   // Wallee transaction id
-      "outcome": "unmatched | amount-mismatch | checkout-changed | double-charge | voided",
-      "reference": "string | null", // the transaction's merchantReference ({P|S}-{checkoutId}-{n} for ours)
+      "outcome": "unmatched | amount-mismatch | checkout-changed | test-payment | double-charge | voided",
+      "reference": "string | null", // the transaction's merchantReference (ours: {P|S}-{checkoutId}-{n}, {P|S}-web-…, {P|S}-bill-…)
       "createdAt": "timestamp",
       "expiresAt": "timestamp"     // created + 7 days (past the reconcile window); Firestore TTL field
     }

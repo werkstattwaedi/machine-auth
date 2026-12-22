@@ -21,6 +21,7 @@ import * as logger from "firebase-functions/logger";
 import { defineSecret, defineString } from "firebase-functions/params";
 import { parseWebPaymentReference, type TerminalReferenceEnv } from "@oww/shared";
 import type { TransactionCreate } from "wallee";
+import { firestoreFakeWallee, isWalleeFakeActive } from "./wallee_fake";
 
 /** Application user's authentication key (base64), per project. */
 export const walleeAuthKey = defineSecret("WALLEE_AUTH_KEY");
@@ -167,6 +168,8 @@ let sdkApi: { key: string; api: WalleeApi } | null = null;
 /** The API for the current configuration. Throws when it's incomplete. */
 export async function walleeApi(): Promise<WalleeApi> {
   if (testApi) return testApi;
+  // Nothing an emulator does may reach the real Wallee, whatever its config.
+  if (isWalleeFakeActive()) return firestoreFakeWallee();
   const config = walleeConfig();
   if (!config) throw new Error("Wallee is not configured");
   const authKey = walleeAuthKey.value();

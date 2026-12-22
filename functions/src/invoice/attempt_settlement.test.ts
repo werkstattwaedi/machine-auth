@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { expect } from "chai";
-import { personsKey } from "./terminal_payment";
+import { personsKey } from "./attempt_settlement";
 import type { CheckoutPersonEntity } from "../types/firestore_entities";
 
 describe("personsKey", () => {

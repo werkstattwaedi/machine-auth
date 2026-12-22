@@ -60,6 +60,7 @@ import {
 import type { BillEntity } from "./types";
 import { buildPaymentData, type PaymentData } from "./get_payment_qr_data";
 import { allocateBill } from "./create_bill";
+import { askWalleeAbout, type AskedAttempts } from "./web_settlement";
 import {
   assertPaymentMethodAllowed,
   billCommitFields,
@@ -713,7 +714,7 @@ interface NewCheckoutInput {
   items: NewCheckoutItemInput[];
 }
 
-function isClosePersonInput(p: unknown): p is ClosePersonInput {
+export function isClosePersonInput(p: unknown): p is ClosePersonInput {
   if (!p || typeof p !== "object") return false;
   const x = p as Record<string, unknown>;
   return (
@@ -938,6 +939,8 @@ export interface ResolvedExistingClose {
   membershipCatalogId: string | null;
   memberBillingAddress:
     { company?: string; street?: string; zip?: string; city?: string } | null;
+  /** Online payments started for the visit (ADR-0055), as just read. */
+  webAttempts: CheckoutEntity["webAttempts"];
 }
 
 export async function resolveExistingClose(
@@ -1034,6 +1037,7 @@ export async function resolveExistingClose(
     configFees,
     membershipCatalogId,
     memberBillingAddress,
+    webAttempts: stored?.webAttempts,
   };
 }
 
@@ -1130,6 +1134,39 @@ export async function priceOpenCheckout(
   return { summary, itemDocs: itemsSnap.docs, billingAddressToSave };
 }
 
+/**
+ * Before a visit closes with another method, books an online payment Wallee
+ * already has (ADR-0055): the person may come back to our page without the
+ * return address and pick the invoice after all. The close then finds the
+ * paid bill and answers with it. An unfinished payment doesn't stop the
+ * close, and neither does Wallee being unreachable: if its money arrives
+ * later, that is alerted as a double charge.
+ */
+async function settleOnlinePaymentsBeforeClose(
+  attempts: CheckoutEntity["webAttempts"],
+  checkoutId: string,
+): Promise<void> {
+  if (!attempts || Object.keys(attempts).length === 0) return;
+  let asked: AskedAttempts;
+  try {
+    asked = await askWalleeAbout(attempts);
+  } catch (err) {
+    logger.warn("web_payment_check_failed", {
+      event: "web_payment_check_failed",
+      checkoutId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return;
+  }
+  // Approved, booked within seconds: closing now would charge twice.
+  if ([...asked.values()].some((a) => a.state === "authorized")) {
+    throw new HttpsError(
+      "failed-precondition",
+      "Deine Online-Zahlung wird gerade bestätigt. Bitte versuche es in einem Moment nochmals.",
+    );
+  }
+}
+
 async function closeExistingCheckout(
   callerUid: string | null,
   isAnonymous: boolean,
@@ -1146,8 +1183,8 @@ async function closeExistingCheckout(
       "Sign-in required to close an existing checkout",
     );
   }
-  // A terminal payment closes only on Wallee's confirmation
-  // (settleTerminalPayment), never on the client's word.
+  // A terminal or online payment closes only on Wallee's confirmation
+  // (settleVisit), never on the client's word.
   if (args.paymentMethod && PAYMENT_METHOD_INFO[args.paymentMethod].confirmsPayment) {
     throw new HttpsError(
       "invalid-argument",
@@ -1170,6 +1207,8 @@ async function closeExistingCheckout(
       resolved.ownerId ? db.collection("users").doc(resolved.ownerId) : null,
     );
   }
+
+  await settleOnlinePaymentsBeforeClose(resolved.webAttempts, args.checkoutId);
 
   const result = await db.runTransaction(async (tx) => {
     const checkoutDoc = await tx.get(checkoutRef);
@@ -1249,9 +1288,10 @@ async function closeExistingCheckout(
       modifiedBy: callerUid,
       modifiedAt: FieldValue.serverTimestamp(),
       billRef,
-      // Terminal attempts die with the close: money that still arrives for
-      // one is a double charge (settleTerminalPayment alerts on it).
+      // Terminal and online attempts die with the close: money that still
+      // arrives for one is a double charge (the settlement alerts on it).
       terminalAttempts: FieldValue.delete(),
+      webAttempts: FieldValue.delete(),
     });
     if (billingAddressToSave && checkout.userId) {
       tx.update(checkout.userId, { billingAddress: billingAddressToSave });

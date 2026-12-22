@@ -426,7 +426,7 @@ describe("Checkout update: remindersSent is server-only (#531)", () => {
 
 describe("Checkout update: payment method and terminal fields are server-only (#750, ADR-0051)", () => {
   // The close callable commits the method with the bill; only Wallee's
-  // confirmation (settleTerminalPayment, Admin SDK) closes a checkout as
+  // confirmation (settleTransaction, Admin SDK) closes a checkout as
   // `wallee_terminal`. The attempt fields carry the priced close.
   it.each([
     ["terminalAttempts", { "1": { reference: "P-x-1", amount: 0.01 } }],

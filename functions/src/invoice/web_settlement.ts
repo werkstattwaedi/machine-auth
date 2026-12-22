@@ -1,0 +1,314 @@
+// Copyright Offene Werkstatt Wädenswil
+// SPDX-License-Identifier: MIT
+
+/**
+ * Settling payments made on Wallee's payment page (ADR-0055), for a visit
+ * or an open bill. We create these transactions, so the one that counts is
+ * known by id: it is stored on the attempt, and nothing else settles it.
+ *
+ * Every way here starts from a transaction just read from Wallee: the
+ * webhook, the nightly reconcile, or the person coming back or trying
+ * again (`askWalleeAbout`).
+ */
+
+import * as logger from "firebase-functions/logger";
+import {
+  getFirestore,
+  FieldValue,
+  Timestamp,
+  type DocumentReference,
+} from "firebase-admin/firestore";
+import { parseWebPaymentReference, type WebPaymentReference } from "@oww/shared";
+import type { CheckoutEntity } from "../types/firestore_entities";
+import {
+  alertOnce,
+  paidAtOf,
+  paysAmount,
+  reportOutcome,
+  settleVisit,
+  type SettleOutcome,
+  type SettleSource,
+} from "./attempt_settlement";
+import type { BillEntity } from "./types";
+import {
+  WALLEE_UNPAID_FINAL_STATES,
+  WALLEE_WEB_PAID_STATES,
+  walleeApi,
+  walleeConfig,
+  type WalleeConfig,
+  type WalleeTransaction,
+} from "../payments/wallee";
+
+/**
+ * Decides what a payment page transaction means for us without touching
+ * Firestore: an outcome when it can't settle anything, otherwise the
+ * reference of what it pays. Exported for unit tests.
+ */
+export function classifyWebTransaction(
+  transaction: WalleeTransaction,
+  config: WalleeConfig,
+): SettleOutcome | WebPaymentReference {
+  if (!WALLEE_WEB_PAID_STATES.has(transaction.state)) return "ignored";
+  const ref = parseWebPaymentReference(transaction.merchantReference);
+  if (!ref) return "ignored";
+  if (ref.env !== config.referenceEnv) return "other-environment";
+  // Simulated money must never pay a real bill. A missing value is refused
+  // too: a paid transaction always says where it was authorized.
+  if (config.referenceEnv === "P" && transaction.authorizationEnvironment !== "PRODUCTION") {
+    return "test-payment";
+  }
+  if ((transaction.currency ?? "").toUpperCase() !== "CHF") return "amount-mismatch";
+  return ref;
+}
+
+/** Settles a payment page transaction just read from Wallee. Idempotent. */
+export async function settleWebTransaction(
+  transaction: WalleeTransaction,
+  source: SettleSource,
+  config: WalleeConfig,
+): Promise<SettleOutcome> {
+  const fields = {
+    transactionId: transaction.id,
+    reference: transaction.merchantReference,
+    state: transaction.state,
+    amount: transaction.authorizationAmount,
+    source,
+  };
+
+  // DECLINE as well: Wallee can still withdraw a captured payment.
+  if (transaction.state === "VOIDED" || transaction.state === "DECLINE") {
+    await alertIfSettledPaymentReversed(transaction, config, fields);
+    return "ignored";
+  }
+
+  const ref = classifyWebTransaction(transaction, config);
+  if (typeof ref === "string") {
+    await reportOutcome("web", ref, transaction.id, {
+      ...fields,
+      currency: transaction.currency,
+      authorizationEnvironment: transaction.authorizationEnvironment,
+    });
+    return ref;
+  }
+
+  if (ref.target === "bill") return settleBill(ref, transaction, fields);
+  return settleVisit({
+    channel: "web",
+    checkoutRef: getFirestore().collection("checkouts").doc(ref.id),
+    transaction,
+    findAttempt: (checkout) => ownAttempt(checkout.webAttempts, ref, transaction),
+    logFields: { ...fields, checkoutId: ref.id, attempt: ref.attempt },
+  });
+}
+
+/** The attempt named by the reference, if this is the transaction we created for it. */
+function ownAttempt<T extends { transactionId: number | null }>(
+  attempts: Record<string, T> | undefined,
+  ref: WebPaymentReference,
+  transaction: WalleeTransaction,
+): T | undefined {
+  const attempt = attempts?.[String(ref.attempt)];
+  return attempt?.transactionId === transaction.id ? attempt : undefined;
+}
+
+/**
+ * Marks an open bill paid. Its method and document stay what was committed
+ * (ADR-0052), so no trigger sends a mail or activates a membership: that
+ * happened when the bill was committed.
+ */
+async function settleBill(
+  ref: WebPaymentReference,
+  transaction: WalleeTransaction,
+  fields: Record<string, unknown>,
+): Promise<SettleOutcome> {
+  const db = getFirestore();
+  const billRef = db.collection("bills").doc(ref.id);
+  const outcome = await db.runTransaction(async (tx): Promise<SettleOutcome> => {
+    const bill = (await tx.get(billRef)).data() as BillEntity | undefined;
+    if (!bill) return "unmatched";
+    // Paid another way (bank transfer) or cancelled meanwhile: the money is
+    // too much and is refunded by hand, the bill stays as it is.
+    if (bill.paidAt || bill.cancelledAt) {
+      return bill.walleeTransactionId === transaction.id ? "already-settled" : "double-charge";
+    }
+    const attempt = ownAttempt(bill.webAttempts, ref, transaction);
+    if (!attempt || attempt.reference !== transaction.merchantReference) return "unmatched";
+    if (!paysAmount(transaction, attempt.amount) || !paysAmount(transaction, bill.amount)) {
+      return "amount-mismatch";
+    }
+    tx.update(billRef, {
+      paidAt: paidAtOf(transaction),
+      paidVia: "wallee_web",
+      walleeTransactionId: transaction.id,
+      walleePaymentBrand: transaction.paymentBrand,
+      webAttempts: FieldValue.delete(),
+      modifiedBy: attempt.preparedBy,
+      modifiedAt: Timestamp.now(),
+    });
+    return "settled";
+  });
+  await reportOutcome("web", outcome, transaction.id, {
+    ...fields,
+    billId: ref.id,
+    attempt: ref.attempt,
+  });
+  return outcome;
+}
+
+/** Money that went back after we booked it: followed up by hand (ADR-0051). */
+async function alertIfSettledPaymentReversed(
+  transaction: WalleeTransaction,
+  config: WalleeConfig,
+  fields: Record<string, unknown>,
+): Promise<void> {
+  const ref = parseWebPaymentReference(transaction.merchantReference);
+  if (!ref || ref.env !== config.referenceEnv) return;
+  const [collection, idField] =
+    ref.target === "bill" ? ["bills", "billId"] : ["checkouts", "checkoutId"];
+  const settled = (await getFirestore().collection(collection).doc(ref.id).get()).data() as
+    | Pick<CheckoutEntity, "walleeTransactionId">
+    | undefined;
+  if (settled?.walleeTransactionId !== transaction.id) return;
+  await alertOnce("web", "voided", transaction.id, { ...fields, [idField]: ref.id });
+}
+
+// ── Asking Wallee about the attempts on a visit or bill ──────────────────
+
+/**
+ * - `settled`: paid, and now booked.
+ * - `refused`: paid, but it can't be booked (alerted).
+ * - `authorized`: approved, captured within seconds.
+ * - `unfinished`: can still be paid on its page.
+ * - `failed`: final, no money.
+ * - `creating`: a request is creating its transaction right now.
+ * - `not-created`: creating it broke off; nobody got a page to pay on.
+ */
+export type WebAttemptState =
+  | "settled"
+  | "refused"
+  | "authorized"
+  | "unfinished"
+  | "failed"
+  | "creating"
+  | "not-created";
+
+/** What visits' and bills' online attempts have in common. */
+export interface StoredWebAttempt {
+  transactionId: number | null;
+  createdAt: Timestamp;
+}
+
+/** By attempt number. */
+export type AskedAttempts = Map<string, { state: WebAttemptState; transactionId: number | null }>;
+
+/** Longer than creating a transaction can take (the callable's timeout). */
+const CREATING_MS = 60 * 1000;
+
+/**
+ * Asks Wallee about every attempt and books what is paid. Goes by Wallee's
+ * state only: how long an unfinished payment stays payable is up to Wallee.
+ */
+export async function askWalleeAbout(
+  attempts: Record<string, StoredWebAttempt>,
+  source: SettleSource = "person",
+): Promise<AskedAttempts> {
+  const asked: AskedAttempts = new Map();
+  const created: [string, number][] = [];
+  for (const [n, { transactionId, createdAt }] of Object.entries(attempts)) {
+    if (transactionId !== null) created.push([n, transactionId]);
+    else {
+      const recent = Date.now() - createdAt.toMillis() < CREATING_MS;
+      asked.set(n, { state: recent ? "creating" : "not-created", transactionId });
+    }
+  }
+  if (created.length === 0) return asked;
+
+  const config = walleeConfig();
+  if (!config) throw new Error("Wallee is not configured");
+  const api = await walleeApi();
+  const transactions = await Promise.all(created.map(([, id]) => api.getTransaction(id)));
+  // One after the other: two paid attempts of one visit are a double charge,
+  // and which of them settles it shouldn't be a race.
+  for (const [i, transaction] of transactions.entries()) {
+    const [n, transactionId] = created[i];
+    asked.set(n, { state: await stateOf(transaction, source, config), transactionId });
+  }
+  return asked;
+}
+
+async function stateOf(
+  transaction: WalleeTransaction,
+  source: SettleSource,
+  config: WalleeConfig,
+): Promise<WebAttemptState> {
+  if (WALLEE_WEB_PAID_STATES.has(transaction.state)) {
+    const outcome = await settleWebTransaction(transaction, source, config);
+    return outcome === "settled" || outcome === "already-settled" ? "settled" : "refused";
+  }
+  if (WALLEE_UNPAID_FINAL_STATES.has(transaction.state)) return "failed";
+  return transaction.state === "AUTHORIZED" ? "authorized" : "unfinished";
+}
+
+/**
+ * Attempts older than this are left out of the nightly look at stored ones;
+ * Wallee ends an unfinished payment within hours.
+ */
+export const RECENT_WEB_ATTEMPT_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** The attempts young enough to still matter to a scheduled job. */
+export function recentWebAttempts<T extends StoredWebAttempt>(
+  attempts: Record<string, T> | undefined,
+  nowMs: number,
+): Record<string, T> {
+  return Object.fromEntries(
+    Object.entries(attempts ?? {}).filter(
+      ([, a]) => nowMs - a.createdAt.toMillis() < RECENT_WEB_ATTEMPT_MS,
+    ),
+  );
+}
+
+/**
+ * The reconcile's second look: asks Wallee about the attempts still stored
+ * on open visits and bills, by their ids. Doesn't depend on Wallee's search
+ * finding them. Returns how many it settled.
+ */
+export async function settleStoredWebAttempts(now: Date): Promise<number> {
+  const db = getFirestore();
+  const [visits, bills] = await Promise.all([
+    db.collection("checkouts").where("status", "==", "open").get(),
+    // Only bills somebody ever started to pay online carry the counter.
+    db.collection("bills").where("webAttemptCount", ">", 0).get(),
+  ]);
+  let settled = 0;
+  for (const doc of [...visits.docs, ...bills.docs]) {
+    const attempts = recentWebAttempts(
+      doc.get("webAttempts") as Record<string, StoredWebAttempt> | undefined,
+      now.getTime(),
+    );
+    if (Object.keys(attempts).length === 0) continue;
+    // One broken attempt must not stop the others.
+    try {
+      const asked = await askWalleeAbout(attempts, "reconcile");
+      if ([...asked.values()].some((a) => a.state === "settled")) {
+        settled++;
+        reportReconciled(doc.ref);
+      }
+    } catch (err) {
+      logger.error("web_reconcile_failed", {
+        event: "web_reconcile_failed",
+        path: doc.ref.path,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+  return settled;
+}
+
+/** Neither the webhook nor the search brought this payment: worth knowing why. */
+function reportReconciled(ref: DocumentReference): void {
+  logger.warn("web_payment_reconciled", {
+    event: "web_payment_reconciled",
+    path: ref.path,
+    foundBy: "stored-id",
+  });
+}

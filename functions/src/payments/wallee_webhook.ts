@@ -2,18 +2,20 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * Wallee entry points (ADR-0051): the webhook that settles a terminal
- * payment within a second of the tap, the nightly reconcile that catches
- * whatever a lost delivery missed, and the hourly alert on approvals
- * Wallee never confirmed (#812).
+ * Wallee entry points (ADR-0051, ADR-0055): the webhook that settles a
+ * terminal or online payment within a second, the nightly reconcile that
+ * catches whatever a lost delivery missed, and the hourly alert on
+ * approvals Wallee never confirmed (#812).
  *
- * The first two only *read* Wallee and hand the transaction to
- * `settleTerminalPayment`; neither trusts a webhook body beyond its ids.
+ * The first two only *read* Wallee and hand the transaction to the
+ * settlement its reference names; neither trusts a webhook body beyond its
+ * ids.
  */
 
 import * as logger from "firebase-functions/logger";
 import { onRequest } from "firebase-functions/v2/https";
 import { onSchedule } from "firebase-functions/v2/scheduler";
+import { parseWebPaymentReference } from "@oww/shared";
 import {
   WALLEE_TRANSACTION_ENTITY_ID,
   parseWebhookPayload,
@@ -21,19 +23,34 @@ import {
   walleeAuthKey,
   walleeConfig,
   walleeListenerName,
+  type WalleeApi,
+  type WalleeConfig,
+  type WalleeTransaction,
 } from "./wallee";
-import {
-  alertUnconfirmedApprovals,
-  settleTerminalPayment,
-  settleTransaction,
-  type SettleOutcome,
-} from "../invoice/terminal_payment";
+import type { SettleOutcome, SettleSource } from "../invoice/attempt_settlement";
+import { alertUnconfirmedApprovals, settleTransaction } from "../invoice/terminal_payment";
+import { settleStoredWebAttempts, settleWebTransaction } from "../invoice/web_settlement";
 
 /** How far back the reconcile looks (days); settled ones are no-ops. */
 const RECONCILE_WINDOW_DAYS = 3;
 
 /** Wallee's deliveries are ~250 bytes; anything far larger is not one. */
 const MAX_BODY_BYTES = 16 * 1024;
+
+/**
+ * Settles a transaction read from Wallee through the integration its
+ * reference belongs to; the two formats never overlap. Anything that isn't
+ * an online payment of ours is the terminal's to judge.
+ */
+function settleByReference(
+  transaction: WalleeTransaction,
+  source: SettleSource,
+  config: WalleeConfig,
+): Promise<SettleOutcome> {
+  return parseWebPaymentReference(transaction.merchantReference)
+    ? settleWebTransaction(transaction, source, config)
+    : settleTransaction(transaction, source, config);
+}
 
 export interface WebhookRequest {
   method: string;
@@ -97,7 +114,8 @@ export async function handleWalleeWebhook(req: WebhookRequest): Promise<WebhookR
 
   let outcome: SettleOutcome;
   try {
-    outcome = await settleTerminalPayment(payload.entityId, "webhook");
+    const transaction = await (await walleeApi()).getTransaction(payload.entityId);
+    outcome = await settleByReference(transaction, "webhook", config);
   } catch (err) {
     logger.error("wallee_webhook_settle_failed", {
       event: "wallee_webhook_settle_failed",
@@ -130,7 +148,7 @@ export const walleeWebhook = onRequest(
     // Wallee calls it unauthenticated; the ECDSA signature is the gate.
     invoker: "public",
     secrets: [walleeAuthKey],
-    // One kiosk: a handful of deliveries per payment.
+    // A handful of deliveries per payment.
     maxInstances: 5,
     memory: "512MiB",
   },
@@ -144,16 +162,32 @@ export const walleeWebhook = onRequest(
   },
 );
 
+/** A failing search must not keep the terminal's payments from settling. */
+async function searchPaidOnline(api: WalleeApi, since: Date): Promise<WalleeTransaction[]> {
+  try {
+    return await api.searchPaidWebTransactions(since);
+  } catch (err) {
+    logger.error("web_reconcile_search_failed", {
+      event: "web_reconcile_search_failed",
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return [];
+  }
+}
+
 export interface ReconcileReport {
   checked: number;
+  /** Of the transactions Wallee's search found. */
   outcomes: Partial<Record<SettleOutcome, number>>;
+  /** Visits and bills settled only by their attempts' stored ids. */
+  fromStoredAttempts: number;
   listenerActive: boolean | null;
 }
 
 /**
- * Settles every paid terminal transaction of the last few days that a lost
- * webhook left behind, and checks that this project's listener is still
- * active. Exported for tests.
+ * Settles every paid transaction of the last few days, terminal and online,
+ * that a lost webhook left behind, and checks that this project's listener
+ * is still active. Exported for tests.
  */
 export async function runReconcileTerminalPayments(
   now: Date = new Date(),
@@ -165,18 +199,22 @@ export async function runReconcileTerminalPayments(
 
   const outcomes: Partial<Record<SettleOutcome, number>> = {};
   // Online payment works without a terminal; then there is nothing to find.
-  const transactions = config.terminalId
-    ? await api.searchPaidTerminalTransactions(since)
-    : [];
+  const transactions = [
+    ...(config.terminalId ? await api.searchPaidTerminalTransactions(since) : []),
+    ...(await searchPaidOnline(api, since)),
+  ];
   for (const transaction of transactions) {
     // One bad transaction must not stop the others.
     try {
-      const outcome = await settleTransaction(transaction, "reconcile", config);
+      const outcome = await settleByReference(transaction, "reconcile", config);
       outcomes[outcome] = (outcomes[outcome] ?? 0) + 1;
       if (outcome === "settled") {
         // Its webhook never got through: worth knowing why.
-        logger.warn("terminal_payment_reconciled", {
-          event: "terminal_payment_reconciled",
+        const event = parseWebPaymentReference(transaction.merchantReference)
+          ? "web_payment_reconciled"
+          : "terminal_payment_reconciled";
+        logger.warn(event, {
+          event,
           transactionId: transaction.id,
           reference: transaction.merchantReference,
         });
@@ -189,6 +227,8 @@ export async function runReconcileTerminalPayments(
       });
     }
   }
+
+  const fromStoredAttempts = await settleStoredWebAttempts(now);
 
   // Wallee deactivates a listener whose deliveries keep failing; then only
   // this job would settle payments, a night late.
@@ -216,8 +256,9 @@ export async function runReconcileTerminalPayments(
     event: "terminal_reconcile_done",
     checked: transactions.length,
     outcomes,
+    fromStoredAttempts,
   });
-  return { checked: transactions.length, outcomes, listenerActive };
+  return { checked: transactions.length, outcomes, fromStoredAttempts, listenerActive };
 }
 
 export const reconcileTerminalPayments = onSchedule(
