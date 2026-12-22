@@ -242,6 +242,8 @@ test.describe("Grüsse", () => {
   })
 
   test("preview: who sees what", async ({ page }) => {
+    // Presets take their year from today, and the text depends on the date.
+    await page.clock.setFixedTime(new Date("2026-12-15T10:00:00Z"))
     await page.goto("/greetings/preview")
     const hits = page.getByTestId("greeting-hits").getByRole("link")
     await page.getByRole("button", { name: "Erstes Badge" }).click()
@@ -251,7 +253,6 @@ test.describe("Grüsse", () => {
     await page.getByLabel("Bisherige Tage in der Werkstatt").fill("10")
     await expect(hits.first()).not.toContainText("10. und 25. Besuch")
 
-    // The one preset whose weekday and weather don't depend on today.
     await page.getByRole("button", { name: "Sommerabend" }).click()
     await expect(hits.first()).toContainText("erscheint")
     await expect(page).toHaveScreenshot("greeting-preview.png")
