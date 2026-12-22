@@ -9,8 +9,9 @@
  *
  * "Unpaid" means "not booked as paid": bank and TWINT payments only reach a
  * bill through the statement import, so the report also prints the newest
- * booked payment per channel. Overdue bills due after that date may well be
- * paid already.
+ * booked payment per channel and splits the overdue bills at it. That date is
+ * only a hint: a bill marked paid by hand moves it too, and any bill may have
+ * been paid since. Import current statements before reminding anyone.
  *
  * Read-only. Never prints a name or an e-mail: people are uids, walk-ins are
  * numbered. A walk-in whose e-mail belongs to an account counts as that person.
@@ -86,8 +87,8 @@ interface OverdueBill {
   person: string;
   amount: number;
   daysOverdue: number;
-  /** Due after the newest payment booked from a statement: may be paid already. */
-  unreconciled: boolean;
+  /** Due after the newest booked payment of its channel. */
+  dueSinceBooking: boolean;
   mailed: boolean;
   renewal: boolean;
 }
@@ -212,7 +213,7 @@ async function main() {
     person: personOf(id, data),
     amount: data.amount ?? 0,
     daysOverdue: Math.ceil(ageDays(data) - PAYMENT_TERM_DAYS),
-    unreconciled:
+    dueSinceBooking:
       data.created!.toMillis() + PAYMENT_TERM_DAYS * DAY_MS >
       newestPayment(
         billPaymentMethodOf(data, checkoutOf(data)?.paymentMethod) === "raisenow"
@@ -237,8 +238,8 @@ async function main() {
 
   console.log("\nTotal overdue");
   console.log(`  ${"all".padEnd(26)} ${tally(overdue)}`);
-  console.log(`  ${"due before last booking".padEnd(26)} ${tally(overdue.filter((b) => !b.unreconciled))}`);
-  console.log(`  ${"due since (maybe paid)".padEnd(26)} ${tally(overdue.filter((b) => b.unreconciled))}`);
+  console.log(`  ${"overdue at last booking".padEnd(26)} ${tally(overdue.filter((b) => !b.dueSinceBooking))}`);
+  console.log(`  ${"overdue since then".padEnd(26)} ${tally(overdue.filter((b) => b.dueSinceBooking))}`);
   console.log(`  ${"membership renewals".padEnd(26)} ${tally(overdue.filter((b) => b.renewal))}`);
   console.log(`  ${"bill mail never sent".padEnd(26)} ${tally(overdue.filter((b) => !b.mailed))}`);
 
@@ -282,7 +283,7 @@ async function main() {
       console.log(
         `  ${b.reference.padEnd(13)} ${String(b.daysOverdue).padStart(4)} d  CHF ${chf(b.amount)}  ` +
           `${b.type.padEnd(18)} ${b.person}${b.mailed ? "" : "  [never mailed]"}` +
-          `${b.unreconciled ? "  [maybe paid]" : ""}`,
+          `${b.dueSinceBooking ? "  [due since last booking]" : ""}`,
       );
     }
   }

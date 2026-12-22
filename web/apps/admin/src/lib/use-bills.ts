@@ -17,7 +17,9 @@ type Bill = BillDoc & { id: string }
  *
  * `paidSinceMs` also loads all bills paid since then, for a total over that
  * period. Every bill is minted with `paidAt` (null until paid), so the
- * equality query misses none.
+ * equality query misses none. It also returns the Belege for the
+ * Sammelrechnung and cancelled bills, which stay null forever; don't bound it
+ * by age to save those reads, that would hide old unpaid bills again.
  */
 export function useBills({
   recent,
