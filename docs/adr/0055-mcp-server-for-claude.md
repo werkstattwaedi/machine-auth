@@ -89,20 +89,42 @@ open:
 Where finer roles are stored, how they are assigned and how the web apps and
 Firestore rules follow them is a later decision.
 
-**Queries return approved fields only.** A general read tool covers the
-questions scripts answer today, with these limits:
+**Queries show approved fields; everything else becomes a handle.** A general
+read tool covers the questions scripts answer today:
 
-- Each collection has a list of fields that may be returned. A field that is
-  not listed is not returned, so new fields stay hidden until someone decides.
-- Names, e-mail addresses, phone numbers, postal addresses, badge ids and
-  free text about people are never listed. The same list applies to filters
-  and sorting, which could otherwise reveal a hidden value.
-- A person appears as an account id with a link to the admin app, where the
-  name is shown. Claude can still count and group by person.
+- Each collection has a list of fields that may be shown as they are, such as
+  amounts, dates and statuses. Every other value, including all ids, is
+  replaced by a handle such as `person_7k2f9c`. A new field is a handle until
+  someone decides otherwise, and an empty value stays visibly empty.
+- Handles belong to a *query session*. The server derives them with a random
+  secret of that session, so the same value has the same handle within a
+  session and an unrelated one in the next. Claude can count, group and
+  compare by handle.
+- Follow-up queries accept a handle where a value would go ("the bills of
+  `person_7k2f9c`"). For that the server keeps a table from handle to
+  document reference, not a copy of the value.
+- Handles can only be matched for equality. Sorting, ranges, text search and
+  plain values are refused on hidden fields, because each could reveal them.
+- A session belongs to the account that started it. Secret and table are
+  deleted after 30 days; from then on the handles left in a transcript lead
+  nowhere.
 - Results are limited in size, to protect the transcript and the Firestore
   read budget.
 - Derived values come from shared code. "Overdue" must mean the same here as
   in the admin app, so that rule moves to `@oww/shared` first.
+
+**The real data is shown on our own page.** Claude can save a *view*: a title,
+text and tables that contain handles. The tool returns a link to a page in
+the admin app, which replaces the handles with the current values.
+
+- The page requires sign-in and checks the viewer's own capabilities. The link
+  alone shows nothing, and no tool returns what the page shows.
+- It is our page and not a Claude artifact, because an artifact is stored with
+  Anthropic and the names would be too.
+- Text from Claude is rendered as plain formatted text, without HTML, scripts,
+  images or outside links. Otherwise a misled Claude could build a page that
+  sends the real values elsewhere.
+- A view expires with its session.
 
 **Changes go through preview, apply and undo.** A write tool first stores the
 proposed change and returns the before and after. Applying takes that stored
@@ -118,7 +140,8 @@ fields the import owns. If chat editing proves itself on staging, we switch
 once: the database becomes the source, the import is turned off and Excel
 becomes an export. That switch gets its own decision.
 
-**Rollout.** Staging first, with sign-in, a catalog query and overdue bills.
+**Rollout.** Staging first, with sign-in, a catalog query, and overdue bills
+with a view.
 Production starts read-only. Know-how such as the picture style and the copy
 rules goes into a Claude skill, which grants no access.
 
@@ -137,15 +160,19 @@ rules goes into a Claude skill, which grants no access.
 - We own security-critical sign-in code. It needs a security review before
   production.
 - It is a new public entry point to admin operations.
-- Names stay out of tool results, but not out of what an admin types. Account
-  ids and bill numbers are still personal data in the admin's Claude account;
-  `docs/data-protection.md` has to cover this before production.
+- Names stay out of tool results, but not out of what an admin types. Amounts
+  and dates stay visible and can still point to a person when combined, so
+  the results are pseudonymous, not anonymous. `docs/data-protection.md` has
+  to cover this before production.
+- Query sessions and views are more server state to store, expire and enter
+  in the subject-data map.
+- Seeing names takes a click out of the chat.
 - Text stored in our data could try to steer Claude. Stored previews limit
   what a misled Claude can change, but it could also call the apply tool
   itself. The human check there is Claude's own tool confirmation, which the
   person can switch off.
-- The field lists need upkeep, and a missing field looks like missing data
-  until it is added.
+- The field lists need upkeep: a harmless field shows up as a handle until
+  someone adds it.
 - If Anthropic changes its client identities, sign-in stops until we follow.
 
 **The staging prototype has to prove:**
@@ -172,8 +199,14 @@ rules goes into a Claude skill, which grants no access.
   one more dependency for signing in.
 - **Hosting it on the admin app's domain** — rejected. It ties a server that
   may later serve members to the admin app.
-- **Statistics-style totals only** — rejected. It would hide even bill numbers
-  from people who work with them daily. For long-term trends, the
+- **Permanent ids with a link to the admin app** — rejected. The same id in
+  every transcript links a person's data across chats for good, and a list
+  would need one click per name.
+- **Handles as plain hashes** — rejected. Names and ids could be guessed and
+  checked against the hash, and the server could not turn a handle back into
+  a record.
+- **Statistics-style totals only** — rejected. It could not answer which
+  bills are overdue, or whose. For long-term trends, the
   pseudonymized BigQuery statistics (ADR-0039) remain the better source.
 - **Building roles now** — rejected. Nobody needs a narrower role yet, and its
   shape depends on the first real case.
