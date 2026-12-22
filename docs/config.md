@@ -196,7 +196,7 @@ firebase functions:secrets:set TERMINAL_KEY
 | `DIVERSIFICATION_MASTER_KEY` | 32-character hex key for tag personalization | `openssl rand -hex 16` |
 | `GATEWAY_API_KEY` | API key for MaCo gateway authentication | `openssl rand -hex 32` |
 | `TERMINAL_KEY` | Key for SDM encryption/decryption on terminals | `openssl rand -hex 16` |
-| `WALLEE_AUTH_KEY` | Wallee application user's authentication key (ADR-0051), shared by staging and prod | Wallee portal → Account → Application users; a placeholder until the terminal is enabled |
+| `WALLEE_AUTH_KEY` | Wallee application user's authentication key (ADR-0051, ADR-0055) for the configured space | Wallee portal → Account → Application users; a placeholder until a Wallee payment is enabled |
 
 ### Required Parameters
 
@@ -206,9 +206,9 @@ Parameters are set in your operations repo `config.jsonc` under `functions.*` an
 |-----------|-------------|
 | `DIVERSIFICATION_SYSTEM_NAME` | System name for key diversification (e.g. `OwwMachineAuth`) |
 | `KIOSK_ELEVATION_TTL_MS` | Kiosk step-up elevation lifetime in ms (ADR-0041); `functions.kioskElevationTtlMs` in the operations config, empty/absent = 15 min |
-| `WALLEE_SPACE_ID` / `WALLEE_USER_ID` | Wallee space and application user of the payment terminal (ADR-0051); `wallee.spaceId` / `wallee.userId`. Staging and prod share them |
-| `WALLEE_TERMINAL_ID` | The terminal's Wallee **backend** id (`Transaction.terminal.id`), not the EP2 terminal id it reports over LTI; `wallee.terminalId` |
-| `WALLEE_REFERENCE_PREFIX` | `P` (prod) or `S` (staging): this environment's letter in terminal references, so each ignores the other's payments in the shared space; `wallee.referencePrefix`. Any empty `WALLEE_*` value switches the terminal off |
+| `WALLEE_SPACE_ID` / `WALLEE_USER_ID` | Wallee space and application user, for the payment terminal (ADR-0051) and online payment (ADR-0055); `wallee.spaceId` / `wallee.userId`. Environments may share a space. Empty switches both off |
+| `WALLEE_TERMINAL_ID` | The terminal's Wallee **backend** id (`Transaction.terminal.id`), not the EP2 terminal id it reports over LTI; `wallee.terminalId`. Empty switches off the terminal only |
+| `WALLEE_REFERENCE_PREFIX` | `P` (prod) or `S` (staging): this environment's letter in payment references, so each ignores the other's payments in a shared space; `wallee.referencePrefix`. `P` creates online payments with real money only, `S` with simulated money only. Empty switches Wallee off |
 
 ### Verify Configuration
 
@@ -237,7 +237,7 @@ Beyond Firebase config, the following deployment-specific variables are used:
 | `VITE_SMS_LOGIN_ENABLED` | SMS login codes rollout flag (ADR-0031); requires the phone provider enabled on the Firebase project | `true` |
 | `VITE_MARKER_LAUNCHER_VISIBLE` | Shows Marker.io's floating "Problem melden" launcher (`web.markerLauncherVisible`). Empty/absent = hidden; the capture is still reachable via the account menu / admin sidebar and Ctrl+Shift+PrintScreen. Set on staging only | `true` |
 | `VITE_ENV_LABEL` | Prefix for the browser tab title (`web.envLabel`; the kiosk window/tray title reads the same key). Empty in production | `[staging]` |
-| `VITE_PAYMENT_METHODS_KIOSK` / `VITE_PAYMENT_METHODS_WEB` | Payment methods offered per client type, comma-separated ids (`web.paymentMethodsKiosk` / `web.paymentMethodsWeb`, ADR-0044). The functions get the same keys as `PAYMENT_METHODS_*`. Empty = `rechnung,monthly,raisenow`; unknown ids fail `generate-env`. The list only enables methods: the checkout shows at most an invoice and a pay-now button, in that order (BIL-51, #833) | `rechnung,monthly` |
+| `VITE_PAYMENT_METHODS_KIOSK` / `VITE_PAYMENT_METHODS_WEB` | Payment methods offered per client type, comma-separated ids (`web.paymentMethodsKiosk` / `web.paymentMethodsWeb`, ADR-0044). The functions get the same keys as `PAYMENT_METHODS_*`. Empty = `rechnung,monthly,raisenow`; unknown ids, and `wallee_web` at the kiosk, fail `generate-env`. The list only enables methods: the checkout shows at most an invoice and a pay-now button, in that order (BIL-51, #833) | `rechnung,monthly` |
 
 
 Payment configuration (IBAN, recipient, RaiseNow PayLink) is server-side only — see `PAYMENT_*` and `RAISENOW_PAYLINK_SOLUTION_ID` vars in `functions/.env.*`. The one exception is the per-client method list above, which both sides need: the web apps get it as `VITE_PAYMENT_METHODS_*`, the functions as `PAYMENT_METHODS_*`.

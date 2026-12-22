@@ -1,0 +1,55 @@
+# ADR-0055: Online Payment on Wallee's Payment Page
+
+**Status:** Accepted
+
+**Date:** 2026-12-22
+
+**Amends:** [ADR-0044](0044-payment-integrations-per-client-type.md) (a method can be limited to one client type), [ADR-0051](0051-wallee-terminal-lti-webhook.md) (the settlement also takes online payments; Wallee works without a terminal)
+
+**Applies to:** `shared/src/payment-methods.ts` (`wallee_web`), `shared/src/web-payment.ts`, `functions/src/payments/wallee.ts`, `firestore/firestore.rules` (`webAttempts`), the checkout's step 3 and "Rechnungen" page
+
+## Context
+
+On their own device, people pay by TWINT through a RaiseNow PayLink. Nobody confirms that payment: the bill carries the person's promise, and missing money is found only when the RaiseNow report is imported. Wallee, which already runs the kiosk's terminal, also offers payment pages with TWINT and cards, and tells our server when money arrived.
+
+An older open bill can only be paid by bank transfer today.
+
+Tests in a Wallee test space (`docs/plans/wallee-online.md`) showed what the design has to live with:
+- An aborted TWINT payment stays unfinished on Wallee's page until it times out after 30 minutes or more. The API can't cancel it; opening its page again continues it.
+- After a card payment the person can be back before the payment is final.
+- A transaction's `environment` says `LIVE` even for simulated payments. Only `authorizationEnvironment` tells them apart.
+
+## Decision
+
+1. **A redirect to Wallee's payment page**, where the person chooses TWINT or card. No third-party script runs in our app.
+2. **New method `wallee_web`** ("Online bezahlen"): confirmed by the provider like the terminal, so the document is a Quittung. It works on a person's own device only. The shared method list refuses it for the kiosk, so a wrong config fails before the deploy. It is off until it is configured.
+3. **It pays a visit or a bill.**
+   - *Visit:* stays open until Wallee confirms. The priced close is stored as an attempt on the checkout, as in ADR-0051, reference `{P|S}-web-{checkoutId}-{n}`.
+   - *Open bill:* the attempt is stored on the bill, reference `{P|S}-bill-{billId}-{n}`. Settling marks it paid; its method and document stay what was committed (ADR-0052). No mail.
+4. **Only Wallee's word, read by the server, settles.** Three things start that reading: the person's return, the webhook and the nightly reconcile. The return address is the same for success and failure and proves nothing. Unlike at the terminal we create the transaction, so its id is stored on the attempt and only that transaction counts.
+5. **Paid means captured** (`COMPLETED` or `FULFILL`), not merely `AUTHORIZED`. Payments complete by themselves within seconds; until then Wallee may still void them. At the terminal `AUTHORIZED` keeps counting, because it lasts until the daily closing.
+6. **Before a new attempt, the server asks Wallee about the earlier ones.** A paid one is settled; an unfinished one with the same content is continued on its page; otherwise a new transaction is created. If an old page is paid after all, that is a double charge: alerted and refunded by hand, as in ADR-0051.
+7. **Production takes real money only.** The reference letter `P` creates transactions with `FORCE_PRODUCTION_ENVIRONMENT`, and the settlement refuses and alerts any payment not authorized in `PRODUCTION`. Every other environment forces simulated money.
+8. **An open bill is payable online only when the bank import has covered it:** it is due on its own (unpaid, not cancelled, not collected by a Sammelrechnung) and was created before `config/paymentImport.reconciledUntil`. A newer bill may already be paid by bank transfer without us knowing. Server and page share one function for this (`billOnlinePayability`).
+9. **No client writes the attempts,** admins included: an attempt says which transaction may close a visit, and at what price.
+10. **The terminal becomes optional in the config.** An empty terminal id switches off the terminal only.
+
+## Consequences
+
+**Pros:**
+- Money paid online is confirmed, the same way for both Wallee integrations.
+- Old open bills, including unpaid RaiseNow ones, can be paid online.
+- Wallee learns an amount and a reference, nothing about the visit or the person.
+
+**Cons:**
+- The redirect reloads our app, so what lives only in the page (the donation) must come back from the attempt.
+- Someone who pays by bank after the import and then also online pays twice. That is alerted and refunded by hand.
+- A paid visit can't be corrected (ADR-0042), and online payment makes more visits paid.
+
+**Tradeoffs:**
+- *Lightbox or iframe:* keeps the person on our page, but runs Wallee's script in our app, and TWINT leaves the page anyway.
+- *Payment links:* need no server call, but the buyer can change the request.
+- *Refusing a new attempt while one is unfinished:* rules out double charges, but locks someone who aborted a TWINT payment out for half an hour.
+- *Trusting the return address:* simpler, but anyone can open it.
+
+RaiseNow stays until online payment with TWINT is live; its removal is a separate step.

@@ -43,6 +43,10 @@ the map wins on conflict):
   ~30 days; phone-auth SMS route through Google's SMS providers.
 - **Resend**: transactional email (invoices, login codes, invites).
   Retention per Resend; manual deletion on request via their dashboard.
+- **Wallee** (when enabled): card and TWINT payments at the terminal and on
+  Wallee's payment page. We send the amount, a reference (document id, no
+  name or e-mail) and one neutral line item; what the person enters on the
+  payment page stays with Wallee. We keep the transaction id.
 
 ## DSAR: access request (Art. 25)
 

@@ -1,6 +1,6 @@
 # ADR-0051: Wallee Terminal via Local Till Interface, Settled by Webhook
 
-**Status:** Accepted
+**Status:** Accepted (amended by [ADR-0055](0055-wallee-online-payment.md): the settlement also takes payments from Wallee's payment page, and Wallee can be configured without a terminal)
 
 **Date:** 2026-10-17
 
