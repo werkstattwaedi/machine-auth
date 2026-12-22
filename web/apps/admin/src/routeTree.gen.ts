@@ -14,6 +14,7 @@ import { Route as AuthenticatedRouteImport } from "./routes/_authenticated"
 import { Route as LinkAccountRouteImport } from "./routes/link-account"
 import { Route as LoginRouteImport } from "./routes/login"
 import { Route as AuthenticatedAuditRouteImport } from "./routes/_authenticated/audit"
+import { Route as AuthenticatedGreetingsRouteImport } from "./routes/_authenticated/greetings"
 import { Route as AuthenticatedInvoicesRouteImport } from "./routes/_authenticated/invoices"
 import { Route as AuthenticatedMachinesRouteImport } from "./routes/_authenticated/machines"
 import { Route as AuthenticatedMaterialsRouteImport } from "./routes/_authenticated/materials"
@@ -25,6 +26,12 @@ import { Route as AuthenticatedVersionsRouteImport } from "./routes/_authenticat
 import { Route as AuthenticatedVisitsRouteImport } from "./routes/_authenticated/visits"
 import { Route as TestLabelPreviewRouteImport } from "./routes/_test.label-preview"
 import { Route as LoginVerifyRouteImport } from "./routes/login_.verify"
+import { Route as AuthenticatedGreetingsIndexRouteImport } from "./routes/_authenticated/greetings/index"
+import { Route as AuthenticatedGreetingsRuleIdRouteImport } from "./routes/_authenticated/greetings/$ruleId"
+import { Route as AuthenticatedGreetingsNewRouteImport } from "./routes/_authenticated/greetings/new"
+import { Route as AuthenticatedGreetingsPicturesRouteImport } from "./routes/_authenticated/greetings/pictures"
+import { Route as AuthenticatedGreetingsPreviewRouteImport } from "./routes/_authenticated/greetings/preview"
+import { Route as AuthenticatedGreetingsSettingsRouteImport } from "./routes/_authenticated/greetings/settings"
 import { Route as AuthenticatedInvoicesIndexRouteImport } from "./routes/_authenticated/invoices/index"
 import { Route as AuthenticatedInvoicesBillIdRouteImport } from "./routes/_authenticated/invoices/$billId"
 import { Route as AuthenticatedInvoicesImportRouteImport } from "./routes/_authenticated/invoices/import"
@@ -68,6 +75,11 @@ const LoginRoute = LoginRouteImport.update({
 const AuthenticatedAuditRoute = AuthenticatedAuditRouteImport.update({
   id: "/audit",
   path: "/audit",
+  getParentRoute: () => AuthenticatedRoute,
+} as any)
+const AuthenticatedGreetingsRoute = AuthenticatedGreetingsRouteImport.update({
+  id: "/greetings",
+  path: "/greetings",
   getParentRoute: () => AuthenticatedRoute,
 } as any)
 const AuthenticatedInvoicesRoute = AuthenticatedInvoicesRouteImport.update({
@@ -126,6 +138,42 @@ const LoginVerifyRoute = LoginVerifyRouteImport.update({
   path: "/login/verify",
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthenticatedGreetingsIndexRoute =
+  AuthenticatedGreetingsIndexRouteImport.update({
+    id: "/",
+    path: "/",
+    getParentRoute: () => AuthenticatedGreetingsRoute,
+  } as any)
+const AuthenticatedGreetingsRuleIdRoute =
+  AuthenticatedGreetingsRuleIdRouteImport.update({
+    id: "/$ruleId",
+    path: "/$ruleId",
+    getParentRoute: () => AuthenticatedGreetingsRoute,
+  } as any)
+const AuthenticatedGreetingsNewRoute =
+  AuthenticatedGreetingsNewRouteImport.update({
+    id: "/new",
+    path: "/new",
+    getParentRoute: () => AuthenticatedGreetingsRoute,
+  } as any)
+const AuthenticatedGreetingsPicturesRoute =
+  AuthenticatedGreetingsPicturesRouteImport.update({
+    id: "/pictures",
+    path: "/pictures",
+    getParentRoute: () => AuthenticatedGreetingsRoute,
+  } as any)
+const AuthenticatedGreetingsPreviewRoute =
+  AuthenticatedGreetingsPreviewRouteImport.update({
+    id: "/preview",
+    path: "/preview",
+    getParentRoute: () => AuthenticatedGreetingsRoute,
+  } as any)
+const AuthenticatedGreetingsSettingsRoute =
+  AuthenticatedGreetingsSettingsRouteImport.update({
+    id: "/settings",
+    path: "/settings",
+    getParentRoute: () => AuthenticatedGreetingsRoute,
+  } as any)
 const AuthenticatedInvoicesIndexRoute =
   AuthenticatedInvoicesIndexRouteImport.update({
     id: "/",
@@ -251,6 +299,7 @@ export interface FileRoutesByFullPath {
   "/link-account": typeof LinkAccountRoute
   "/login": typeof LoginRoute
   "/audit": typeof AuthenticatedAuditRoute
+  "/greetings": typeof AuthenticatedGreetingsRouteWithChildren
   "/invoices": typeof AuthenticatedInvoicesRouteWithChildren
   "/machines": typeof AuthenticatedMachinesRouteWithChildren
   "/materials": typeof AuthenticatedMaterialsRouteWithChildren
@@ -262,6 +311,11 @@ export interface FileRoutesByFullPath {
   "/visits": typeof AuthenticatedVisitsRouteWithChildren
   "/label-preview": typeof TestLabelPreviewRoute
   "/login/verify": typeof LoginVerifyRoute
+  "/greetings/$ruleId": typeof AuthenticatedGreetingsRuleIdRoute
+  "/greetings/new": typeof AuthenticatedGreetingsNewRoute
+  "/greetings/pictures": typeof AuthenticatedGreetingsPicturesRoute
+  "/greetings/preview": typeof AuthenticatedGreetingsPreviewRoute
+  "/greetings/settings": typeof AuthenticatedGreetingsSettingsRoute
   "/invoices/$billId": typeof AuthenticatedInvoicesBillIdRoute
   "/invoices/import": typeof AuthenticatedInvoicesImportRoute
   "/machines/$machineId": typeof AuthenticatedMachinesMachineIdRoute
@@ -273,6 +327,7 @@ export interface FileRoutesByFullPath {
   "/users/$userId": typeof AuthenticatedUsersUserIdRoute
   "/users/groups": typeof AuthenticatedUsersGroupsRoute
   "/visits/$checkoutId": typeof AuthenticatedVisitsCheckoutIdRoute
+  "/greetings/": typeof AuthenticatedGreetingsIndexRoute
   "/invoices/": typeof AuthenticatedInvoicesIndexRoute
   "/machines/": typeof AuthenticatedMachinesIndexRoute
   "/materials/": typeof AuthenticatedMaterialsIndexRoute
@@ -292,6 +347,11 @@ export interface FileRoutesByTo {
   "/versions": typeof AuthenticatedVersionsRoute
   "/label-preview": typeof TestLabelPreviewRoute
   "/login/verify": typeof LoginVerifyRoute
+  "/greetings/$ruleId": typeof AuthenticatedGreetingsRuleIdRoute
+  "/greetings/new": typeof AuthenticatedGreetingsNewRoute
+  "/greetings/pictures": typeof AuthenticatedGreetingsPicturesRoute
+  "/greetings/preview": typeof AuthenticatedGreetingsPreviewRoute
+  "/greetings/settings": typeof AuthenticatedGreetingsSettingsRoute
   "/invoices/$billId": typeof AuthenticatedInvoicesBillIdRoute
   "/invoices/import": typeof AuthenticatedInvoicesImportRoute
   "/machines/$machineId": typeof AuthenticatedMachinesMachineIdRoute
@@ -303,6 +363,7 @@ export interface FileRoutesByTo {
   "/users/$userId": typeof AuthenticatedUsersUserIdRoute
   "/users/groups": typeof AuthenticatedUsersGroupsRoute
   "/visits/$checkoutId": typeof AuthenticatedVisitsCheckoutIdRoute
+  "/greetings": typeof AuthenticatedGreetingsIndexRoute
   "/invoices": typeof AuthenticatedInvoicesIndexRoute
   "/machines": typeof AuthenticatedMachinesIndexRoute
   "/materials": typeof AuthenticatedMaterialsIndexRoute
@@ -320,6 +381,7 @@ export interface FileRoutesById {
   "/link-account": typeof LinkAccountRoute
   "/login": typeof LoginRoute
   "/_authenticated/audit": typeof AuthenticatedAuditRoute
+  "/_authenticated/greetings": typeof AuthenticatedGreetingsRouteWithChildren
   "/_authenticated/invoices": typeof AuthenticatedInvoicesRouteWithChildren
   "/_authenticated/machines": typeof AuthenticatedMachinesRouteWithChildren
   "/_authenticated/materials": typeof AuthenticatedMaterialsRouteWithChildren
@@ -331,6 +393,11 @@ export interface FileRoutesById {
   "/_authenticated/visits": typeof AuthenticatedVisitsRouteWithChildren
   "/_test/label-preview": typeof TestLabelPreviewRoute
   "/login_/verify": typeof LoginVerifyRoute
+  "/_authenticated/greetings/$ruleId": typeof AuthenticatedGreetingsRuleIdRoute
+  "/_authenticated/greetings/new": typeof AuthenticatedGreetingsNewRoute
+  "/_authenticated/greetings/pictures": typeof AuthenticatedGreetingsPicturesRoute
+  "/_authenticated/greetings/preview": typeof AuthenticatedGreetingsPreviewRoute
+  "/_authenticated/greetings/settings": typeof AuthenticatedGreetingsSettingsRoute
   "/_authenticated/invoices/$billId": typeof AuthenticatedInvoicesBillIdRoute
   "/_authenticated/invoices/import": typeof AuthenticatedInvoicesImportRoute
   "/_authenticated/machines/$machineId": typeof AuthenticatedMachinesMachineIdRoute
@@ -342,6 +409,7 @@ export interface FileRoutesById {
   "/_authenticated/users/$userId": typeof AuthenticatedUsersUserIdRoute
   "/_authenticated/users/groups": typeof AuthenticatedUsersGroupsRoute
   "/_authenticated/visits/$checkoutId": typeof AuthenticatedVisitsCheckoutIdRoute
+  "/_authenticated/greetings/": typeof AuthenticatedGreetingsIndexRoute
   "/_authenticated/invoices/": typeof AuthenticatedInvoicesIndexRoute
   "/_authenticated/machines/": typeof AuthenticatedMachinesIndexRoute
   "/_authenticated/materials/": typeof AuthenticatedMaterialsIndexRoute
@@ -359,6 +427,7 @@ export interface FileRouteTypes {
     | "/link-account"
     | "/login"
     | "/audit"
+    | "/greetings"
     | "/invoices"
     | "/machines"
     | "/materials"
@@ -370,6 +439,11 @@ export interface FileRouteTypes {
     | "/visits"
     | "/label-preview"
     | "/login/verify"
+    | "/greetings/$ruleId"
+    | "/greetings/new"
+    | "/greetings/pictures"
+    | "/greetings/preview"
+    | "/greetings/settings"
     | "/invoices/$billId"
     | "/invoices/import"
     | "/machines/$machineId"
@@ -381,6 +455,7 @@ export interface FileRouteTypes {
     | "/users/$userId"
     | "/users/groups"
     | "/visits/$checkoutId"
+    | "/greetings/"
     | "/invoices/"
     | "/machines/"
     | "/materials/"
@@ -400,6 +475,11 @@ export interface FileRouteTypes {
     | "/versions"
     | "/label-preview"
     | "/login/verify"
+    | "/greetings/$ruleId"
+    | "/greetings/new"
+    | "/greetings/pictures"
+    | "/greetings/preview"
+    | "/greetings/settings"
     | "/invoices/$billId"
     | "/invoices/import"
     | "/machines/$machineId"
@@ -411,6 +491,7 @@ export interface FileRouteTypes {
     | "/users/$userId"
     | "/users/groups"
     | "/visits/$checkoutId"
+    | "/greetings"
     | "/invoices"
     | "/machines"
     | "/materials"
@@ -427,6 +508,7 @@ export interface FileRouteTypes {
     | "/link-account"
     | "/login"
     | "/_authenticated/audit"
+    | "/_authenticated/greetings"
     | "/_authenticated/invoices"
     | "/_authenticated/machines"
     | "/_authenticated/materials"
@@ -438,6 +520,11 @@ export interface FileRouteTypes {
     | "/_authenticated/visits"
     | "/_test/label-preview"
     | "/login_/verify"
+    | "/_authenticated/greetings/$ruleId"
+    | "/_authenticated/greetings/new"
+    | "/_authenticated/greetings/pictures"
+    | "/_authenticated/greetings/preview"
+    | "/_authenticated/greetings/settings"
     | "/_authenticated/invoices/$billId"
     | "/_authenticated/invoices/import"
     | "/_authenticated/machines/$machineId"
@@ -449,6 +536,7 @@ export interface FileRouteTypes {
     | "/_authenticated/users/$userId"
     | "/_authenticated/users/groups"
     | "/_authenticated/visits/$checkoutId"
+    | "/_authenticated/greetings/"
     | "/_authenticated/invoices/"
     | "/_authenticated/machines/"
     | "/_authenticated/materials/"
@@ -504,6 +592,13 @@ declare module "@tanstack/react-router" {
       path: "/audit"
       fullPath: "/audit"
       preLoaderRoute: typeof AuthenticatedAuditRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    "/_authenticated/greetings": {
+      id: "/_authenticated/greetings"
+      path: "/greetings"
+      fullPath: "/greetings"
+      preLoaderRoute: typeof AuthenticatedGreetingsRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
     "/_authenticated/invoices": {
@@ -582,6 +677,48 @@ declare module "@tanstack/react-router" {
       fullPath: "/login/verify"
       preLoaderRoute: typeof LoginVerifyRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    "/_authenticated/greetings/": {
+      id: "/_authenticated/greetings/"
+      path: "/"
+      fullPath: "/greetings/"
+      preLoaderRoute: typeof AuthenticatedGreetingsIndexRouteImport
+      parentRoute: typeof AuthenticatedGreetingsRoute
+    }
+    "/_authenticated/greetings/$ruleId": {
+      id: "/_authenticated/greetings/$ruleId"
+      path: "/$ruleId"
+      fullPath: "/greetings/$ruleId"
+      preLoaderRoute: typeof AuthenticatedGreetingsRuleIdRouteImport
+      parentRoute: typeof AuthenticatedGreetingsRoute
+    }
+    "/_authenticated/greetings/new": {
+      id: "/_authenticated/greetings/new"
+      path: "/new"
+      fullPath: "/greetings/new"
+      preLoaderRoute: typeof AuthenticatedGreetingsNewRouteImport
+      parentRoute: typeof AuthenticatedGreetingsRoute
+    }
+    "/_authenticated/greetings/pictures": {
+      id: "/_authenticated/greetings/pictures"
+      path: "/pictures"
+      fullPath: "/greetings/pictures"
+      preLoaderRoute: typeof AuthenticatedGreetingsPicturesRouteImport
+      parentRoute: typeof AuthenticatedGreetingsRoute
+    }
+    "/_authenticated/greetings/preview": {
+      id: "/_authenticated/greetings/preview"
+      path: "/preview"
+      fullPath: "/greetings/preview"
+      preLoaderRoute: typeof AuthenticatedGreetingsPreviewRouteImport
+      parentRoute: typeof AuthenticatedGreetingsRoute
+    }
+    "/_authenticated/greetings/settings": {
+      id: "/_authenticated/greetings/settings"
+      path: "/settings"
+      fullPath: "/greetings/settings"
+      preLoaderRoute: typeof AuthenticatedGreetingsSettingsRouteImport
+      parentRoute: typeof AuthenticatedGreetingsRoute
     }
     "/_authenticated/invoices/": {
       id: "/_authenticated/invoices/"
@@ -726,6 +863,30 @@ declare module "@tanstack/react-router" {
   }
 }
 
+interface AuthenticatedGreetingsRouteChildren {
+  AuthenticatedGreetingsRuleIdRoute: typeof AuthenticatedGreetingsRuleIdRoute
+  AuthenticatedGreetingsNewRoute: typeof AuthenticatedGreetingsNewRoute
+  AuthenticatedGreetingsPicturesRoute: typeof AuthenticatedGreetingsPicturesRoute
+  AuthenticatedGreetingsPreviewRoute: typeof AuthenticatedGreetingsPreviewRoute
+  AuthenticatedGreetingsSettingsRoute: typeof AuthenticatedGreetingsSettingsRoute
+  AuthenticatedGreetingsIndexRoute: typeof AuthenticatedGreetingsIndexRoute
+}
+
+const AuthenticatedGreetingsRouteChildren: AuthenticatedGreetingsRouteChildren =
+  {
+    AuthenticatedGreetingsRuleIdRoute: AuthenticatedGreetingsRuleIdRoute,
+    AuthenticatedGreetingsNewRoute: AuthenticatedGreetingsNewRoute,
+    AuthenticatedGreetingsPicturesRoute: AuthenticatedGreetingsPicturesRoute,
+    AuthenticatedGreetingsPreviewRoute: AuthenticatedGreetingsPreviewRoute,
+    AuthenticatedGreetingsSettingsRoute: AuthenticatedGreetingsSettingsRoute,
+    AuthenticatedGreetingsIndexRoute: AuthenticatedGreetingsIndexRoute,
+  }
+
+const AuthenticatedGreetingsRouteWithChildren =
+  AuthenticatedGreetingsRoute._addFileChildren(
+    AuthenticatedGreetingsRouteChildren,
+  )
+
 interface AuthenticatedInvoicesRouteChildren {
   AuthenticatedInvoicesBillIdRoute: typeof AuthenticatedInvoicesBillIdRoute
   AuthenticatedInvoicesImportRoute: typeof AuthenticatedInvoicesImportRoute
@@ -849,6 +1010,7 @@ const AuthenticatedVisitsRouteWithChildren =
 
 interface AuthenticatedRouteChildren {
   AuthenticatedAuditRoute: typeof AuthenticatedAuditRoute
+  AuthenticatedGreetingsRoute: typeof AuthenticatedGreetingsRouteWithChildren
   AuthenticatedInvoicesRoute: typeof AuthenticatedInvoicesRouteWithChildren
   AuthenticatedMachinesRoute: typeof AuthenticatedMachinesRouteWithChildren
   AuthenticatedMaterialsRoute: typeof AuthenticatedMaterialsRouteWithChildren
@@ -862,6 +1024,7 @@ interface AuthenticatedRouteChildren {
 
 const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedAuditRoute: AuthenticatedAuditRoute,
+  AuthenticatedGreetingsRoute: AuthenticatedGreetingsRouteWithChildren,
   AuthenticatedInvoicesRoute: AuthenticatedInvoicesRouteWithChildren,
   AuthenticatedMachinesRoute: AuthenticatedMachinesRouteWithChildren,
   AuthenticatedMaterialsRoute: AuthenticatedMaterialsRouteWithChildren,

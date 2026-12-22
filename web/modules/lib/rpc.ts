@@ -108,6 +108,11 @@ export const RpcMethod = {
     "upsertCatalogItem",
     "previewCatalogImport",
     "applyCatalogImport",
+    "saveGreetingRule",
+    "deleteGreetingRule",
+    "saveGreetingIllustration",
+    "deleteGreetingIllustration",
+    "saveGreetingSettings",
   ],
 } as const
 
