@@ -43,7 +43,8 @@ export type CancelRefusal =
   | "not-open"
   | "has-costs"
   | "machine-running"
-  | "payment-pending";
+  | "payment-pending"
+  | "online-payment-pending";
 
 const REFUSAL_MESSAGES: Record<CancelRefusal, string> = {
   "not-open": "Dieser Besuch ist nicht mehr offen.",
@@ -56,14 +57,14 @@ const REFUSAL_MESSAGES: Record<CancelRefusal, string> = {
   "payment-pending":
     "Für diesen Besuch läuft noch eine Zahlung am Terminal. Bitte versuche " +
     "es in ein paar Minuten nochmals.",
+  // Lasts for hours, unlike the terminal's; only the person can end it.
+  "online-payment-pending":
+    "Für diesen Besuch läuft noch eine Online-Zahlung. Schliesse sie auf der " +
+    "Zahlungsseite ab oder brich sie dort ab.",
 };
 
-const ONLINE_PAYMENT_PENDING_MESSAGE =
-  "Für diesen Besuch läuft noch eine Online-Zahlung. Schliesse sie auf der " +
-  "Zahlungsseite ab oder storniere sie dort, oder versuche es später nochmals.";
-
-function refuse(reason: CancelRefusal, message = REFUSAL_MESSAGES[reason]): never {
-  throw new HttpsError("failed-precondition", message, { reason });
+function refuse(reason: CancelRefusal): never {
+  throw new HttpsError("failed-precondition", REFUSAL_MESSAGES[reason], { reason });
 }
 
 /**
@@ -250,7 +251,7 @@ export const cancelVisitHandler = async (
       const now = new Date();
       if (hasPendingTerminalAttempt(checkout, now.getTime())) refuse("payment-pending");
       if (hasPendingWebAttempt(checkout, asked ?? new Map())) {
-        refuse("payment-pending", ONLINE_PAYMENT_PENDING_MESSAGE);
+        refuse("online-payment-pending");
       }
       if (await hasRunningMachineSession(tx, db, checkout.userId, now)) {
         refuse("machine-running");

@@ -214,7 +214,12 @@ export async function settleVisit(args: {
 
   await reportOutcome(channel, outcome, transaction.id, logFields);
   if (outcome === "settled" && changes) {
-    await alertOnce(channel, "checkout-changed", transaction.id, { ...logFields, changes });
+    const { lostUsageIds } = changes as CheckoutChanges;
+    await alertOnce(channel, "checkout-changed", transaction.id, { ...logFields, changes }, {
+      // Online, a page stays payable for hours, long enough for machine time
+      // worth money; at the terminal it is seconds.
+      urgent: channel === "web" && lostUsageIds.length > 0,
+    });
   }
   return outcome;
 }
@@ -364,18 +369,21 @@ const ALERT_MARKER_TTL_MS = 7 * 24 * 60 * 60 * 1000;
  * Raises an alert once per transaction and outcome. The webhook's retries
  * and the reconcile see the same transaction again for days; a marker in
  * `terminalPaymentAlerts` turns the repeats into an info line. Failing to
- * write the marker alerts anyway: a repeat beats a missed alert.
+ * write the marker alerts anyway: a repeat beats a missed alert. `urgent`
+ * raises a warning to an error, which reaches the team the same day.
  */
 export async function alertOnce(
   channel: PaymentChannel,
   outcome: AlertOutcome,
   transactionId: number,
   fields: Record<string, unknown>,
+  { urgent = false } = {},
 ): Promise<void> {
   const { name } = ALERTS[outcome];
   // Nobody keys in a payment page transaction by hand: money we asked for
   // that matches nothing is always wrong.
-  const level = channel === "web" && outcome === "unmatched" ? "error" : ALERTS[outcome].level;
+  const level =
+    urgent || (channel === "web" && outcome === "unmatched") ? "error" : ALERTS[outcome].level;
   const event = `${channel}_${name}`;
   const now = Date.now();
   try {

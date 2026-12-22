@@ -120,7 +120,10 @@ export interface WalleeApi {
   getPaymentPageUrl(transactionId: number): Promise<string>;
   /** The "Kunde" receipt text (40 columns, LF line ends), or null if none. */
   getCustomerReceiptText(transactionId: number): Promise<string | null>;
-  /** Checks a webhook's `x-signature` header over the raw body. */
+  /**
+   * Checks a webhook's `x-signature` header over the raw body. Rejects with
+   * `WalleeKeyUnavailableError` when the key it names can't be fetched.
+   */
   isSignatureValid(signatureHeader: string, rawBody: string): Promise<boolean>;
   listWebhookListeners(): Promise<WalleeListener[]>;
 }
@@ -250,7 +253,11 @@ async function createSdkApi(config: WalleeConfig, authKey: string): Promise<Wall
       return customerReceiptText(res.data ?? []);
     },
     async isSignatureValid(signatureHeader, rawBody) {
-      return keys.isContentValid(signatureHeader, rawBody);
+      try {
+        return await keys.isContentValid(signatureHeader, rawBody);
+      } catch (err) {
+        return judgeSignatureError(err);
+      }
     },
     async listWebhookListeners() {
       const res = await listeners.getWebhooksListenersSearch({ space, limit: 100 });
@@ -261,6 +268,28 @@ async function createSdkApi(config: WalleeConfig, authKey: string): Promise<Wall
       }));
     },
   };
+}
+
+/** The key a webhook's signature names can't be fetched: made up, or Wallee is down. */
+export class WalleeKeyUnavailableError extends Error {}
+
+/** `SdkExceptionErrorCodes` that say the signature itself is no good. */
+const BAD_SIGNATURE_CODES: ReadonlySet<unknown> = new Set([
+  "invalid_webhook_header",
+  "invalid_content_signature",
+  "signature_verification_failure",
+]);
+
+/**
+ * The SDK throws for a signature it can't read, which the sender alone
+ * decides: that is an invalid one, not a failure of ours. Exported for unit
+ * tests.
+ */
+export function judgeSignatureError(err: unknown): false {
+  const code = (err as { code?: unknown } | null)?.code;
+  if (BAD_SIGNATURE_CODES.has(code)) return false;
+  if (code === "unknown_public_key") throw new WalleeKeyUnavailableError((err as Error).message);
+  throw err;
 }
 
 /** Wallee's search syntax. Exported for unit tests. */

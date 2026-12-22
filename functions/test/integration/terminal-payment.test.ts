@@ -899,6 +899,21 @@ describe("Wallee terminal payment (Integration)", () => {
       expect((await deliver(body(9001))).status).to.equal(500);
     });
 
+    it("asks Wallee to retry, without an alert, on a key it can't fetch", async () => {
+      const verdict = sinon
+        .stub(wallee, "isSignatureValid")
+        .rejects(new walleeModule.WalleeKeyUnavailableError("made up"));
+      const logger = require("firebase-functions/logger") as { error: (...a: unknown[]) => void };
+      const error = sinon.stub(logger, "error");
+      try {
+        expect(await deliver(body(9001))).to.deep.equal({ status: 503, body: "retry" });
+        expect(error.called).to.equal(false);
+      } finally {
+        error.restore();
+        verdict.restore();
+      }
+    });
+
     it("asks Wallee to retry when the SDK can't be set up", async () => {
       const stub = sinon.stub(walleeModule, "walleeApi").rejects(new Error("no key"));
       try {

@@ -516,7 +516,13 @@ describe("CheckinRoute — the running visit (#872)", () => {
     expect(ctx.startOver).not.toHaveBeenCalled()
   })
 
-  it.each(["not-open", "has-costs", "machine-running", "payment-pending"])(
+  it.each([
+    "not-open",
+    "has-costs",
+    "machine-running",
+    "payment-pending",
+    "online-payment-pending",
+  ])(
     "a refusal (%s) is told in its own words and closes the dialog",
     async (reason) => {
       mockCancelVisit.mockRejectedValue(

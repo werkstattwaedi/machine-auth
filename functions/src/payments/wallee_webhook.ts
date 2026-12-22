@@ -18,16 +18,20 @@ import { onSchedule } from "firebase-functions/v2/scheduler";
 import { parseWebPaymentReference } from "@oww/shared";
 import {
   WALLEE_TRANSACTION_ENTITY_ID,
+  WalleeKeyUnavailableError,
   parseWebhookPayload,
   walleeApi,
   walleeAuthKey,
   walleeConfig,
   walleeListenerName,
-  type WalleeApi,
   type WalleeConfig,
   type WalleeTransaction,
 } from "./wallee";
-import type { SettleOutcome, SettleSource } from "../invoice/attempt_settlement";
+import type {
+  PaymentChannel,
+  SettleOutcome,
+  SettleSource,
+} from "../invoice/attempt_settlement";
 import { alertUnconfirmedApprovals, settleTransaction } from "../invoice/terminal_payment";
 import { settleStoredWebAttempts, settleWebTransaction } from "../invoice/web_settlement";
 
@@ -88,8 +92,10 @@ export async function handleWalleeWebhook(req: WebhookRequest): Promise<WebhookR
     valid = !!req.signature && (await api.isSignatureValid(req.signature, rawBody));
   } catch (err) {
     // The SDK fetches the signing key from Wallee; failing to reach it (or
-    // to load the SDK) is transient, not proof of forgery.
-    logger.error("wallee_webhook_key_fetch_failed", {
+    // to load the SDK) is transient, not proof of forgery. An unknown key is
+    // only a warning: anyone can name one.
+    const level = err instanceof WalleeKeyUnavailableError ? "warn" : "error";
+    logger[level]("wallee_webhook_key_fetch_failed", {
       event: "wallee_webhook_key_fetch_failed",
       error: err instanceof Error ? err.message : String(err),
     });
@@ -162,16 +168,20 @@ export const walleeWebhook = onRequest(
   },
 );
 
-/** A failing search must not keep the terminal's payments from settling. */
-async function searchPaidOnline(api: WalleeApi, since: Date): Promise<WalleeTransaction[]> {
+/**
+ * What one integration's search finds; null when it failed, which must not
+ * keep the other's payments from settling.
+ */
+async function searchPaid(
+  channel: PaymentChannel,
+  search: () => Promise<WalleeTransaction[]>,
+): Promise<WalleeTransaction[] | null> {
   try {
-    return await api.searchPaidWebTransactions(since);
+    return await search();
   } catch (err) {
-    logger.error("web_reconcile_search_failed", {
-      event: "web_reconcile_search_failed",
-      error: err instanceof Error ? err.message : String(err),
-    });
-    return [];
+    const event = `${channel}_reconcile_search_failed`;
+    logger.error(event, { event, error: err instanceof Error ? err.message : String(err) });
+    return null;
   }
 }
 
@@ -199,10 +209,11 @@ export async function runReconcileTerminalPayments(
 
   const outcomes: Partial<Record<SettleOutcome, number>> = {};
   // Online payment works without a terminal; then there is nothing to find.
-  const transactions = [
-    ...(config.terminalId ? await api.searchPaidTerminalTransactions(since) : []),
-    ...(await searchPaidOnline(api, since)),
-  ];
+  const atTerminal = config.terminalId
+    ? await searchPaid("terminal", () => api.searchPaidTerminalTransactions(since))
+    : [];
+  const online = await searchPaid("web", () => api.searchPaidWebTransactions(since));
+  const transactions = [...(atTerminal ?? []), ...(online ?? [])];
   for (const transaction of transactions) {
     // One bad transaction must not stop the others.
     try {
@@ -258,6 +269,9 @@ export async function runReconcileTerminalPayments(
     outcomes,
     fromStoredAttempts,
   });
+  // Online payments were also asked for by their stored ids; the terminal's
+  // have only the search, so without it the run has failed.
+  if (!atTerminal) throw new Error("the search for terminal payments failed");
   return { checked: transactions.length, outcomes, fromStoredAttempts, listenerActive };
 }
 

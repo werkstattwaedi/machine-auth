@@ -43,6 +43,8 @@ const REFUSALS: Record<string, string> = {
     "Nicht möglich: Mit deinem Badge scheint noch eine Maschine zu laufen. Läuft keine, hilft dir das Team vor Ort.",
   "payment-pending":
     "Nicht möglich: Für diesen Besuch läuft noch eine Zahlung. Versuche es in ein paar Minuten nochmals.",
+  "online-payment-pending":
+    "Nicht möglich: Für diesen Besuch läuft noch eine Online-Zahlung. Öffne sie im Check Out mit «Online bezahlen» und schliesse sie ab oder brich sie dort ab.",
 }
 
 /**

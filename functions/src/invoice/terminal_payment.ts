@@ -51,6 +51,7 @@ import {
   isAnonymousCaller,
   payerFromPersons,
   resolveExistingClose,
+  settleOnlinePaymentsBeforeClose,
 } from "./close_checkout_and_get_payment";
 import {
   alertOnce,
@@ -144,6 +145,8 @@ export const prepareTerminalPaymentHandler = async (
     "wallee_terminal",
     resolved.ownerId ? db.collection("users").doc(resolved.ownerId) : null,
   );
+
+  await settleOnlinePaymentsBeforeClose(resolved.webAttempts, checkoutId);
 
   return db.runTransaction(async (tx) => {
     const snap = await tx.get(resolved.checkoutRef);

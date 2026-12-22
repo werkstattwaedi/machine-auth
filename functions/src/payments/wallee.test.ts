@@ -4,7 +4,9 @@
 import { expect } from "chai";
 import {
   WALLEE_WEB_PAID_STATES,
+  WalleeKeyUnavailableError,
   customerReceiptText,
+  judgeSignatureError,
   paidTransactionsQuery,
   parseWebhookPayload,
   toWalleeTransaction,
@@ -33,6 +35,32 @@ function receipt(typeId: number, enName: string, lines: string[]) {
     data: Buffer.from(lines.join("\r\n"), "utf8").toString("base64"),
   };
 }
+
+describe("judgeSignatureError", () => {
+  it("takes what the SDK can't read as a bad signature, not as a failure", async () => {
+    const { WebhookEncryptionKeysService, Configuration, HttpBearerAuth } = await import("wallee");
+    const keys = new WebhookEncryptionKeysService(
+      new Configuration({ httpBearerAuth: new HttpBearerAuth(1, "a2V5") }),
+    );
+    // The real SDK on a made-up header: it throws before any request.
+    const err = await keys.isContentValid("foo", "{}").then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(err).to.be.instanceOf(Error);
+    expect(judgeSignatureError(err)).to.equal(false);
+    for (const code of ["invalid_content_signature", "signature_verification_failure"]) {
+      expect(judgeSignatureError(Object.assign(new Error("x"), { code }))).to.equal(false);
+    }
+  }).timeout(20000);
+
+  it("passes on an unknown key and anything else", () => {
+    const unknownKey = Object.assign(new Error("x"), { code: "unknown_public_key" });
+    expect(() => judgeSignatureError(unknownKey)).to.throw(WalleeKeyUnavailableError);
+    const other = new Error("offline");
+    expect(() => judgeSignatureError(other)).to.throw(other);
+  });
+});
 
 describe("customerReceiptText", () => {
   it("picks the cardholder receipt, decodes it and trims padding", () => {

@@ -1135,14 +1135,14 @@ export async function priceOpenCheckout(
 }
 
 /**
- * Before a visit closes with another method, books an online payment Wallee
- * already has (ADR-0055): the person may come back to our page without the
- * return address and pick the invoice after all. The close then finds the
- * paid bill and answers with it. An unfinished payment doesn't stop the
- * close, and neither does Wallee being unreachable: if its money arrives
- * later, that is alerted as a double charge.
+ * Before a visit is closed with another method or paid at the terminal, books
+ * an online payment Wallee already has (ADR-0055): the person may come back
+ * to our page, or to the kiosk, without the return address. The caller then
+ * finds the visit closed. An unfinished payment stops nothing, and neither
+ * does Wallee being unreachable: if its money arrives later, that is alerted
+ * as a double charge.
  */
-async function settleOnlinePaymentsBeforeClose(
+export async function settleOnlinePaymentsBeforeClose(
   attempts: CheckoutEntity["webAttempts"],
   checkoutId: string,
 ): Promise<void> {
