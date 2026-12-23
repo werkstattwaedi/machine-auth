@@ -62,9 +62,5 @@ export async function savePage(
   token: string,
   page: { title?: string; html: string; data?: object },
 ): Promise<{ page: string; link: string; session: string }> {
-  const { session } = JSON.parse(await callTool(token, "overdue_bills", {}))
-  const saved = JSON.parse(
-    await callTool(token, "save_page", { session, title: "Test", data: {}, ...page }),
-  )
-  return { ...saved, session }
+  return JSON.parse(await callTool(token, "save_page", { title: "Test", data: {}, ...page }))
 }

@@ -27,7 +27,13 @@ import { mcpCollections } from "../../src/mcp/entities";
 import type { McpPrincipal } from "../../src/mcp/types";
 import { COLLECTION_NAMES, COLLECTIONS } from "../../src/mcp/query/fields";
 import { mcpQueryHandlers } from "../../src/mcp/query/page_handlers";
-import { DEFAULT_ROWS, MAX_ROWS, prepareQuery, runQuery, type QuerySpec } from "../../src/mcp/query/read";
+import {
+  DEFAULT_ROWS,
+  MAX_ROWS,
+  prepareQuery,
+  runQuery,
+  type QuerySpec,
+} from "../../src/mcp/query/read";
 import { openOwnSession } from "../../src/mcp/query/sessions";
 
 const ORIGIN = "https://mcp.example.test";
@@ -218,10 +224,27 @@ describe("MCP queries (integration)", function () {
 
   describe("describe_data", () => {
     it("lists the collections with shown and hidden fields", async () => {
-      const { data } = await call("describe_data");
+      const described = await call("describe_data");
+      const data = described.data.collections;
       expect(Object.keys(data)).to.have.members(COLLECTION_NAMES);
-      expect(data.people.hidden).to.include.members(["firstName", "lastName", "email", "phone"]);
-      expect(data.bills.fields.status).to.equal("paid | open | overdue | beleg | cancelled");
+      for (const field of ["firstName", "lastName", "email", "phone"]) {
+        expect(data.users.fields[field], field).to.match(/^hidden/);
+      }
+      expect(data.users.fields).not.to.have.property("savedPersons");
+      expect(data.bills.fields["_synthetic.status"]).to.equal(
+        "paid | open | overdue | beleg | cancelled"
+      );
+      expect(data.users.fields.email).to.equal("hidden; on request");
+      // The parts of a field come with it.
+      expect(data.checkouts.fields.persons).to.contain("name (hidden)");
+
+      // Its session is the one for the whole chat, also when asked again.
+      const { session } = described.data;
+      expect((await call("describe_data", { session })).data.session).to.equal(session);
+      expect((await call("query_data", { collection: "bills", session })).data.session).to.equal(
+        session
+      );
+      expect((await mcpCollections(db).sessions.get()).size).to.equal(1);
     });
   });
 
@@ -314,19 +337,47 @@ describe("MCP queries (integration)", function () {
   });
 
   describe("query_data", () => {
+    it("shows which hidden values are equal, and nothing else about them", async () => {
+      await person("member1").update({ phone: "+41790000000", lastName: "Muster" });
+      await person("member2").update({ phone: "+41790000000", lastName: "Beispiel" });
+      await db.doc("checkouts/v1").set({
+        status: "closed",
+        created: daysAgo(1),
+        persons: [{ name: "Gast", email: "member1@example.com" }],
+      });
+      const people = await call("query_data", {
+        collection: "users",
+        fields: ["phone", "lastName", "email"],
+        filters: [{ field: "roles", op: "empty" }],
+      });
+      const [a, b] = records(people);
+      expect(a.phone)
+        .to.match(/^hidden_/)
+        .and.to.equal(b.phone);
+      expect(a.lastName).not.to.equal(b.lastName);
+      // Also across collections.
+      const visits = await call("query_data", {
+        collection: "checkouts",
+        session: people.data.session,
+        fields: ["persons"],
+      });
+      const [guest] = records(visits)[0].persons as Args[];
+      expect([a.email, b.email]).to.include(guest.email);
+    });
+
     it("follows a person handle to their bills", async () => {
       await bill("billA", "member1", 42000010, { amount: 12.5 });
       await bill("billB", "member2", 42000020);
-      const people = await call("query_data", { collection: "people", limit: 10 });
+      const people = await call("query_data", { collection: "users", limit: 10 });
       const bills = await call("query_data", {
         collection: "bills",
         session: people.data.session,
-        filters: [{ field: "number", op: "==", value: "RE-4200001" }],
+        filters: [{ field: "_synthetic.number", op: "==", value: "RE-4200001" }],
       });
       const [found] = records(bills);
       expect(found).to.include({
-        number: "RE-4200001",
-        status: "open",
+        "_synthetic.number": "RE-4200001",
+        "_synthetic.status": "open",
         amount: 12.5,
         paidAt: null,
       });
@@ -337,9 +388,9 @@ describe("MCP queries (integration)", function () {
         session: people.data.session,
         filters: [{ field: "userId", op: "==", value: handle }],
       });
-      expect(records(back).map((b) => b.number)).to.deep.equal(["RE-4200001"]);
+      expect(records(back).map((b) => b["_synthetic.number"])).to.deep.equal(["RE-4200001"]);
       const one = await call("query_data", {
-        collection: "people",
+        collection: "users",
         session: people.data.session,
         filters: [{ field: "id", op: "in", value: [handle] }],
         fields: ["userType"],
@@ -358,7 +409,7 @@ describe("MCP queries (integration)", function () {
       expect(
         await amounts({
           ...byAmount,
-          filters: [{ field: "status", op: "in", value: ["open", "overdue"] }],
+          filters: [{ field: "_synthetic.status", op: "in", value: ["open", "overdue"] }],
         })
       ).to.deep.equal([2, 3]);
       expect(
@@ -391,11 +442,11 @@ describe("MCP queries (integration)", function () {
     });
 
     it("takes an id together with a range and an order", async () => {
-      const people = await call("query_data", { collection: "people" });
+      const people = await call("query_data", { collection: "users" });
       const [first, second] = records(people).map((p) => p.id);
       const created = { field: "created", op: ">", value: "2020-01-01" };
       const sort = { field: "created" };
-      const base = { collection: "people", session: people.data.session, sort };
+      const base = { collection: "users", session: people.data.session, sort };
       for (const [filter, size] of [
         [{ field: "id", op: "==", value: first }, 1],
         [{ field: "id", op: "in", value: [first, second] }, 2],
@@ -427,7 +478,7 @@ describe("MCP queries (integration)", function () {
             filters: [{ field: "created", op, value }],
             sort: { field: "created" },
           })
-        ).map((r) => Number(String(r.number).slice(-1)));
+        ).map((r) => Number(String(r["_synthetic.number"]).slice(-1)));
       expect(await numbers("<=", "2026-03-31")).to.deep.equal([1, 2, 3]);
       expect(await numbers("<", "2026-03-31")).to.deep.equal([1]);
       expect(await numbers("==", "2026-03-31")).to.deep.equal([2, 3]);
@@ -468,10 +519,16 @@ describe("MCP queries (integration)", function () {
           running: { ...course, windows: window(1, -1) },
         },
       });
-      const people = await call("query_data", { collection: "people", fields: ["permissions"] });
-      const grants = records(people).flatMap((p) => (p.permissions ?? []) as Args[]);
-      expect(grants.map((g) => g.active)).to.have.members([true, false, true]);
-      const over = grants.find((g) => !g.active)!;
+      const people = await call("query_data", { collection: "users", fields: ["permissions"] });
+      const grants = records(people)
+        .flatMap((p) => Object.entries((p.permissions ?? {}) as Record<string, Args>))
+        .map(([id, entry]) => {
+          expect(id).to.match(/^permission\//);
+          return entry;
+        });
+      const active = (g: Args) => (g._synthetic as Args).active;
+      expect(grants.map(active)).to.have.members([true, false, true]);
+      const over = grants.find((g) => !active(g))!;
       const [shown] = over.windows as { from: string; until: string }[];
       expect(new Date(shown.until).getTime()).to.be.closeTo(Date.now() - 2 * DAY, 60_000);
     });
@@ -488,24 +545,27 @@ describe("MCP queries (integration)", function () {
           .doc(`checkouts/${id}/items/line1`)
           .set({ workshop: "holz", quantity: 2, totalPrice: 8, description: "Für Erika" });
       }
-      const visits = await call("query_data", { collection: "visits", sort: { field: "created" } });
+      const visits = await call("query_data", {
+        collection: "checkouts",
+        sort: { field: "created" },
+      });
       const [older, newer] = records(visits);
-      const query = { collection: "visit_items", session: visits.data.session };
+      const query = { collection: "checkouts/items", session: visits.data.session };
       const lines = await call("query_data", {
         ...query,
-        visit: newer.id,
+        parent: newer.id,
         fields: ["totalPrice", "description"],
       });
       const [line] = records(lines);
       expect(line.totalPrice).to.equal(8);
-      expect(line.description).to.match(/^value_/);
+      expect(line.description).to.match(/^hidden_/);
       expect((await call("query_data", query)).isError).to.equal(true);
       const wrong = await call("query_data", {
         ...query,
-        visit: older.id,
+        parent: older.id,
         filters: [{ field: "id", op: "==", value: line.id }],
       });
-      expect(wrong.text).to.contain("another visit");
+      expect(wrong.text).to.contain("another `parent`");
     });
 
     it("refuses hidden fields in filters and sorting, and names or ids for handles", async () => {
@@ -521,13 +581,24 @@ describe("MCP queries (integration)", function () {
         [filter("id", "==", "member1"), "handle"],
         [filter("userType", "==", "Erika"), "one of"],
         [filter("created", ">", "gestern"), "wrong type"],
-        [{ fields: ["../tokens"] }, "not valid"],
+        [{ fields: ["../tokens"] }, "unknown field"],
+        [{ fields: ["savedPersons"] }, "unknown field"],
+        [{ fields: ["permissions.source"] }, "part of a list"],
+        [filter("savedPersons", "not_empty"), "unknown"],
+        [filter("_synthetic", "not_empty"), "unknown"],
       ] as [Args, string][]) {
-        const result = await call("query_data", { collection: "people", ...query });
+        const result = await call("query_data", { collection: "users", ...query });
         expect(result.isError, message).to.equal(true);
         expect(result.text).to.contain(message);
       }
-      for (const collection of ["audit_log", "tokens", "users", "mcpSessions", "constructor"]) {
+      for (const collection of [
+        "audit_log",
+        "tokens",
+        "people",
+        "items",
+        "mcpSessions",
+        "constructor",
+      ]) {
         expect((await call("query_data", { collection })).isError, collection).to.equal(true);
       }
     });
@@ -563,7 +634,7 @@ describe("MCP queries (integration)", function () {
           paidAt: i === 3 ? daysAgo(1) : null,
         });
       }
-      const { data } = await call("query_data", { collection: "people" });
+      const { data } = await call("query_data", { collection: "users" });
       const { codec } = (await openOwnSession("admin1", data.session))!;
       const erika = codec.record("users/member1")!;
       const specs: QuerySpec[] = [
@@ -571,7 +642,7 @@ describe("MCP queries (integration)", function () {
           collection: "bills",
           filters: [
             { field: "userId", op: "==", value: erika },
-            { field: "status", op: "==", value: "overdue" },
+            { field: "_synthetic.status", op: "==", value: "overdue" },
           ],
           sort: { field: "created", direction: "desc" },
         },
@@ -586,7 +657,7 @@ describe("MCP queries (integration)", function () {
         },
         {
           collection: "bills",
-          filters: [{ field: "status", op: "==", value: "open" }],
+          filters: [{ field: "_synthetic.status", op: "==", value: "open" }],
           sort: { field: "amount", direction: "desc" },
         },
       ];
@@ -655,7 +726,9 @@ describe("MCP queries (integration)", function () {
       const result = await call("overdue_bills");
       expect(result.data).to.include({ count: 2, total_chf: 30.3 });
       expect(result.data).not.to.have.property("notice");
-      expect(records(result).map((r) => [r.number, r.days_since_issue])).to.deep.equal([
+      expect(
+        records(result).map((r) => [r["_synthetic.number"], r["_synthetic.days_since_issue"]])
+      ).to.deep.equal([
         ["RE-4200002", 90],
         ["RE-4200001", 60],
       ]);
@@ -685,7 +758,7 @@ describe("MCP queries (integration)", function () {
     const { codec } = (await openOwnSession("admin1", data.session))!;
     const spec: QuerySpec = {
       collection: "bills",
-      filters: [{ field: "status", op: "==", value: "overdue" }],
+      filters: [{ field: "_synthetic.status", op: "==", value: "overdue" }],
       sort: { field: "created" },
     };
     const result = await runQuery(prepareQuery(spec, codec), { all: true, readLimit: 3 });
@@ -695,7 +768,7 @@ describe("MCP queries (integration)", function () {
     // A long list of people is as much as Firestore takes in one query.
     const people = [...Array(29)].map((_, i) => codec.record(`users/nobody${i}`)!);
     const filters: QuerySpec["filters"] = [
-      { field: "status", op: "in", value: ["open", "overdue"] },
+      { field: "_synthetic.status", op: "in", value: ["open", "overdue"] },
       { field: "userId", op: "in", value: [...people, codec.record("users/member2")!] },
     ];
     const theirs = prepareQuery({ ...spec, filters }, codec);
@@ -708,9 +781,9 @@ describe("MCP queries (integration)", function () {
       title: "Was ist noch offen?",
       collection: "bills",
       person_field: "userId",
-      filters: [{ field: "status", op: "in", value: ["open", "overdue"] }],
+      filters: [{ field: "_synthetic.status", op: "in", value: ["open", "overdue"] }],
       sort: { field: "created", direction: "asc" },
-      fields: ["number", "amount", "userId"],
+      fields: ["_synthetic.number", "amount", "userId"],
     };
     const idOf = (link: string) => link.split("/").pop()!;
     const fill = (queryId: string, userId: string, uid = "admin1") =>
@@ -738,7 +811,7 @@ describe("MCP queries (integration)", function () {
       });
       const result = await call("ask_for_person", question, client);
       expect(result.isError).to.equal(false);
-      expect(records(result).map((r) => [r.number, r.amount])).to.deep.equal([
+      expect(records(result).map((r) => [r["_synthetic.number"], r.amount])).to.deep.equal([
         ["RE-4200001", 12.5],
         ["RE-4200002", 7],
       ]);
@@ -756,7 +829,7 @@ describe("MCP queries (integration)", function () {
       expect(shown!.result!.table.columns[1]).to.deep.equal({ label: "Betrag", align: "right" });
     });
 
-    it("reports an unfinished page as an error and doesn't ask again", async () => {
+    it("waits when the client answers before anybody was picked, and doesn't ask again", async () => {
       let asked = 0;
       const client = await connect(async () => {
         asked++;
@@ -764,9 +837,11 @@ describe("MCP queries (integration)", function () {
       });
       const result = await call("ask_for_person", question, client);
       expect(asked).to.equal(1);
-      expect(result.isError).to.equal(true);
-      expect(result.text).to.contain("Nobody has been picked");
-      expect(result.text).not.to.contain("http");
+      expect(result.isError).to.equal(false);
+      expect(result.data.status).to.equal("waiting");
+      await fill(result.data.query, "member1");
+      const { data } = await call("get_person_query", { query: result.data.query });
+      expect(data.rows).to.have.length(2);
     });
 
     it("returns the link when the person declined or nobody answered", async () => {
@@ -825,6 +900,32 @@ describe("MCP queries (integration)", function () {
       expect((await call("get_person_query", { query })).isError).to.equal(true);
     });
 
+    it("takes a field that holds the plain uid", async () => {
+      await db.doc("bills/billC").update({ cancelledBy: "member1" });
+      const { query } = (
+        await call("ask_for_person", {
+          title: "Wer hat storniert?",
+          collection: "bills",
+          person_field: "cancelledBy",
+        })
+      ).data;
+      await fill(query, "member1");
+      expect((await call("get_person_query", { query })).data.rows).to.have.length(1);
+    });
+
+    it("says so when a deploy has changed the fields", async () => {
+      const { query } = (await call("ask_for_person", question)).data;
+      const definition = { personField: "id", query: { collection: "people" } };
+      await mcpCollections(db)
+        .queries.doc(query)
+        .update({ definition: JSON.stringify(definition) });
+      let code: unknown;
+      await mcpQueryHandlers
+        .mcpGetQuery(page("admin1", { queryId: query }))
+        .catch((err) => (code = err.code));
+      expect(code).to.equal("failed-precondition");
+    });
+
     it("wants a field that points at a person", async () => {
       for (const person_field of ["amount", "checkouts", "email", "constructor"]) {
         const result = await call("ask_for_person", { ...question, person_field });
@@ -833,7 +934,7 @@ describe("MCP queries (integration)", function () {
       expect((await mcpCollections(db).queries.get()).size).to.equal(0);
       const own = await call("ask_for_person", {
         title: "Tarif?",
-        collection: "people",
+        collection: "users",
         person_field: "id",
         filters: [{ field: "created", op: ">", value: "2020-01-01" }],
         sort: { field: "created" },
@@ -854,13 +955,20 @@ describe("MCP queries (integration)", function () {
       call("save_page", { session, title: "Offen", html: "<p>x</p>", data: {}, ...args });
     /** A session, and a handle of each person by their uid. */
     async function start() {
-      const { data } = await call("query_data", { collection: "people" });
+      const { data } = await call("query_data", { collection: "users" });
       const { codec } = (await openOwnSession(principal.uid, data.session))!;
       return {
         session: data.session as string,
         handleOf: (path: string) => codec.record(path)!,
       };
     }
+    /** What a page asks for to list the overdue bills. */
+    const OVERDUE = {
+      collection: "bills",
+      filters: [{ field: "_synthetic.status", op: "==", value: "overdue" }],
+      sort: { field: "created" },
+      fields: ["_synthetic.number", "amount", "created", "userId", "_synthetic.days_since_issue"],
+    };
     const asObjects = (table: McpPage["data"][string]) =>
       table.rows.map((row) => Object.fromEntries(row.map((c, i) => [table.columns[i].name, c])));
 
@@ -882,21 +990,28 @@ describe("MCP queries (integration)", function () {
         title: `Offen: ${erika}`,
         html,
         data: {
-          overdue: { collection: "overdue_bills" },
+          overdue: { ...OVERDUE, limit: MAX_ROWS },
           paid: {
             collection: "bills",
-            filters: [{ field: "status", op: "==", value: "paid" }],
-            fields: ["status", "amount", "paidAt", "userId", "cancellationReason", "cancelledAt"],
+            filters: [{ field: "_synthetic.status", op: "==", value: "paid" }],
+            fields: [
+              "_synthetic.status",
+              "amount",
+              "paidAt",
+              "userId",
+              "cancellationReason",
+              "cancelledAt",
+            ],
           },
           person: {
-            collection: "people",
+            collection: "users",
             filters: [{ field: "id", op: "==", value: erika }],
             fields: ["lastName", "phone", "billingAddress", "roles"],
           },
         },
       });
       expect(saved.isError, saved.text).to.equal(false);
-      expect(saved.data).to.have.all.keys("page", "link", "expires", "next");
+      expect(saved.data).to.have.all.keys("session", "page", "link", "expires", "next");
       expect(saved.data.link).to.equal(`${ORIGIN}/pages/${saved.data.page}`);
 
       // Read on opening, so later changes count.
@@ -904,7 +1019,7 @@ describe("MCP queries (integration)", function () {
       const before = Date.now();
       const shown = await get(saved.data.page);
       expect(shown).to.include({ pageId: saved.data.page, html, canSelect: true });
-      expect(shown.title).to.equal(`Offen: ${erika}`);
+      expect(shown.title).to.deep.equal([{ text: "Offen: " }, { text: "Erika Neu", real: true }]);
       expect(shown.labels).to.deep.equal({ [erika]: "Erika Neu" });
       expect(shown.readAtMs).to.be.within(before, Date.now());
       expect(shown.expiresAtMs).to.be.greaterThan(before);
@@ -913,22 +1028,22 @@ describe("MCP queries (integration)", function () {
       expect(overdue.truncated).to.equal(false);
       expect(overdue.columns).to.deep.equal([
         { name: "id", label: "Eintrag", type: "record" },
-        { name: "number", label: "Nummer", type: "text" },
+        { name: "_synthetic.number", label: "Nummer", type: "text" },
         { name: "amount", label: "Betrag", type: "number" },
         { name: "created", label: "Datum", type: "date" },
         { name: "userId", label: "Person", type: "record" },
-        { name: "days_since_issue", label: "Tage seit Rechnung", type: "number" },
+        { name: "_synthetic.days_since_issue", label: "Tage seit Rechnung", type: "number" },
       ]);
       const [bill1] = asObjects(overdue);
       expect(bill1).to.deep.include({
         id: { label: "RE-4200001", handle: handleOf("bills/old") },
         amount: 10.5,
         userId: { label: "Erika Neu", handle: erika },
-        days_since_issue: 60,
+        "_synthetic.days_since_issue": 60,
       });
       const [bill2] = asObjects(paid);
       expect(bill2).to.deep.include({
-        status: "paid",
+        "_synthetic.status": "paid",
         paidAt: "2026-03-31T12:00:00+02:00",
         cancellationReason: "Doppelt erfasst",
         cancelledAt: null,
@@ -937,11 +1052,11 @@ describe("MCP queries (integration)", function () {
       expect(paid.columns[5].type).to.equal("hidden");
       const [one] = asObjects(people);
       expect(one).to.deep.include({ lastName: "Neu", phone: "+41790000000", roles: null });
-      expect(one.billingAddress).to.contain("Seestrasse 1");
+      expect(one.billingAddress).to.deep.equal({ street: "Seestrasse 1", city: "Wädenswil" });
 
       expect(shown.sources).to.deep.equal([
-        "Rechnungen: Status ist überfällig. Angezeigt: Nummer, Betrag, Datum, Person. " +
-          "Höchstens 200 Zeilen.",
+        "Rechnungen: Status ist überfällig. Angezeigt: Nummer, Betrag, Datum, Person, " +
+          "Tage seit Rechnung. Höchstens 200 Zeilen.",
         "Rechnungen: Status ist bezahlt. Angezeigt: Status, Betrag, Bezahlt am, Person, " +
           "Stornogrund, Storniert am. Höchstens 50 Zeilen.",
         "Personen: Eintrag ist «Erika Neu». Angezeigt: Nachname, Telefon, Rechnungsadresse, Rollen. " +
@@ -962,7 +1077,7 @@ describe("MCP queries (integration)", function () {
       }
       const { session, handleOf } = await start();
       const visits = {
-        collection: "visits",
+        collection: "checkouts",
         fields: ["summary", "workshopsVisited", "persons"],
       };
       // No limit of its own: ours cuts it off.
@@ -971,7 +1086,7 @@ describe("MCP queries (integration)", function () {
       }
       const chosen = { ...visits, limit: 1 };
       const most = { ...visits, limit: MAX_ROWS };
-      const lines = { collection: "visit_items", visit: handleOf("checkouts/a") };
+      const lines = { collection: "checkouts/items", parent: handleOf("checkouts/a") };
       const saved = await save(session, { data: { visits, lines, chosen, most } });
       const { data, sources } = await get(saved.data.page);
       expect(data.visits.truncated).to.equal(true);
@@ -996,13 +1111,13 @@ describe("MCP queries (integration)", function () {
         ],
       });
       expect(data.lines.rows).to.deep.equal([]);
-      expect(sources[1]).to.match(/^Positionen: Besuch ist «Besuch vom \d/);
+      expect(sources[1]).to.match(/^Positionen: Gehört zu «Besuch vom \d/);
     });
 
     it("runs with the viewer's rights, and shows nothing without any", async () => {
       await bill("old", "member1", 42000010, { created: daysAgo(60) });
       const { session, handleOf } = await start();
-      const { data } = await save(session, { data: { bills: { collection: "overdue_bills" } } });
+      const { data } = await save(session, { data: { bills: OVERDUE } });
       const other = await get(data.page, "admin2");
       expect(other.canSelect).to.equal(false);
       expect(other.data.bills.rows).to.have.length(1);
@@ -1062,7 +1177,7 @@ describe("MCP queries (integration)", function () {
 
       // They are of use in the session they come from.
       const found = await call("query_data", {
-        collection: "people",
+        collection: "users",
         session,
         filters: [{ field: "id", op: "in", value: [hans] }],
       });
@@ -1077,13 +1192,21 @@ describe("MCP queries (integration)", function () {
       const foreign = await start();
       const pageId = (await save(session)).data.page;
       const erika = handleOf("users/member1");
+      const { data } = await call("query_data", {
+        collection: "users",
+        session,
+        fields: ["lastName"],
+      });
+      const [hidden] = records({ data } as Result).map((r) => r.lastName);
+      expect(hidden).to.match(/^hidden_/);
       await send(pageId, [erika]);
       for (const handles of [
         [erika, "Erika Muster"],
-        [`person_${"A".repeat(59)}`],
+        [`users/${"A".repeat(59)}`],
+        [hidden],
         [`${erika}x`],
         [foreign.handleOf("users/member1")],
-        [erika.replace("person_", "bill_")],
+        [erika.replace("users/", "bills/")],
         [{ label: "Erika" }],
         Array(501).fill(erika),
         erika,
@@ -1102,14 +1225,14 @@ describe("MCP queries (integration)", function () {
       const bills = { collection: "bills" };
       for (const [args, message] of [
         [{ html: "ü".repeat(256 * 1024 + 1) }, "at most 512 KB"],
-        [{ html: `<p>person_${"A".repeat(59)}</p>` }, "did not issue"],
+        [{ html: `<p>users/${"A".repeat(59)}</p>` }, "did not issue"],
         [{ title: foreign.handleOf("users/member1") }, "did not issue"],
         [{ data: { a: { ...bills, filters: [{ field: "email", op: "empty" }] } } }, "hidden"],
         [{ data: { a: { ...bills, fields: ["amuont"] } } }, "unknown field"],
         [{ data: { a: { ...bills, filter: [] } } }, "filter"],
         [{ data: { "a b": bills } }, ""],
         [{ data: { a: { collection: "audit_log" } } }, ""],
-        [{ data: { a: { collection: "overdue_bills", limit: 3 } } }, ""],
+        [{ data: { a: { collection: "overdue_bills" } } }, ""],
         [
           { data: Object.fromEntries([...Array(11)].map((_, i) => [`q${i}`, bills])) },
           "at most 10 queries",
@@ -1126,11 +1249,16 @@ describe("MCP queries (integration)", function () {
 
     it("shows no part of the page if a query fails", async () => {
       const { session } = await start();
-      const people = { collection: "people" };
+      const people = { collection: "users" };
       const { data } = await save(session, { data: { people, bills: { collection: "bills" } } });
       // As after a deploy that hides a field a stored query filters by.
-      const queries = { people, bills: { collection: "bills", filters: [{ field: "email", op: "empty" }] } };
-      await mcpCollections(db).pages.doc(data.page).update({ queries: JSON.stringify(queries) });
+      const queries = {
+        people,
+        bills: { collection: "bills", filters: [{ field: "email", op: "empty" }] },
+      };
+      await mcpCollections(db)
+        .pages.doc(data.page)
+        .update({ queries: JSON.stringify(queries) });
       expect(await refusal(get(data.page))).to.equal("failed-precondition");
     });
   });
@@ -1151,7 +1279,9 @@ describe("MCP queries (integration)", function () {
       cancellationReason: `Wegen ${MARK}`,
       cancelledBy: `${MARK}uid`,
       modifiedBy: `${MARK}uid`,
-      billingAddress: { company: MARK, street: MARK, zip: MARK, city: MARK },
+      billingAddress: { company: MARK, street: MARK, zip: MARK, city: MARK, future: MARK },
+      savedPersons: MARK,
+      firebaseUid: MARK,
       // Unknown fields, in every nesting, with keys that are data themselves.
       futureText: MARK,
       futureNumber: 77345512,
@@ -1306,9 +1436,9 @@ describe("MCP queries (integration)", function () {
           outputs.push(result.text);
           return result;
         };
-        const first = await run("query_data", { collection: "visits", fields: ["*"] });
+        const first = await run("query_data", { collection: "checkouts", fields: ["*"] });
         const { session } = first.data;
-        const visit = records(first)[0].id;
+        const parent = records(first)[0].id;
 
         await run("describe_data");
         await run("overdue_bills", { session });
@@ -1317,21 +1447,21 @@ describe("MCP queries (integration)", function () {
           const base = {
             collection,
             session,
-            ...(collection === "visit_items" ? { visit } : {}),
+            ...(collection === "checkouts/items" ? { parent } : {}),
           };
-          const { fields, hidden } = COLLECTIONS[collection];
+          const fields = Object.keys(COLLECTIONS[collection].fields);
           const all = await run("query_data", { ...base, fields: ["*"] });
           expect(all.isError, collection).to.equal(false);
-          // Proof that there was something to leak.
-          expect(all.data.columns, collection).to.include("futureMap");
-          expect(records(all).some((r) => String(r.futureText).startsWith("value_"))).to.equal(
-            true
-          );
+          expect(all.data.rows, collection).not.to.have.length(0);
+          // Not even that there is such a field.
+          expect(all.text).not.to.match(/future|savedPersons|firebaseUid/);
 
           await run("query_data", base);
-          const named = [...Object.keys(fields), ...hidden, "billingAddress.city", "futureMap.x"];
-          await run("query_data", { ...base, fields: named });
-          for (const field of [...Object.keys(fields), ...hidden, "id", "futureText", `x${MARK}`]) {
+          expect((await run("query_data", { ...base, fields })).isError).to.equal(false);
+          for (const field of ["futureText", "futureMap.x", "billingAddress.future"]) {
+            expect((await run("query_data", { ...base, fields: [field] })).isError).to.equal(true);
+          }
+          for (const field of [...fields, "_synthetic.number", "id", "futureText", `x${MARK}`]) {
             const value = field === `x${MARK}` ? "x" : id("Person");
             await run("query_data", { ...base, filters: [{ field, op: "==", value }] });
             await run("query_data", { ...base, sort: { field } });
@@ -1362,10 +1492,10 @@ describe("MCP queries (integration)", function () {
           title: "t",
           html: `<p>${text}</p>`,
           data: {
-            overdue: { collection: "overdue_bills" },
-            people: { collection: "people", ...everything },
-            visits: { collection: "visits", ...everything },
-            lines: { collection: "visit_items", visit, ...everything },
+            bills: { collection: "bills", ...everything },
+            people: { collection: "users", ...everything },
+            visits: { collection: "checkouts", ...everything },
+            lines: { collection: "checkouts/items", parent, ...everything },
           },
         });
         const { page: pageId } = saved.data;
@@ -1378,16 +1508,17 @@ describe("MCP queries (integration)", function () {
         }
         const select = (handles: string[]) =>
           mcpQueryHandlers.mcpSendSelection(page("admin1", { pageId, handles }));
-        await select(Object.keys(shown.labels));
+        const handles = Object.keys(shown.labels).filter((l) => !l.startsWith("hidden_"));
+        await select(handles);
         const selected = await run("get_selection", { page: pageId });
-        expect(selected.data.handles).to.have.length(Object.keys(shown.labels).length);
+        expect(selected.data.handles).to.have.length(handles.length);
         expect(await refusal(select([id("Person")]))).to.equal("invalid-argument");
         expect(await refusal(select(Object.values(shown.labels)))).to.equal("invalid-argument");
         await run("get_selection", { page: id("Person") });
         await run("save_page", {
           session,
           title: "t",
-          html: `person_${id("Person")}${id("Person")}`,
+          html: `users/${id("Person")}${id("Person")}`,
           data: {},
         });
         for (const query of [

@@ -52,25 +52,30 @@ Admins can connect their own Claude account and ask questions about the data
 in that admin's Claude account, with Anthropic, **outside our retention and
 erasure**. So:
 
-- Tools return amounts, dates, statuses and bill numbers. People, contact data
-  and record ids are replaced by encrypted handles. This keeps names out of
-  the transcript; it is **not anonymity**, since an amount and a date can
-  still point to a person.
-- Handles can be turned back only with the session's key, which we hold and
-  never return. It is deleted 7 days after the start, or earlier when the
-  30-day connection ends or the admin disconnects Claude under «Verbundene Apps». The Firestore TTL can lag by a
+- Tools return amounts, dates, statuses and bill numbers. Record ids, names,
+  contact data and free text about people are encrypted; fields nobody has
+  decided about are left out. So nobody can read a name in the transcript; it is
+  **not anonymity**, since an amount and a date can still point to a person.
+- The encrypted values **are** in the transcript. They can be decrypted only
+  with the session's key, which we hold and never return. It is deleted 7 days
+  after the start, or earlier when the 30-day connection ends or the admin
+  disconnects Claude under «Verbundene Apps». The Firestore TTL can lag by a
   day, but an expired key is no longer used; backups keep it as long as any
   other deleted document (see Residuals).
 - Real names appear only on pages of our own web app at the MCP address, to an
   admin signed in with Google.
-- A page Claude wrote stores its text and its queries, not the data: that is
-  read with the viewer's rights each time it is opened. The page runs in a
+- A page Claude wrote stores its text and its queries. The rows are not stored:
+  they are read with the viewer's rights each time it is opened. The exception
+  is a hidden value Claude copied into the text itself; it is stored there
+  encrypted and shown as it was. The page runs in a
   sandbox that blocks network access as far as a browser can. The admin can send
   Claude a selection from it, which holds handles only. ADR-0055 names the gaps
   that a script written for them could still use.
 - An erasure request deletes the connections of the person and every stored
   query in which they were picked. Handles in old transcripts then lead
-  nowhere.
+  nowhere. Their name in another admin's transcript stays encrypted until that
+  session's key is deleted, at most 7 days later. For as long, a page whose
+  text holds such a value still shows it to admins; we accept that.
 - **Rule for admins:** don't type names or contact data into the chat. If it
   happened, delete the chat in Claude; our tools can't.
 

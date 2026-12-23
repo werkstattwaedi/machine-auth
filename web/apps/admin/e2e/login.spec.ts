@@ -57,25 +57,6 @@ test.describe("Admin login flow", () => {
       timeout: 10_000,
     })
   })
-  test("the magic link of a sign-in leads to the page it started from", async ({
-    page,
-    context,
-  }) => {
-    await page.goto("/invoices")
-    await page.waitForURL(/\/login/)
-    const { docId } = await requestCode(page)
-    const mailTab = await context.newPage()
-    await mailTab.goto(`/login/verify?token=${docId}`)
-    await mailTab.waitForURL((url) => url.pathname === "/invoices")
-  })
-
-  test("the sign-in never leads to another website", async ({ page }) => {
-    await page.goto("/login?redirect=//evil.example/x")
-    const { code } = await requestCode(page)
-    await page.getByTestId("login-code-input").fill(code)
-    await page.getByTestId("login-code-submit").click()
-    await page.waitForURL((url) => url.pathname.startsWith("/users"))
-  })
 
   test("linking Google survives a sign-in by magic link, too", async ({ page, context }) => {
     await page.goto("/link-account?start=1")

@@ -2,63 +2,74 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * Handles (ADR-0055): `<type>_<text>`, an encrypted reference in place of a
- * value that must not reach a chat transcript. Encrypted is where the value
- * is found, never the value itself.
+ * What stands in a chat for what must not be there in the clear (ADR-0055):
  *
- * AES-SIV, because it is deterministic (the same record gives the same
- * handle within a session, so Claude can count and group by it) and
- * authenticated (a changed or invented handle does not open). The session,
- * its owner and the handle's type are bound in, so a handle cannot be moved
- * to another session or passed off as another type.
+ * - a **handle**, the Firestore path of a record with each id encrypted:
+ *   `users/<text>`, `checkouts/<text>/items/<text>`;
+ * - a **hidden value**, `hidden_<text>`, the encrypted value itself.
+ *
+ * AES-SIV, because it is deterministic (the same record or value gives the
+ * same text within a session, so Claude can count, group and compare by it)
+ * and authenticated (a changed or invented one does not open). The session,
+ * its owner and the place in the path are bound in, so nothing can be moved
+ * to another session or passed off as something else.
  */
 
-import { specOfHandle, specOfPath, COLLECTIONS, type RecordHandleType } from "./fields";
-
-export type HandleType = RecordHandleType | "value";
+import { collectionOf, COLLECTIONS, type CollectionName } from "./fields";
 
 /** AES-256-SIV takes two 256-bit keys. */
 export const HANDLE_KEY_BYTES = 64;
 
-export type HandleTarget =
-  | { type: RecordHandleType; path: string }
-  /** Any other hidden value: the document and the way to the field in it. */
-  | { type: "value"; path: string; field: string[] };
+/** A date is its own kind, so that our pages can show it as one. */
+export type HiddenValue = string | number | boolean | { date: string };
+
+export type Opened =
+  | { type: "record"; collection: CollectionName; path: string }
+  | { type: "hidden"; value: HiddenValue };
 
 export interface HandleCodec {
   /** Null if the document is in no queryable collection. */
   record(path: string): string | null;
-  value(path: string, field: readonly string[]): string;
+  hidden(value: HiddenValue): string;
   /** Null for anything this session did not issue. */
-  open(handle: string): HandleTarget | null;
+  open(text: string): Opened | null;
 }
 
-const TYPES: readonly HandleType[] = [
-  ...Object.values(COLLECTIONS).map((spec) => spec.handle),
-  "value",
-];
-const HANDLE = `(${TYPES.join("|")})_([A-Za-z0-9_-]{20,1000})`;
-const WHOLE = new RegExp(`^${HANDLE}$`);
+const SEALED = "[A-Za-z0-9_-]{20,}";
+const RECORDS = Object.keys(COLLECTIONS)
+  // The longer path first, or its start would match alone.
+  .sort((a, b) => b.length - a.length)
+  .map((name) =>
+    name
+      .split("/")
+      .map((part) => `${part}/${SEALED}`)
+      .join("/")
+  );
+const ANY = `(?:${RECORDS.join("|")}|hidden_${SEALED})`;
+const WHOLE = new RegExp(`^${ANY}$`);
 
-/** Everything in a text that looks like a handle. */
-export function findHandles(text: string): { handle: string; index: number }[] {
-  return [...text.matchAll(new RegExp(`(?<![A-Za-z0-9_-])${HANDLE}`, "g"))].map((match) => ({
-    handle: match[0],
+/**
+ * Not in the middle of a word or path, but right after another one, as in
+ * `users/7k2f…/users/9x4c…`. runtime.js in the web app does the same.
+ */
+const START = "(?<![A-Za-z0-9_-])(?<!(?<![A-Za-z0-9_-]{20})/)";
+const IN_TEXT = `${START}(?:${RECORDS.join("|")})|(?<![A-Za-z0-9_-])hidden_${SEALED}`;
+
+/** Everything in a text that looks like a handle or a hidden value. */
+export function findSealed(text: string): { sealed: string; index: number }[] {
+  return [...text.matchAll(new RegExp(IN_TEXT, "g"))].map((match) => ({
+    sealed: match[0],
     index: match.index,
   }));
 }
 
-/** `bills/x` ⇄ `x`, and `checkouts/x/items/y` ⇄ `x/y`: shorter handles. */
-function shorten(path: string): string {
-  return path
-    .split("/")
-    .filter((_, i) => i % 2 === 1)
-    .join("/");
-}
-function lengthen(type: RecordHandleType, ids: string): string {
-  if (type !== "visititem") return `${specOfHandle(type).collection}/${ids}`;
-  const [visit, item] = ids.split("/");
-  return `checkouts/${visit}/items/${item}`;
+/** Hidden values are padded to this, or their length would tell them apart. */
+const BLOCK_BYTES = 32;
+
+function pad(json: string): string {
+  const over = Buffer.byteLength(json) % BLOCK_BYTES;
+  // JSON ignores spaces at the end.
+  return over === 0 ? json : json + " ".repeat(BLOCK_BYTES - over);
 }
 
 export async function handleCodec(
@@ -69,34 +80,46 @@ export async function handleCodec(
   // ESM only, and needed by few of the calls that reach this module.
   const { aessiv } = await import("@noble/ciphers/aes.js");
   const utf8 = (s: string) => new Uint8Array(Buffer.from(s, "utf8"));
-  const cipher = (type: HandleType) =>
-    aessiv(key, utf8("oww-mcp-handle-1"), utf8(sessionId), utf8(ownerUid), utf8(type));
+  /** `place` is the collection's real path, or "" for a hidden value. */
+  const cipher = (place: string) =>
+    aessiv(key, utf8("oww-mcp-handle-1"), utf8(sessionId), utf8(ownerUid), utf8(place));
 
-  const seal = (type: HandleType, plain: string) =>
-    `${type}_${Buffer.from(cipher(type).encrypt(utf8(plain))).toString("base64url")}`;
+  const seal = (place: string, plain: string) =>
+    Buffer.from(cipher(place).encrypt(utf8(plain))).toString("base64url");
+  const unseal = (place: string, sealed: string): string | null => {
+    const bytes = Buffer.from(sealed, "base64url");
+    // Node reads sloppy base64 too; one handle must have one spelling.
+    if (bytes.toString("base64url") !== sealed) return null;
+    try {
+      return Buffer.from(cipher(place).decrypt(new Uint8Array(bytes))).toString("utf8");
+    } catch {
+      return null;
+    }
+  };
 
   return {
     record(path) {
-      const spec = specOfPath(path);
-      return spec && seal(spec.handle, shorten(path));
+      if (!collectionOf(path)) return null;
+      const parts = path.split("/");
+      return parts
+        .map((part, i) => (i % 2 === 0 ? part : seal(parts.slice(0, i).join("/"), part)))
+        .join("/");
     },
-    value: (path, field) => seal("value", JSON.stringify([path, ...field])),
-    open(handle) {
-      const match = WHOLE.exec(handle);
-      if (!match) return null;
-      const type = match[1] as HandleType;
-      const bytes = Buffer.from(match[2], "base64url");
-      // Node reads sloppy base64 too; one handle must have one spelling.
-      if (bytes.toString("base64url") !== match[2]) return null;
-      let plain: string;
-      try {
-        plain = Buffer.from(cipher(type).decrypt(new Uint8Array(bytes))).toString("utf8");
-      } catch {
-        return null;
+    hidden: (value) => `hidden_${seal("", pad(JSON.stringify(value)))}`,
+    open(text) {
+      if (!WHOLE.test(text)) return null;
+      if (text.startsWith("hidden_")) {
+        const json = unseal("", text.slice("hidden_".length));
+        return json === null ? null : { type: "hidden", value: JSON.parse(json) as HiddenValue };
       }
-      if (type !== "value") return { type, path: lengthen(type, plain) };
-      const [path, ...field] = JSON.parse(plain) as string[];
-      return { type, path, field };
+      const parts = text.split("/");
+      for (let i = 1; i < parts.length; i += 2) {
+        const id = unseal(parts.slice(0, i).join("/"), parts[i]);
+        if (id === null) return null;
+        parts[i] = id;
+      }
+      const path = parts.join("/");
+      return { type: "record", collection: collectionOf(path)!, path };
     },
   };
 }

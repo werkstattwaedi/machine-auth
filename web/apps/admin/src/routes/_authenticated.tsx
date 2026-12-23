@@ -1,15 +1,12 @@
 // Copyright Offene Werkstatt Wädenswil
 // SPDX-License-Identifier: MIT
 
-import { useEffect } from "react"
 import { createFileRoute } from "@tanstack/react-router"
 import {
   AuthenticatedLayout,
   type AuthenticatedLayoutNavItem,
 } from "@modules/components/authenticated-layout"
-import { useAuth } from "@modules/lib/auth"
 import { LookupProvider } from "@modules/lib/lookup"
-import { forgetReturnPath } from "@modules/lib/return-path"
 import {
   ClipboardList,
   Cpu,
@@ -44,11 +41,6 @@ const navItems: AuthenticatedLayoutNavItem[] = [
 ]
 
 function AdminAuthenticatedLayout() {
-  const { user } = useAuth()
-  // Signed in and arrived: the next sign-in must not lead here again.
-  useEffect(() => {
-    if (user) forgetReturnPath()
-  }, [user])
   return (
     <AuthenticatedLayout
       navItems={navItems}

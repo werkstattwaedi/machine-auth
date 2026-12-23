@@ -103,8 +103,11 @@ function owwRuntime({ data, labels }) {
     }
   }
 
-  // --- Names in place of handles, and what the above has missed.
-  const HANDLE = /(?<![A-Za-z0-9_-])[a-z]+_[A-Za-z0-9_-]{20,}/g
+  // --- Names in place of handles, and what the above has missed. Finds more
+  // than handles; only what the page was given a name for is replaced.
+  // One may follow right after another: users/…/users/…
+  const HANDLE =
+    /(?<![\w-])(?:hidden_[\w-]{20,}|(?<!(?<![\w-]{20})\/)[a-z_]+\/(?!hidden_)[\w-]{20,}(?:\/items\/[\w-]{20,})?)/g
   const visit = (root) => {
     if (root.nodeType === 1) {
       if (root.matches(BANNED)) return root.remove()

@@ -66,7 +66,9 @@
           // keys without touching items that don't need them.
           "unitPrice": { "default": "number", "member": "number | undefined" }
         }
-      ]
+      ],
+      "modifiedBy": "string | null",
+      "modifiedAt": "timestamp"
     }
   },
   "machine": {
@@ -756,11 +758,11 @@
       "expiresAt": "timestamp"       // access: + 1 h, refresh: the grant's
     }
   },
-  "mcpSessions": { // query session: the key its handles are encrypted with
+  "mcpSessions": { // query session: the key for its handles and hidden values
     "{sessionId}": {
       "userId": "DocumentReference", // /users/{userId}
       "grantRef": "DocumentReference", // /mcpGrants/{grantId}
-      "key": "string",               // base64 AES-SIV key; deleting it makes the handles useless
+      "key": "string",               // base64 AES-SIV key; without it nobody can decrypt them
       "created": "timestamp",
       "expiresAt": "timestamp"       // created + 7 days
     }
@@ -778,13 +780,13 @@
       "expiresAt": "timestamp"       // the session's
     }
   },
-  "mcpPages": { // a page by Claude; its data is read when it is opened, never stored
+  "mcpPages": { // a page by Claude; its rows are read when it is opened, never stored
     "{pageId}": {
       "userId": "DocumentReference", // /users/{userId}
       "grantRef": "DocumentReference", // /mcpGrants/{grantId}
       "sessionRef": "DocumentReference", // /mcpSessions/{sessionId}
       "title": "string",
-      "html": "string",              // by Claude, for the sandboxed frame only; at most 512 KB
+      "html": "string",              // by Claude, for the sandboxed frame only; at most 512 KB; can hold hidden values, encrypted
       "queries": "string",           // JSON: name -> query
       "selection": "string[] | null", // handles the person sent to Claude last
       "created": "timestamp",

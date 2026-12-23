@@ -338,11 +338,15 @@ describe("QueryPage", () => {
   })
 })
 
-const ANNA = "person_AAAAAAAAAAAAAAAAAAAAAAAA"
-const BILL = "bill_CCCCCCCCCCCCCCCCCCCCCCCC"
+const ANNA = "users/AAAAAAAAAAAAAAAAAAAAAAAA"
+const BILL = "bills/CCCCCCCCCCCCCCCCCCCCCCCC"
 const PAGE: McpPage = {
   pageId: "p1",
-  title: `Offen bei ${ANNA} und Erika`,
+  title: [
+    { text: "Offen bei " },
+    { text: "Anna <b>Muster</b>", real: true },
+    { text: " und Erika" },
+  ],
   html: "<p>x</p>",
   data: {
     bills: {

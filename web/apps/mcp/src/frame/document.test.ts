@@ -8,13 +8,13 @@ import { describe, expect, it } from "vitest"
 import type { McpPage } from "@oww/shared"
 import { frameDocument, pageLabels, selectionFrom } from "./document"
 
-const ANNA = "person_AAAAAAAAAAAAAAAAAAAAAAAA"
-const BRUNO = "person_BBBBBBBBBBBBBBBBBBBBBBBB"
-const BILL = "bill_CCCCCCCCCCCCCCCCCCCCCCCC"
+const ANNA = "users/AAAAAAAAAAAAAAAAAAAAAAAA"
+const BRUNO = "users/BBBBBBBBBBBBBBBBBBBBBBBB"
+const BILL = "bills/CCCCCCCCCCCCCCCCCCCCCCCC"
 
 const PAGE: McpPage = {
   pageId: "p1",
-  title: "Offen",
+  title: [{ text: "Offen" }],
   html: '<p>x</p><template shadowrootmode="closed"></template>',
   data: {
     bills: {
@@ -83,10 +83,12 @@ describe("frameDocument", () => {
   it("leaves out what could reach another server", () => {
     const html =
       "<html><head><link rel=prerender href=//x><meta http-equiv=refresh content=1><base href=//x>" +
+      '<script type="SpeculationRules">{"prerender":[{"urls":["//x"]}]}</script>' +
       "</head><body><template><link rel=preconnect href=//x></template><p>x</p>" +
       "<iframe></iframe><object></object></body></html>"
     const result = frameDocument({ ...PAGE, html }, new Map())
     expect(result).toContain("<template></template><p>x</p></body>")
+    expect(result).not.toContain("//x")
     // Our own runtime names some of them.
     const markup = result.replace(/<script.*?<\/script>/s, "")
     expect(markup.match(/<(link|meta|base|iframe|object)\b/g)).toEqual(["<meta"])
@@ -110,7 +112,7 @@ describe("selectionFrom", () => {
   it.each([
     ["a name", ["Anna"]],
     ["a name after a handle", [BILL, "Anna"]],
-    ["a handle of something else", ["bill_DDDDDDDDDDDDDDDDDDDDDDDD"]],
+    ["a handle of something else", ["bills/DDDDDDDDDDDDDDDDDDDDDDDD"]],
     ["a record", [{ handle: BILL, label: "Anna" }]],
     ["a text", BILL],
     ["something like a list", { 0: BILL, length: 1 }],
@@ -118,6 +120,12 @@ describe("selectionFrom", () => {
     ["nothing", undefined],
   ])("refuses %s", (_what, handles) => {
     expect(select(handles)).toBeNull()
+  })
+
+  it("refuses a hidden value, which is no record", () => {
+    const hidden = "hidden_EEEEEEEEEEEEEEEEEEEEEEEE"
+    const message = { type: "oww:select", handles: [hidden] }
+    expect(selectionFrom(message, new Map([[hidden, "Muster"]]))).toBeNull()
   })
 
   it("refuses anything beside the list, and other messages", () => {

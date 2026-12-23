@@ -87,7 +87,7 @@ export interface McpTokenEntity {
   expiresAt: Timestamp;
 }
 
-/** `mcpSessions/{sessionId}`: a query session and the key of its handles. */
+/** `mcpSessions/{sessionId}`: a query session and its key. */
 export interface McpSessionEntity {
   userId: DocumentReference;
   /** Disconnecting the app deletes the session, and with it the key. */
@@ -115,13 +115,16 @@ export interface McpQueryEntity {
   expiresAt: Timestamp;
 }
 
-/** `mcpPages/{pageId}`: a page by Claude. The data it shows is never stored. */
+/** `mcpPages/{pageId}`: a page by Claude. The rows it shows are never stored. */
 export interface McpPageEntity {
   userId: DocumentReference;
   grantRef: DocumentReference;
   sessionRef: DocumentReference;
   title: string;
-  /** As Claude wrote it; only the web app's sandboxed frame may render it. */
+  /**
+   * As Claude wrote it, encrypted values included; only the web app's
+   * sandboxed frame may render it.
+   */
   html: string;
   /** Name → query as JSON, as for `McpQueryEntity.definition`. */
   queries: string;

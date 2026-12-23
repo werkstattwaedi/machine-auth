@@ -3,13 +3,22 @@
 
 /**
  * What Claude may see (ADR-0055). This file is the gate between Firestore
- * and a chat transcript: a collection that is not here cannot be queried,
- * and a field that is not here comes out as a handle.
+ * and a chat transcript. Collections and fields have the names they have in
+ * Firestore, and each field is one of three things:
  *
- * Before adding a field, ask whether its value could ever name a person or
- * be written freely about one. Text people type (notes, reasons, messages)
- * stays out, and so do the line descriptions of a visit, which a visitor can
- * type. Catalog text is ours and fine to show.
+ * - **plain**: `text`, `date`, `ref` and so on. Shown as it is; ids are
+ *   encrypted.
+ * - **hidden**: `hidden(…)`. Encrypted; our own pages show the value.
+ * - **left out**: in `omitted`. It never leaves the server in any form.
+ *
+ * A field that is nowhere in here is left out as well, and a test compares
+ * the lists with firestore/schema.jsonc, so that a new one gets a decision.
+ * What we compute is under `_synthetic`, never beside the stored fields.
+ *
+ * Before making a field plain, ask whether its value could ever name a
+ * person or be written freely about one. Text people type (notes, reasons,
+ * messages) is hidden, and so are the line descriptions of a visit, which a
+ * visitor can type. Catalog text is ours and fine to show.
  *
  * Never add tokens, authentications, login codes, the `mcp*` collections,
  * audit_log or operations_log: they hold credentials or copies of whole
@@ -44,19 +53,19 @@ export function hasOwn(object: object, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(object, key);
 }
 
-/** What a handle stands for; also its prefix in the chat. */
-export type RecordHandleType =
-  | "person"
-  | "bill"
-  | "visit"
-  | "visititem"
-  | "machinetime"
-  | "membership"
+/** The Firestore path, without ids. */
+export type CollectionName =
+  | "bills"
+  | "checkouts"
+  | "checkouts/items"
+  | "users"
+  | "memberships"
+  | "usage_machine"
   | "machine"
-  | "report"
-  | "article"
-  | "pricelist"
-  | "permission";
+  | "machine_reports"
+  | "permission"
+  | "catalog"
+  | "price_lists";
 
 export type ScalarType = "text" | "number" | "flag" | "date";
 
@@ -71,62 +80,54 @@ interface Common {
 
 /** A condition a derived field adds so Firestore reads less. */
 export type NarrowClause = { path: string } & (
-  | { op: "==" | "<"; value: unknown }
-  | { op: "in or null"; value: readonly string[] }
+  { op: "==" | "<"; value: unknown } | { op: "in or null"; value: readonly string[] }
 );
 
-export type FieldRule = Common &
-  (
-    | {
-        kind: "value";
-        type: ScalarType;
-        list?: true;
-        /** Set = only these are shown, on our pages under their label. */
-        values?: Readonly<Record<string, string>>;
-      }
-    /** A DocumentReference. */
-    | { kind: "ref"; to: RecordHandleType; list?: true }
-    /** The plain-string id of a record. */
-    | { kind: "id"; to: RecordHandleType; list?: true }
-    | { kind: "map"; fields: Readonly<Record<string, FieldRule>>; list?: true }
-    /** A map whose keys are record ids; a derived field gets the entry. */
-    | { kind: "idMap"; to: RecordHandleType; fields: Readonly<Record<string, FieldRule>> }
-    /** Not stored; computed the way the apps do. */
-    | {
-        kind: "derived";
-        type: ScalarType;
-        values?: Readonly<Record<string, string>>;
-        compute(data: FieldData, nowMs: number): unknown;
-        narrow?(wanted: readonly unknown[], nowMs: number): NarrowClause[];
-      }
-  );
+/** Not stored; computed the way the apps do. */
+export type DerivedRule = Common & {
+  kind: "derived";
+  type: ScalarType;
+  values?: Readonly<Record<string, string>>;
+  compute(data: FieldData, nowMs: number): unknown;
+  narrow?(wanted: readonly unknown[], nowMs: number): NarrowClause[];
+};
 
-export type CollectionName =
-  | "bills"
-  | "visits"
-  | "visit_items"
-  | "people"
-  | "memberships"
-  | "machine_time"
-  | "machines"
-  | "machine_reports"
-  | "permissions"
-  | "catalog"
-  | "price_lists";
+export type FieldRules = Readonly<Record<string, FieldRule>>;
+
+export type FieldRule =
+  | DerivedRule
+  | (Common &
+      (
+        | {
+            kind: "value";
+            type: ScalarType;
+            list?: true;
+            /** Set = only these are shown, on our pages under their label. */
+            values?: Readonly<Record<string, string>>;
+          }
+        /** Encrypted, whatever it is. */
+        | { kind: "hidden" }
+        /** A DocumentReference. */
+        | { kind: "ref"; to: CollectionName; list?: true }
+        /** The plain-string id of a record. */
+        | { kind: "id"; to: CollectionName; list?: true }
+        | { kind: "map"; fields: FieldRules; list?: true }
+        /** A map whose keys are record ids. */
+        | { kind: "idMap"; to: CollectionName; fields: FieldRules }
+        /** What we compute from the map it is in; only as `_synthetic`. */
+        | { kind: "synthetic"; fields: Readonly<Record<string, DerivedRule>> }
+      ));
 
 export interface CollectionSpec {
-  /** Firestore collection; for visit items the subcollection. */
-  collection: string;
-  handle: RecordHandleType;
   capability: Capability;
   /** For Claude. */
   description: string;
   /** For our pages. */
   label: string;
-  fields: Readonly<Record<string, FieldRule>>;
-  /** Known hidden fields, listed so Claude can ask for their handles. */
-  hidden: readonly string[];
-  /** What our pages show for a handle of this type. */
+  fields: FieldRules;
+  /** Stored fields that nobody has needed so far, or that nobody should get. */
+  omitted: readonly string[];
+  /** What our pages show for a record of this collection. */
   title(data: FieldData): string;
   /** Most documents one query reads. */
   readLimit: number;
@@ -134,10 +135,19 @@ export interface CollectionSpec {
 
 const DEFAULT_READ_LIMIT = 500;
 
-type Options = { extra?: true; list?: true; values?: Readonly<Record<string, string>> };
+type Options = {
+  extra?: true;
+  list?: true;
+  values?: Readonly<Record<string, string>>;
+};
 const value =
   (type: ScalarType) =>
-  (label: string, options: Options = {}): FieldRule => ({ kind: "value", type, label, ...options });
+  (label: string, options: Options = {}): FieldRule => ({
+    kind: "value",
+    type,
+    label,
+    ...options,
+  });
 const text = value("text");
 const number = value("number");
 const money = (label: string, options: Options = {}): FieldRule => ({
@@ -147,10 +157,26 @@ const money = (label: string, options: Options = {}): FieldRule => ({
 const flag = value("flag");
 const date = value("date");
 const ref = (
-  to: RecordHandleType,
+  to: CollectionName,
   label: string,
   options: { extra?: true; list?: true } = {}
 ): FieldRule => ({ kind: "ref", to, label, ...options });
+
+/** Costs a lot of text, so as a field of its own it only comes when asked for. */
+const hidden = (label: string): FieldRule => ({
+  kind: "hidden",
+  label,
+  extra: true,
+});
+/** Stored as the plain uid. */
+const uid = (label: string): FieldRule => ({
+  kind: "id",
+  to: "users",
+  label,
+  extra: true,
+});
+const synthetic = (fields: Readonly<Record<string, DerivedRule>>) =>
+  ({ _synthetic: { kind: "synthetic", label: "Berechnet", fields } }) as const;
 
 const EXTRA = { extra: true } as const;
 const LIST = { list: true } as const;
@@ -161,6 +187,18 @@ const PAYMENT_METHOD_LABELS = Object.fromEntries(
 const DOCUMENT_LABELS = Object.fromEntries(
   Object.entries(BILL_DOCUMENT_INFO).map(([id, info]) => [id, info.label])
 );
+
+const BILLING_ADDRESS: FieldRule = {
+  kind: "map",
+  label: "Rechnungsadresse",
+  extra: true,
+  fields: {
+    company: hidden("Firma"),
+    street: hidden("Strasse"),
+    zip: hidden("PLZ"),
+    city: hidden("Ort"),
+  },
+};
 
 export const BILL_STATUS_LABELS = {
   paid: "bezahlt",
@@ -194,7 +232,11 @@ function narrowByNumber(wanted: readonly unknown[]): NarrowClause[] {
   const match = wanted.length === 1 && /^(?:RE|BL)-(\d{1,12})(?:-(\d))?$/.exec(String(wanted[0]));
   if (!match) return [];
   return [
-    { path: "referenceNumber", op: "==", value: Number(match[1]) * 10 + Number(match[2] ?? 0) },
+    {
+      path: "referenceNumber",
+      op: "==",
+      value: Number(match[1]) * 10 + Number(match[2] ?? 0),
+    },
   ];
 }
 
@@ -216,42 +258,55 @@ const reference = (data: FieldData) =>
 
 export const COLLECTIONS: Readonly<Record<CollectionName, CollectionSpec>> = {
   bills: {
-    collection: "bills",
-    handle: "bill",
     capability: "bills.read",
     description:
-      "Bills in CHF. status is open, overdue, paid, cancelled, or beleg (collected on a " +
-      "monthly bill, never payable itself: leave those out of sums of what is owed).",
+      "Bills in CHF. _synthetic.status is beleg for one that is collected on a monthly bill and " +
+      "never payable itself: leave those out of sums of what is owed.",
     label: "Rechnungen",
     fields: {
-      number: {
-        kind: "derived",
-        type: "text",
-        label: "Nummer",
-        compute: reference,
-        narrow: narrowByNumber,
-      },
-      status: {
-        kind: "derived",
-        type: "text",
-        label: "Status",
-        values: BILL_STATUS_LABELS,
-        compute: (data, nowMs) => billStatus(data as BillStatusFields, nowMs),
-        narrow: narrowByStatus,
-      },
+      ...synthetic({
+        number: {
+          kind: "derived",
+          type: "text",
+          label: "Nummer",
+          compute: reference,
+          narrow: narrowByNumber,
+        },
+        status: {
+          kind: "derived",
+          type: "text",
+          label: "Status",
+          values: BILL_STATUS_LABELS,
+          compute: (data, nowMs) => billStatus(data as BillStatusFields, nowMs),
+          narrow: narrowByStatus,
+        },
+        days_since_issue: {
+          kind: "derived",
+          type: "number",
+          label: "Tage seit Rechnung",
+          extra: true,
+          compute: ({ created }, nowMs) =>
+            created instanceof Timestamp
+              ? Math.floor((nowMs - created.toMillis()) / DAY_MS)
+              : undefined,
+        },
+        document: {
+          kind: "derived",
+          type: "text",
+          label: "Dokument",
+          extra: true,
+          values: DOCUMENT_LABELS,
+          compute: (data) => billDocumentOf(data) as BillDocumentType,
+        },
+      }),
       amount: money("Betrag"),
       created: date("Datum"),
       paidAt: date("Bezahlt am"),
-      userId: ref("person", "Person"),
-      document: {
-        kind: "derived",
-        type: "text",
-        label: "Dokument",
-        extra: true,
-        values: DOCUMENT_LABELS,
-        compute: (data) => billDocumentOf(data) as BillDocumentType,
-      },
-      paymentMethod: text("Zahlungsart", { ...EXTRA, values: PAYMENT_METHOD_LABELS }),
+      userId: ref("users", "Person"),
+      paymentMethod: text("Zahlungsart", {
+        ...EXTRA,
+        values: PAYMENT_METHOD_LABELS,
+      }),
       paidVia: text("Bezahlt über", {
         ...EXTRA,
         values: {
@@ -263,23 +318,45 @@ export const COLLECTIONS: Readonly<Record<CollectionName, CollectionSpec>> = {
       }),
       source: text("Herkunft", {
         ...EXTRA,
-        values: { checkout: "Besuch", "membership-renewal": "Verlängerung Mitgliedschaft" },
+        values: {
+          checkout: "Besuch",
+          "membership-renewal": "Verlängerung Mitgliedschaft",
+        },
       }),
-      checkouts: ref("visit", "Besuche", { ...EXTRA, ...LIST }),
-      aggregatedIntoBillRef: ref("bill", "Sammelrechnung", EXTRA),
-      supersededByBillRef: ref("bill", "Ersetzt durch", EXTRA),
-      supersedesBillRef: ref("bill", "Ersetzt", EXTRA),
+      checkouts: ref("checkouts", "Besuche", { ...EXTRA, ...LIST }),
+      aggregatedIntoBillRef: ref("bills", "Sammelrechnung", EXTRA),
+      supersededByBillRef: ref("bills", "Ersetzt durch", EXTRA),
+      supersedesBillRef: ref("bills", "Ersetzt", EXTRA),
       cancelledAt: date("Storniert am", EXTRA),
+      cancelledBy: uid("Storniert von"),
+      cancellationReason: hidden("Stornogrund"),
+      correctionReason: hidden("Korrekturgrund"),
       emailSentAt: date("Mail gesendet am", EXTRA),
+      walleeReceiptText: hidden("Zahlungsbeleg"),
     },
-    hidden: ["cancellationReason", "correctionReason", "cancelledBy", "walleeReceiptText"],
+    omitted: [
+      // As `_synthetic`: stored differently, or differently for older bills.
+      "referenceNumber",
+      "document",
+      "kind",
+      "currency",
+      "storagePath",
+      "pdfGeneratedAt",
+      "emailSkippedReason",
+      "paymentMethodConfirmationTime",
+      "paymentMethodConfirmationSource",
+      "walleeTransactionId",
+      "walleePaymentBrand",
+      "correctedBillRefs",
+      "cancellationNoticeSentAt",
+      "modifiedBy",
+      "modifiedAt",
+    ],
     title: (data) => reference(data) ?? "Rechnung",
     readLimit: DEFAULT_READ_LIMIT,
   },
 
-  visits: {
-    collection: "checkouts",
-    handle: "visit",
+  checkouts: {
     capability: "visits.read",
     description:
       "Workshop visits and purchases. userId is empty for a visitor without an account; " +
@@ -296,9 +373,12 @@ export const COLLECTIONS: Readonly<Record<CollectionName, CollectionSpec>> = {
       }),
       created: date("Beginn"),
       closedAt: date("Abschluss"),
-      userId: ref("person", "Person"),
+      userId: ref("users", "Person"),
       usageType: text("Nutzung", { values: USAGE_TYPE_LABELS }),
-      workshopsVisited: text("Werkstätten", { ...LIST, values: WORKSHOP_LABELS }),
+      workshopsVisited: text("Werkstätten", {
+        ...LIST,
+        values: WORKSHOP_LABELS,
+      }),
       summary: {
         kind: "map",
         label: "Beträge",
@@ -310,18 +390,24 @@ export const COLLECTIONS: Readonly<Record<CollectionName, CollectionSpec>> = {
           tip: money("Trinkgeld"),
         },
       },
-      paymentMethod: text("Zahlungsart", { ...EXTRA, values: PAYMENT_METHOD_LABELS }),
-      billRef: ref("bill", "Rechnung", EXTRA),
+      paymentMethod: text("Zahlungsart", {
+        ...EXTRA,
+        values: PAYMENT_METHOD_LABELS,
+      }),
+      billRef: ref("bills", "Rechnung", EXTRA),
       persons: {
         kind: "map",
         list: true,
         extra: true,
         label: "Personen",
         fields: {
+          name: hidden("Name"),
+          email: hidden("E-Mail"),
+          billingAddress: BILLING_ADDRESS,
           userType: text("Tarif", { values: USER_TYPE_LABELS }),
           usageType: text("Nutzung", { values: USAGE_TYPE_LABELS }),
           entryFeeWaivedToday: flag("Gebühr heute schon bezahlt"),
-          userRef: ref("person", "Konto"),
+          userRef: ref("users", "Konto"),
         },
       },
       source: text("Herkunft", {
@@ -329,22 +415,36 @@ export const COLLECTIONS: Readonly<Record<CollectionName, CollectionSpec>> = {
         values: { "membership-renewal": "Verlängerung Mitgliedschaft" },
       }),
       cancelledAt: date("Storniert am", EXTRA),
-      supersededByCheckoutRef: ref("visit", "Ersetzt durch", EXTRA),
-      supersedesCheckoutRef: ref("visit", "Ersetzt", EXTRA),
+      cancelledBy: uid("Storniert von"),
+      cancellationReason: hidden("Stornogrund"),
+      notes: hidden("Notiz"),
+      supersededByCheckoutRef: ref("checkouts", "Ersetzt durch", EXTRA),
+      supersedesCheckoutRef: ref("checkouts", "Ersetzt", EXTRA),
     },
-    hidden: ["notes", "cancellationReason", "cancelledBy"],
+    omitted: [
+      "persons.lineId",
+      "persons.savedPersonId",
+      "modifiedBy",
+      "modifiedAt",
+      "firebaseUid",
+      "remindersSent",
+      "statsFlushedAt",
+      "terminalAttempts",
+      "terminalAttemptCount",
+      "terminalApproval",
+      "walleeTransactionId",
+    ],
     title: onDay("Besuch vom", "created"),
     readLimit: DEFAULT_READ_LIMIT,
   },
 
-  visit_items: {
-    collection: "items",
-    handle: "visititem",
+  "checkouts/items": {
     capability: "visits.read",
-    description: "The lines of one visit; needs the handle of that visit in `visit`.",
+    description: "The lines of one checkout; needs the id of that checkout in `parent`.",
     label: "Positionen",
     fields: {
-      catalogId: ref("article", "Artikel"),
+      description: hidden("Bezeichnung"),
+      catalogId: ref("catalog", "Artikel"),
       workshop: text("Werkstatt", { values: WORKSHOP_LABELS }),
       quantity: number("Menge"),
       unitPrice: money("Einzelpreis"),
@@ -366,31 +466,37 @@ export const COLLECTIONS: Readonly<Record<CollectionName, CollectionSpec>> = {
         values: { nfc: "Badge", manual: "von Hand", qr: "QR-Code" },
       }),
     },
-    hidden: ["description"],
+    omitted: ["variantId", "formInputs", "tokenId", "badgeSdmCounter"],
     title: named("Position", "description"),
     readLimit: DEFAULT_READ_LIMIT,
   },
 
-  people: {
-    collection: "users",
-    handle: "person",
+  users: {
     capability: "people.read",
     description:
-      "Accounts. Names and contact data are hidden; use the id handle for a person. A permission " +
-      "only counts while active is true: one from a course holds during its windows.",
+      "Accounts. A permission only counts while its _synthetic.active is true: one from a course " +
+      "holds during its windows.",
     label: "Personen",
     fields: {
+      firstName: hidden("Vorname"),
+      lastName: hidden("Nachname"),
+      email: hidden("E-Mail"),
+      phone: hidden("Telefon"),
+      billingAddress: BILLING_ADDRESS,
       created: date("Konto seit"),
       userType: text("Tarif", { values: USER_TYPE_LABELS }),
       roles: text("Rollen", {
         ...LIST,
         values: { admin: "Admin", vereinsmitglied: "Vereinsmitglied" },
       }),
-      activeMembership: ref("membership", "Mitgliedschaft"),
+      activeMembership: ref("memberships", "Mitgliedschaft"),
       usageGroups: text("Gruppen", {
         ...LIST,
         ...EXTRA,
-        values: { volunteering: USAGE_TYPE_LABELS.volunteering, intern: USAGE_TYPE_LABELS.intern },
+        values: {
+          volunteering: USAGE_TYPE_LABELS.volunteering,
+          intern: USAGE_TYPE_LABELS.intern,
+        },
       }),
       permissions: {
         kind: "idMap",
@@ -398,12 +504,15 @@ export const COLLECTIONS: Readonly<Record<CollectionName, CollectionSpec>> = {
         label: "Berechtigungen",
         extra: true,
         fields: {
-          active: {
-            kind: "derived",
-            type: "flag",
-            label: "Gilt jetzt",
-            compute: (grant, nowMs) => isGrantActive(grant as unknown as PermissionGrant, nowMs),
-          },
+          permission: ref("permission", "Berechtigung"),
+          ...synthetic({
+            active: {
+              kind: "derived",
+              type: "flag",
+              label: "Gilt jetzt",
+              compute: (grant, nowMs) => isGrantActive(grant as unknown as PermissionGrant, nowMs),
+            },
+          }),
           windows: {
             kind: "map",
             list: true,
@@ -414,12 +523,18 @@ export const COLLECTIONS: Readonly<Record<CollectionName, CollectionSpec>> = {
             values: { admin: "Admin", course: "Kurs", legacy: "von früher" },
           }),
           grantedAt: date("Erteilt am"),
-          grantedBy: ref("person", "Erteilt von"),
+          grantedBy: ref("users", "Erteilt von"),
         },
       },
       termsAcceptedAt: date("Nutzungsbedingungen akzeptiert am", EXTRA),
     },
-    hidden: ["firstName", "lastName", "email", "phone", "billingAddress"],
+    omitted: [
+      "permissions.course",
+      "edooboxLeaderId",
+      "accountInstructionsSentAt",
+      "celebratedMembershipId",
+      "savedPersons",
+    ],
     title: (data) =>
       formatFullName(data as { firstName?: string; lastName?: string }) ||
       named("Ohne Namen", "email")(data),
@@ -427,58 +542,57 @@ export const COLLECTIONS: Readonly<Record<CollectionName, CollectionSpec>> = {
   },
 
   memberships: {
-    collection: "memberships",
-    handle: "membership",
     capability: "people.read",
     description: "Memberships of the association. members includes the owner.",
     label: "Mitgliedschaften",
     fields: {
       type: text("Art", { values: { single: "Einzel", family: "Familie" } }),
       status: text("Status", {
-        values: { active: "aktiv", expired: "abgelaufen", cancelled: "gekündigt" },
+        values: {
+          active: "aktiv",
+          expired: "abgelaufen",
+          cancelled: "gekündigt",
+        },
       }),
       validUntil: date("Gültig bis"),
-      ownerUserId: ref("person", "Inhaber*in"),
-      members: ref("person", "Mitglieder", LIST),
+      ownerUserId: ref("users", "Inhaber*in"),
+      members: ref("users", "Mitglieder", LIST),
       autoRenew: flag("Verlängert sich"),
       lastPaidAt: date("Zuletzt verrechnet", EXTRA),
       created: date("Beginn", EXTRA),
-      paymentCheckouts: ref("visit", "Zahlungen", { ...EXTRA, ...LIST }),
-      pendingRenewalBill: ref("bill", "Offene Verlängerung", EXTRA),
+      paymentCheckouts: ref("checkouts", "Zahlungen", { ...EXTRA, ...LIST }),
+      pendingRenewalBill: ref("bills", "Offene Verlängerung", EXTRA),
+      notes: hidden("Notiz"),
     },
-    hidden: ["notes"],
+    omitted: ["modifiedBy", "modifiedAt", "createdBy", "invites"],
     title: onDay("Mitgliedschaft bis", "validUntil"),
     readLimit: DEFAULT_READ_LIMIT,
   },
 
-  machine_time: {
-    collection: "usage_machine",
-    handle: "machinetime",
+  usage_machine: {
     capability: "usage.read",
     description: "Machine sessions. billableSeconds is what was charged.",
     label: "Maschinenzeiten",
     fields: {
-      userId: ref("person", "Person"),
+      userId: ref("users", "Person"),
       machine: ref("machine", "Maschine"),
       workshop: text("Werkstatt", { values: WORKSHOP_LABELS }),
       startTime: date("Beginn"),
       endTime: date("Ende"),
       billableSeconds: number("Verrechnete Sekunden"),
       activeSeconds: number("Aktive Sekunden", EXTRA),
-      checkoutItemRef: ref("visititem", "Position", EXTRA),
+      checkoutItemRef: ref("checkouts/items", "Position", EXTRA),
       notBilledReason: text("Nicht verrechnet", {
         ...EXTRA,
         values: { after_verified_payment: "nach der Zahlung eingetroffen" },
       }),
     },
-    hidden: [],
+    omitted: ["authenticationId", "endReason"],
     title: onDay("Maschinenzeit vom", "startTime"),
     readLimit: DEFAULT_READ_LIMIT,
   },
 
-  machines: {
-    collection: "machine",
-    handle: "machine",
+  machine: {
     capability: "machines.read",
     description: "Machines. blocked is set while an admin has taken one out of service.",
     label: "Maschinen",
@@ -486,24 +600,26 @@ export const COLLECTIONS: Readonly<Record<CollectionName, CollectionSpec>> = {
       name: text("Name"),
       workshop: text("Werkstatt", { values: WORKSHOP_LABELS }),
       requiredPermission: ref("permission", "Nötige Berechtigungen", LIST),
-      checkoutTemplateId: ref("article", "Artikel"),
+      checkoutTemplateId: ref("catalog", "Artikel"),
       blocked: {
         kind: "map",
         label: "Gesperrt",
         fields: {
-          kind: text("Grund", { values: { problem: "Problem", maintenance: "Wartung" } }),
+          kind: text("Grund", {
+            values: { problem: "Problem", maintenance: "Wartung" },
+          }),
           at: date("Seit"),
+          note: hidden("Notiz"),
+          byName: hidden("Gesperrt von"),
         },
       },
     },
-    hidden: [],
+    omitted: ["maco", "control"],
     title: named("Maschine"),
     readLimit: DEFAULT_READ_LIMIT,
   },
 
   machine_reports: {
-    collection: "machine_reports",
-    handle: "report",
     capability: "machines.read",
     description: "Problems people reported about a machine. The message itself is hidden.",
     label: "Meldungen",
@@ -512,28 +628,26 @@ export const COLLECTIONS: Readonly<Record<CollectionName, CollectionSpec>> = {
       status: text("Status", { values: { open: "offen", done: "erledigt" } }),
       created: date("Gemeldet am"),
       resolvedAt: date("Erledigt am"),
-      userId: ref("person", "Person"),
+      userId: ref("users", "Person"),
+      message: hidden("Meldung"),
+      reporterName: hidden("Gemeldet von"),
     },
-    hidden: ["message", "reporterName"],
+    omitted: [],
     title: onDay("Meldung vom", "created"),
     readLimit: DEFAULT_READ_LIMIT,
   },
 
-  permissions: {
-    collection: "permission",
-    handle: "permission",
+  permission: {
     capability: "machines.read",
     description: "What a person can be allowed to do, such as using the laser cutter.",
     label: "Berechtigungen",
     fields: { name: text("Name"), description: text("Beschreibung") },
-    hidden: [],
+    omitted: [],
     title: named("Berechtigung"),
     readLimit: DEFAULT_READ_LIMIT,
   },
 
   catalog: {
-    collection: "catalog",
-    handle: "article",
     capability: "catalog.read",
     description:
       "What can be bought: material, machine time, memberships. Prices are in CHF per variant. " +
@@ -566,15 +680,13 @@ export const COLLECTIONS: Readonly<Record<CollectionName, CollectionSpec>> = {
       labelMass: text("Etikett Mass", EXTRA),
       modifiedAt: date("Geändert am", EXTRA),
     },
-    hidden: [],
+    omitted: ["modifiedBy"],
     title: named("Artikel"),
     // Small and public; a search has to look at all of it.
     readLimit: 2000,
   },
 
   price_lists: {
-    collection: "price_lists",
-    handle: "pricelist",
     capability: "catalog.read",
     description: "Printed price lists and the catalog items on each.",
     label: "Preislisten",
@@ -583,9 +695,15 @@ export const COLLECTIONS: Readonly<Record<CollectionName, CollectionSpec>> = {
       active: flag("Aktiv"),
       footer: text("Fusszeile", EXTRA),
       generatedAt: date("Gedruckt am"),
-      items: { kind: "id", to: "article", list: true, extra: true, label: "Artikel" },
+      items: {
+        kind: "id",
+        to: "catalog",
+        list: true,
+        extra: true,
+        label: "Artikel",
+      },
     },
-    hidden: [],
+    omitted: ["modifiedBy", "modifiedAt"],
     title: named("Preisliste"),
     readLimit: DEFAULT_READ_LIMIT,
   },
@@ -593,24 +711,15 @@ export const COLLECTIONS: Readonly<Record<CollectionName, CollectionSpec>> = {
 
 export const COLLECTION_NAMES = Object.keys(COLLECTIONS) as CollectionName[];
 
-const BY_HANDLE = new Map(Object.values(COLLECTIONS).map((spec) => [spec.handle, spec]));
-
-export function specOfHandle(type: RecordHandleType): CollectionSpec {
-  return BY_HANDLE.get(type)!;
-}
-
 /**
  * The collection a document belongs to, or null if it cannot be queried.
  * By the whole path: `items` also names other subcollections some day.
  */
-export function specOfPath(path: string): CollectionSpec | null {
+export function collectionOf(path: string): CollectionName | null {
   const parts = path.split("/");
-  if (parts.length === 4) {
-    return parts[0] === "checkouts" && parts[2] === "items" ? COLLECTIONS.visit_items : null;
-  }
-  if (parts.length !== 2) return null;
-  const spec = Object.values(COLLECTIONS).find((s) => s.collection === parts[0]);
-  return spec && spec !== COLLECTIONS.visit_items ? spec : null;
+  if (parts.length % 2 !== 0) return null;
+  const name = parts.filter((_, i) => i % 2 === 0).join("/");
+  return hasOwn(COLLECTIONS, name) ? (name as CollectionName) : null;
 }
 
 /**
@@ -618,12 +727,12 @@ export function specOfPath(path: string): CollectionSpec | null {
  * list, which have no single value.
  */
 export function ruleAt(spec: CollectionSpec, path: string): FieldRule | "list" | undefined {
-  let fields: Readonly<Record<string, FieldRule>> | undefined = spec.fields;
+  let fields: FieldRules | undefined = spec.fields;
   let rule: FieldRule | undefined;
   for (const segment of path.split(".")) {
     if (rule) {
       if (rule.kind === "idMap" || (rule.kind === "map" && rule.list)) return "list";
-      fields = rule.kind === "map" ? rule.fields : undefined;
+      fields = rule.kind === "map" || rule.kind === "synthetic" ? rule.fields : undefined;
     }
     rule = fields && hasOwn(fields, segment) ? fields[segment] : undefined;
     if (!rule) return undefined;

@@ -280,7 +280,7 @@ export const SUBJECT_DATA_MAP: SubjectDataEntry[] = [
   },
   {
     collection: "mcpSessions",
-    piiFields: ["userId", "key (turns the handles in a transcript back into record ids)"],
+    piiFields: ["userId", "key (decrypts the record ids, names and contact data in a transcript or a saved page)"],
     legalBasis: "Legitimate interest (administration)",
     retention: "TTL 7 days after the start, at most until the connection ends (expiresAt), or until disconnected",
     erasure: "delete",
@@ -295,13 +295,14 @@ export const SUBJECT_DATA_MAP: SubjectDataEntry[] = [
   },
   {
     collection: "mcpPages",
-    piiFields: ["userId", "title, html, queries (from Claude; people appear as encrypted handles)", "selection (encrypted handles)"],
+    piiFields: ["userId", "title, html, queries (from Claude; people appear as encrypted handles or hidden values)", "selection (encrypted handles)"],
     legalBasis: "Legitimate interest (administration)",
     retention: "TTL: with its session",
     erasure: "delete",
     notes:
-      "Handles of an erased person resolve to nothing. A name an admin typed " +
-      "into the chat can appear in the text until the page expires. The data a page shows is read on opening and not stored.",
+      "Handles of an erased person resolve to nothing. A hidden value Claude wrote into the text is the " +
+      "value itself, encrypted, and is shown until the page expires, as is a name an admin typed into " +
+      "the chat. Rows from the page's queries are read on opening and not stored.",
   },
   // Audited collections without personal data — listed so the coverage
   // test forces an explicit statement rather than an omission.
