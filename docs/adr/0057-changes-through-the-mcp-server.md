@@ -28,13 +28,50 @@ read is described the same way as what it can propose.
 **What we write per collection, once, is its rules, not its use cases:**
 
 - which fields may be changed; everything else is refused by name;
-- a check of the *result*: is this a valid greeting, is this a valid
-  membership? It sees the whole batch, so "cancel this one and add the person
-  to that family" works in one go;
+- one function that judges a change, below;
 - what has to be written along with it, such as the greetings' version.
 
-The admin app's functions use the same check, so there is one set of rules.
+The admin app's functions use the same rules, so there is one set of them.
 Collections that are not opened this way can't be changed at all.
+
+**The judging function sees before and after, and answers two questions.** The
+result alone is not enough: "active" is a valid status, but going there from
+"cancelled" undoes somebody's decision. It gets the whole batch, so "cancel this
+one and add the person to that family" works in one go.
+
+1. *Is it allowed?* Each rule is about the record, the step from before to
+   after, or other records. What no rule allows is refused: a field that isn't
+   listed, a status step that isn't listed.
+2. *What does it do?* It returns the consequences as sentences, from a fixed
+   set, computed from the data. They are what the fields don't show: who loses
+   the member price from when, whether and when an invoice goes out. A
+   consequence that is easy to miss is marked and stands on top.
+
+| Example (membership) | Answer |
+|---|---|
+| second active membership for a person | refused |
+| two people in a single membership | refused |
+| cancelled → active | allowed, marked: takes back a cancellation |
+| later end date | allowed: extended without an invoice; the renewal invoice goes out 30 days before the new date |
+| end date less than 28 days away, renewal on | allowed, marked: no renewal invoice is sent any more, because the daily job only looks 28 to 30 days ahead |
+| end date in the past | refused: use the status, or it would change by itself overnight |
+| person removed from a family | allowed: pays the normal price from now on |
+
+- Claude gets the rules in words from `describe_data`, and for each proposal the
+  refusals and consequences, without names. So it can correct itself and explain
+  the change before anyone opens the page.
+- The person sees the same sentences on our page, with names, above the fields.
+  They are ours; Claude's own explanation is shown as Claude's.
+- They are computed again on *Anwenden*. If they differ from what was shown, the
+  page shows the new ones and asks again.
+
+**How we find the rules.** Not by thinking about use cases, but by going through
+every place that writes the collection (its functions) and every place that
+reads it and then does something (triggers, daily jobs, prices). Each becomes a
+rule or a consequence, and the list stands beside the rules. Tests run every
+existing function and require that the rules allow what it did. A change to a
+job that reads the collection has to update that list; no test can notice a
+forgotten one, so this remains a matter of review.
 
 **One page of ours shows and applies every change.** It lists each record with
 its real name and every changed field, before and after. It knows only the field
@@ -88,14 +125,14 @@ model holds; then `oww.propose`; actions when a case needs one.
 **Pros:**
 - A new use case on an open collection needs no code.
 - A new collection costs its rules and a list of fields, in one place.
-- The person sees every change in the same form, whatever it is.
+- The person sees every change in the same form, with what it leads to.
 
 **Cons:**
 - Rules that today are spread over single functions have to be written as rules
   about a record. For memberships that is real work, and the more important part
   of it.
-- Checking the result doesn't show the intention: "extended by a year" appears
-  as a new date.
+- A consequence nobody wrote down is not shown. The before and after of each
+  field still is.
 - A batch is limited by what one transaction can hold and a person can review.
   We start with 200 records.
 - A change that is valid but wrong is only caught by the person who reads it.
