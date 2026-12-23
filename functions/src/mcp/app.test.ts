@@ -112,6 +112,9 @@ describe("MCP protocol", () => {
       );
       await client.connect(new StreamableHTTPClientTransport(url));
       expect(client.getServerVersion()?.name).to.equal("oww-werkstatt");
+      const icons = client.getServerVersion()?.icons?.map((icon) => icon.src);
+      expect(icons?.[0]).to.match(/^data:image\/png;base64,/);
+      expect(icons?.[1]).to.equal(`${ORIGIN}/icon.png`);
       expect(client.getNegotiatedProtocolVersion()).to.equal(version);
       await client.close();
     });
