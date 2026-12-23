@@ -99,7 +99,7 @@ export function ConnectionsPage() {
         open={leaving !== null}
         onOpenChange={(open) => !open && setLeaving(null)}
         title={`${leaving?.clientName ?? "App"} trennen?`}
-        description="Die Abfragen und gespeicherten Ansichten dieser Verbindung werden gelöscht."
+        description="Die Abfragen und gespeicherten Seiten dieser Verbindung werden gelöscht."
         confirmLabel="Trennen"
         destructive
         confirmDisabled={disconnect.loading}

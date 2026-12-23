@@ -2,13 +2,12 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * Shows what a query or a saved view returns (ADR-0055). Everything is
- * written as text and nothing is parsed, so words that come from Claude or
- * from our own data can't turn into a link, an image or markup. Keep it that
- * way: such a page could send the real names elsewhere.
+ * Shows real values from our server next to words by Claude (ADR-0055).
+ * Everything is written as text and nothing is parsed. Claude's HTML has its
+ * own place, page-frame.tsx.
  */
 
-import type { McpTable, McpTextPart, McpViewBlock } from "@oww/shared"
+import type { McpTable, McpTextPart } from "@oww/shared"
 import {
   Table,
   TableBody,
@@ -78,42 +77,5 @@ function Rows({ table }: { table: McpTable }) {
         ))}
       </TableBody>
     </Table>
-  )
-}
-
-const TEXT = "whitespace-pre-wrap wrap-anywhere"
-
-export function McpBlocks({ blocks }: { blocks: McpViewBlock[] }) {
-  return (
-    <div className="space-y-4">
-      {blocks.map((block, i) => {
-        switch (block.kind) {
-          case "heading":
-            return (
-              <h2 key={i} className={cn("pt-2 first:pt-0 font-heading text-lg font-bold", TEXT)}>
-                <McpText parts={block.text} />
-              </h2>
-            )
-          case "paragraph":
-            return (
-              <p key={i} className={cn("max-w-prose text-sm", TEXT)}>
-                <McpText parts={block.text} />
-              </p>
-            )
-          case "list":
-            return (
-              <ul key={i} className="max-w-prose list-disc space-y-1 pl-5 text-sm">
-                {block.items.map((item, j) => (
-                  <li key={j} className={TEXT}>
-                    <McpText parts={item} />
-                  </li>
-                ))}
-              </ul>
-            )
-          case "table":
-            return <McpTableView key={i} table={block.table} />
-        }
-      })}
-    </div>
   )
 }

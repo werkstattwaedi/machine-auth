@@ -68,7 +68,8 @@ export const RpcMethod = {
     "mcpDisconnect",
     "mcpGetQuery",
     "mcpFillQuery",
-    "mcpGetView",
+    "mcpGetPage",
+    "mcpSendSelection",
   ],
   membershipCall: [
     "purchaseMembership",
