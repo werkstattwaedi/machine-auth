@@ -5,10 +5,10 @@
 **Date:** 2026-12-22
 
 **Applies to:** issue #896. Built so far is the read-only part: sign-in,
-connected apps, queries, "the person fills in names" and views
+connected apps, queries, "the person fills in names", and pages written by
+Claude with their sandbox and the selection sent back
 (`functions/src/mcp/`, `shared/src/mcp.ts`, the web app `web/apps/mcp/`,
-Hosting target `mcp`,
-`functions/src/privacy/subject_data_map.ts`,
+Hosting target `mcp`, `functions/src/privacy/subject_data_map.ts`,
 [`docs/data-protection.md`](../data-protection.md)). It is off until
 `web.mcpOrigin` is set, and the staging checks below are still open. Not built:
 proposing, applying and undoing changes, which will touch the admin handlers
@@ -261,6 +261,13 @@ rules goes into a Claude skill, which grants no access.
 - The field lists need upkeep: a harmless field shows up as a handle until
   someone adds it.
 - If Anthropic changes its client identities, sign-in stops until we follow.
+
+**Decided before production:**
+- Whether a second gap in the sandbox is accepted like WebRTC. In Chromium a
+  script can add a connection hint (`preconnect`, `dns-prefetch`) whose host
+  name contains a person's name; the lookup of that name leaves the browser and
+  no policy stops it (tested 2026-12-23). Like WebRTC it takes a script written
+  for it, not an accident.
 
 **Checked on staging before production:**
 - claude.ai and Claude Code both connect and renew their tokens, also after a
