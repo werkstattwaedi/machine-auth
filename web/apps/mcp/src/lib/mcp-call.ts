@@ -46,7 +46,7 @@ export type McpLoaded<T> =
   /** Unknown, expired or somebody else's; the server does not say which. */
   | { state: "expired" }
   /** This account may not see it; trying again changes nothing. */
-  | { state: "refused"; message: string }
+  | { state: "refused"; message: string; reason: McpErrorReason | null }
   | { state: "error" }
 
 /** Loads what a page shows. `payload` is compared by value. */
@@ -69,13 +69,14 @@ export function useMcpLoad<M extends McpMethod>(
       .then((data) => live && setAnswer({ key, loaded: { state: "ready", data } }))
       .catch((err: unknown) => {
         if (!live) return
-        if (mcpErrorReason(err) === "expired") {
+        const reason = mcpErrorReason(err)
+        if (reason === "expired") {
           setAnswer({ key, loaded: { state: "expired" } })
           return
         }
         const { code, message } = err as { code?: unknown; message?: unknown }
         if (code === "functions/permission-denied" && typeof message === "string") {
-          setAnswer({ key, loaded: { state: "refused", message } })
+          setAnswer({ key, loaded: { state: "refused", message, reason } })
           return
         }
         reportRpcError(functions, method, "authCall", method, err)

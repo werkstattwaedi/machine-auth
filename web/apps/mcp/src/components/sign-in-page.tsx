@@ -8,13 +8,14 @@
 
 import { useEffect, useState } from "react"
 import { useNavigate } from "@tanstack/react-router"
-import { ExternalLink, Loader2 } from "lucide-react"
+import { Loader2 } from "lucide-react"
 import { useAuth } from "@modules/lib/auth"
 import { useFirebaseAuth } from "@modules/lib/firebase-context"
 import { useAsyncMutation } from "@modules/hooks/use-async-mutation"
 import { GoogleIcon } from "@modules/components/icons/google"
 import { Button } from "@modules/components/ui/button"
 import { signInWithGoogle, type SignInResult } from "@/lib/google"
+import { LinkGoogle } from "./link-google"
 
 export function SignInPage({ target }: { target: string }) {
   const auth = useFirebaseAuth()
@@ -39,8 +40,6 @@ export function SignInPage({ target }: { target: string }) {
     const result = await signIn.mutate(() => signInWithGoogle(auth)).catch(() => null)
     if (result === "unknown" || result === "not-linked") setRefused(result)
   }
-
-  const adminDomain = import.meta.env.VITE_ADMIN_DOMAIN
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background p-4">
@@ -67,18 +66,7 @@ export function SignInPage({ target }: { target: string }) {
           {refused === "not-linked" && (
             <div role="alert" className="space-y-3 text-center text-sm">
               <p>Dein OWW-Konto ist noch nicht mit Google verknüpft.</p>
-              {adminDomain && (
-                <Button variant="link" asChild>
-                  <a
-                    href={`https://${adminDomain}/link-account?start=1`}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    In der Admin-App verknüpfen
-                    <ExternalLink aria-hidden />
-                  </a>
-                </Button>
-              )}
+              <LinkGoogle />
             </div>
           )}
         </div>

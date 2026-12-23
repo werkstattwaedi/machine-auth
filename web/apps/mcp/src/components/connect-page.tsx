@@ -22,6 +22,7 @@ import { HintText } from "@modules/components/hint"
 import { PageHeader } from "@modules/components/page-header"
 import { MCP_MESSAGE_CODES, mcpCall, mcpErrorReason, useMcpLoad } from "@/lib/mcp-call"
 import { confirmWithGoogle, leaveTo } from "@/lib/google"
+import { LinkGoogle } from "./link-google"
 import { McpExpired, McpPageState } from "./mcp-page-state"
 
 const EXPIRED = (
@@ -47,6 +48,7 @@ function Approval({ request }: { request: McpAuthRequestInfo }) {
   const functions = useFunctions()
   const { user } = useAuth()
   const [step, setStep] = useState<"decide" | "google" | "expired" | "leaving">("decide")
+  const [mismatch, setMismatch] = useState(false)
   const answer = useAsyncMutation<Outcome>({
     context: "mcp.connect",
     errorMessage: "Das hat nicht geklappt. Bitte erneut versuchen.",
@@ -73,7 +75,10 @@ function Approval({ request }: { request: McpAuthRequestInfo }) {
           throw err
         }
       })
-      .catch(() => null)
+      .catch((err: unknown) => {
+        setMismatch(mcpErrorReason(err) === "google-email-mismatch")
+        return null
+      })
     if (!outcome) return
     if (typeof outcome === "string") {
       setStep(outcome)
@@ -144,6 +149,7 @@ function Approval({ request }: { request: McpAuthRequestInfo }) {
           )}
 
           <div className="flex flex-wrap justify-end gap-2">
+            {mismatch && <LinkGoogle />}
             <Button
               variant="outline"
               disabled={busy}

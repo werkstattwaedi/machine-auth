@@ -68,6 +68,7 @@ function refusal(reason: string, message = "Nein.") {
     details: { reason },
   })
 }
+const LINK_GOOGLE = /^https:\/\/[^/]+\/link-account\?start=1$/
 const count = (method: string) => server.calls.filter((c) => c.method === method).length
 
 beforeEach(() => {
@@ -166,6 +167,7 @@ describe("ConnectPage", () => {
     render(<ConnectPage requestId="r1" />)
     await userEvent.click(await screen.findByRole("button", { name: "Verbinden" }))
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Andere Adresse."))
+    expect(screen.getByRole("link").getAttribute("href")).toMatch(LINK_GOOGLE)
     expect(connect.leaveTo).not.toHaveBeenCalled()
   })
 
@@ -207,6 +209,19 @@ describe("ConnectionsPage", () => {
     render(<ConnectionsPage />)
     expect(await screen.findByRole("heading", { name: "Andere Adresse." })).toBeTruthy()
     expect(screen.queryByRole("button")).toBeNull()
+  })
+
+  it("shows the way out of a Google account with another address", async () => {
+    let mended = false
+    server.handlers.mcpListConnections = () => {
+      if (mended) return { connections: [] }
+      throw Object.assign(refusal("google-email-mismatch"), { code: "functions/permission-denied" })
+    }
+    render(<ConnectionsPage />)
+    expect((await screen.findByRole("link")).getAttribute("href")).toMatch(LINK_GOOGLE)
+    mended = true
+    await userEvent.click(screen.getByRole("button", { name: "Erneut versuchen" }))
+    expect(await screen.findByText("Keine App verbunden")).toBeTruthy()
   })
 
   it("disconnects after a confirmation and reads the list again", async () => {
@@ -392,9 +407,7 @@ describe("SignInPage", () => {
     connect.signInWithGoogle.mockResolvedValue("not-linked")
     render(<SignInPage target="/connections" />)
     await press()
-    expect((await screen.findByRole("link")).getAttribute("href")).toMatch(
-      /^https:\/\/[^/]+\/link-account\?start=1$/,
-    )
+    expect((await screen.findByRole("link")).getAttribute("href")).toMatch(LINK_GOOGLE)
   })
 
   it("goes on to the page asked for once signed in", () => {
