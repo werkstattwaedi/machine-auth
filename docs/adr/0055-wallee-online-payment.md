@@ -44,7 +44,7 @@ Tests in a Wallee test space (`docs/plans/wallee-online.md`) showed what the des
 **Cons:**
 - The redirect reloads our app, so what lives only in the page (the donation) must come back from the attempt.
 - Someone who pays by bank after the import and then also online pays twice, refunded by hand. If the bank payment is booked first, Wallee's raises `web_double_charge`. In the usual order (online first) nothing can alert at once: the next import lists the bank payment under "Doppelt bezahlt".
-- An old payment page stays payable for hours, not seconds as at the terminal (ADR-0051). Whoever pays it closes the visit at its old price, and machine time recorded since goes unbilled. That is logged as an error (`web_checkout_changed` with `lostUsageIds`), so the team hears of it the same day; billing it is manual.
+- An old payment page stays payable for hours, not seconds as at the terminal (ADR-0051). Whoever pays it closes the visit at its old price. Left at that, anyone could open the page, work on the machines and then pay the old price, so machine time that arrived since moves to the person's next open visit, in the same transaction that settles the payment (at the terminal too). If there is no such visit one is opened, dated to the day of the paid one, so that a payment settled in the night doesn't cost a second usage fee. Items the person added themselves are still only reported (`web_checkout_changed`): they are self-declared in any case.
 - A paid visit can't be corrected (ADR-0042), and online payment makes more visits paid.
 
 **Tradeoffs:**

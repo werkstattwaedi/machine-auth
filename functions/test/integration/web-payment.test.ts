@@ -455,8 +455,9 @@ describe("Wallee online payment (Integration)", () => {
       expect(await check({ checkoutId: "co1" })).to.include({ status: "pending", amount: 26, tip: 1 });
     });
 
-    it("alerts the same day when machine time goes unbilled", async () => {
+    it("moves machine time used while the page was open to a new visit", async () => {
       await seedVisit();
+      const db = getFirestore();
       const machineRow = itemsCol("co1").doc("m0");
       await prepare();
       await machineRow.set({
@@ -464,24 +465,26 @@ describe("Wallee online payment (Integration)", () => {
         description: "Fräse",
         type: "machine",
         origin: "nfc",
-        catalogId: null,
+        catalogId: db.doc("catalog/fraese"),
         created: Timestamp.now(),
         quantity: 1,
         unitPrice: 20,
         totalPrice: 20,
       });
-      const usage = getFirestore().doc("usage_machine/late");
-      await usage.set({ checkoutItemRef: machineRow });
+      const usage = db.doc("usage_machine/late");
+      await usage.set({
+        checkoutItemRef: machineRow,
+        startTime: Timestamp.now(),
+        endTime: Timestamp.now(),
+        billableSeconds: 3600,
+      });
       wallee.pay(9001);
-      const logger = require("firebase-functions/logger") as { error: (...a: unknown[]) => void };
-      const error = sinon.stub(logger, "error");
-      try {
-        expect(await deliver(9001)).to.equal("settled");
-        expect(error.getCalls().map((c) => c.args[0])).to.deep.equal(["web_checkout_changed"]);
-      } finally {
-        error.restore();
-      }
-      expect((await usage.get()).get("notBilledReason")).to.equal("after_verified_payment");
+      expect(await deliver(9001)).to.equal("settled");
+      expect((await machineRow.get()).exists).to.equal(false);
+      const row = (await usage.get()).get("checkoutItemRef");
+      expect((await row.get()).data()).to.include({ quantity: 1, totalPrice: 20 });
+      expect((await checkout(row.parent.parent.id)).status).to.equal("open");
+      expect((await db.collection("terminalPaymentAlerts").get()).size).to.equal(0);
     });
 
     it("books an earlier payment instead of charging again", async () => {

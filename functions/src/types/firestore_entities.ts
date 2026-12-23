@@ -177,8 +177,9 @@ export interface UsageMachineEntity {
   endTime: Timestamp;
   endReason?: string; // JSON of CheckOutReason
   checkoutItemRef?: DocumentReference; // Reference to /checkouts/{checkoutId}/items/{itemId} when billed
-  // Set when linked but never billed: "after_verified_payment" = reached the
-  // checkout after a verified payment priced it (BIL-42).
+  // Only on old records: linked but never billed, because it reached the
+  // checkout after a verified payment priced it. Since ADR-0055 such time
+  // moves to the person's next visit instead.
   notBilledReason?: "after_verified_payment";
   workshop?: string | null; // Denormalized from machine
 }

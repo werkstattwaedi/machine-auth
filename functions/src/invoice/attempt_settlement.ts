@@ -12,14 +12,26 @@
  */
 
 import * as logger from "firebase-functions/logger";
-import { getFirestore, DocumentReference, FieldValue, Timestamp } from "firebase-admin/firestore";
-import { isMachineItem } from "@oww/shared";
+import {
+  getFirestore,
+  DocumentReference,
+  FieldValue,
+  Timestamp,
+  type QueryDocumentSnapshot,
+  type Transaction,
+} from "firebase-admin/firestore";
+import { defaultOwnerUsageType, isMachineItem, usageGroupsOf } from "@oww/shared";
 import type {
   CheckoutEntity,
   CheckoutItemEntity,
   CheckoutPersonEntity,
   TerminalAttemptEntity,
 } from "../types/firestore_entities";
+import {
+  addMachineTime,
+  billableHours,
+  openVisitForMachineTime,
+} from "../checkout/machine_time";
 import { allocateBill } from "./create_bill";
 import type { WalleeTransaction } from "../payments/wallee";
 
@@ -129,8 +141,10 @@ export async function settleVisit(args: {
   const receiptText = (await args.loadReceiptText?.()) ?? null;
 
   let changes: CheckoutChanges | null = null;
+  let moved: MovedMachineTime | null = null;
   const outcome = await db.runTransaction(async (tx): Promise<SettleOutcome> => {
     changes = null;
+    moved = null;
     const snap = await tx.get(checkoutRef);
     const judged = judgeCheckout(
       snap.data() as CheckoutEntity | undefined,
@@ -148,13 +162,28 @@ export async function settleVisit(args: {
     for (const [id, item] of [...current, ...Object.entries(attempt.items)]) {
       if (isMachineItem(item)) machineRowIds.add(id);
     }
-    const lostUsage: string[] = [];
+    const late = new Map<string, QueryDocumentSnapshot[]>();
     for (const id of machineRowIds) {
       const priced = new Set(attempt.machineUsageIds[id] ?? []);
       const usage = await tx.get(linkedUsageQuery(checkoutRef.collection("items").doc(id)));
-      for (const doc of usage.docs) if (!priced.has(doc.id)) lostUsage.push(doc.id);
+      const sessions = usage.docs.filter((d) => !priced.has(d.id));
+      // Less than the smallest billed unit stays here: it costs nothing.
+      // Only a person's badge starts a machine, so there is an account.
+      if (checkout.userId && billableHours(sessions) > 0) late.set(id, sessions);
     }
-    changes = diffAgainstAttempt(attempt, current, checkout, lostUsage);
+    const moveLate = await planLateMachineTime(
+      tx,
+      checkoutRef,
+      checkout,
+      [...late].map(([id, sessions]) => ({
+        row: current.get(id) ?? attempt.items[id],
+        sessions,
+      })),
+    );
+    changes = diffAgainstAttempt(attempt, current, checkout, new Set(late.keys()));
+    // The rows go back to what was priced whenever they differ from it, also
+    // when that is no change anybody has to follow up.
+    const restoreItems = changes !== null || late.size > 0;
 
     const billRef = db.collection("bills").doc();
     await allocateBill(tx, db, {
@@ -172,7 +201,7 @@ export async function settleVisit(args: {
         walleePaymentBrand: transaction.paymentBrand,
       },
     });
-    if (changes) {
+    if (restoreItems) {
       const itemsCol = checkoutRef.collection("items");
       for (const id of current.keys()) {
         if (!(id in attempt.items)) tx.delete(itemsCol.doc(id));
@@ -181,21 +210,14 @@ export async function settleVisit(args: {
         const now = current.get(id);
         if (!now || stableKey(now) !== stableKey(item)) tx.set(itemsCol.doc(id), item);
       }
-      // Sessions that arrived after pricing stay linked (so no later upload
-      // bills them on another visit) but go unbilled: the person paid for
-      // what was priced. The marker says so wherever the link is read, and
-      // the alert lists them for a person to follow up.
-      const usageCol = db.collection("usage_machine");
-      for (const id of lostUsage) {
-        tx.update(usageCol.doc(id), { notBilledReason: NOT_BILLED_AFTER_VERIFIED_PAYMENT });
-      }
     }
+    moved = moveLate();
     tx.update(checkoutRef, {
       paymentMethod: method,
       status: "closed",
       // As priced — also undoing a CHK-40 switch to Reguläre Nutzung that
-      // machine time arriving during the payment caused (that time goes
-      // unbilled, see above).
+      // machine time arriving during the payment caused (that time is on
+      // another visit now, see above).
       usageType: attempt.usageType,
       persons: attempt.persons,
       closedAt: FieldValue.serverTimestamp(),
@@ -214,21 +236,92 @@ export async function settleVisit(args: {
 
   await reportOutcome(channel, outcome, transaction.id, logFields);
   if (outcome === "settled" && changes) {
-    const { lostUsageIds } = changes as CheckoutChanges;
-    await alertOnce(channel, "checkout-changed", transaction.id, { ...logFields, changes }, {
-      // Online, a page stays payable for hours, long enough for machine time
-      // worth money; at the terminal it is seconds.
-      urgent: channel === "web" && lostUsageIds.length > 0,
+    await alertOnce(channel, "checkout-changed", transaction.id, { ...logFields, changes });
+  }
+  if (outcome === "settled" && moved) {
+    logger.info(`${channel}_machine_time_moved`, {
+      event: `${channel}_machine_time_moved`,
+      ...logFields,
+      ...(moved as MovedMachineTime),
     });
   }
   return outcome;
 }
 
+interface MovedMachineTime {
+  toCheckoutId: string;
+  usageIds: string[];
+}
+
 /**
- * `usage_machine.notBilledReason` of a session that reached a checkout after
- * a verified payment priced it: linked, but in no row's minutes or price.
+ * Machine sessions that arrived after the visit was priced are in nobody's
+ * payment. They go to the person's next open visit, as if they had been
+ * uploaded after the close: otherwise an old payment page, payable for hours,
+ * would pay for machine time it never showed. Reads now and returns the
+ * writes, as a transaction needs them.
  */
-export const NOT_BILLED_AFTER_VERIFIED_PAYMENT = "after_verified_payment";
+async function planLateMachineTime(
+  tx: Transaction,
+  settledRef: DocumentReference,
+  settled: CheckoutEntity,
+  late: { row: CheckoutItemEntity; sessions: QueryDocumentSnapshot[] }[],
+): Promise<() => MovedMachineTime | null> {
+  const userRef = settled.userId;
+  if (late.length === 0 || !userRef) return () => null;
+  const db = getFirestore();
+  const open = await tx.get(
+    db.collection("checkouts").where("userId", "==", userRef).where("status", "==", "open"),
+  );
+  // One besides this visit exists when the terminal's approval parked it.
+  const existing = open.docs.find((d) => d.id !== settledRef.id) ?? null;
+  const checkoutRef = existing?.ref ?? db.collection("checkouts").doc();
+  const user = (await tx.get(userRef)).data();
+  const existingRows = existing ? (await tx.get(checkoutRef.collection("items"))).docs : [];
+  const rows = late.map((l) => ({
+    ...l,
+    existingRow:
+      existingRows.find(
+        (d) => isMachineItem(d.data()) && d.data().catalogId?.path === l.row.catalogId?.path,
+      ) ?? null,
+  }));
+  const sessions = late.flatMap((l) => l.sessions);
+  // The day of the visit it was used on: settled the next night, the new
+  // visit would otherwise cost a second usage fee (CHK-37).
+  const openedAt = Timestamp.fromMillis(
+    Math.max(
+      settled.created.toMillis(),
+      Math.min(...sessions.map((s) => (s.get("startTime") as Timestamp).toMillis())),
+    ),
+  );
+
+  return () => {
+    openVisitForMachineTime(tx, {
+      checkoutRef,
+      existing: existing ? (existing.data() as CheckoutEntity) : null,
+      userRef,
+      ownerUsageType: defaultOwnerUsageType(usageGroupsOf(user?.usageGroups)),
+      workshops: [...new Set(late.map((l) => l.row.workshop))],
+      openedAt,
+    });
+    for (const { row, sessions: ofRow, existingRow } of rows) {
+      addMachineTime(tx, {
+        checkoutRef,
+        existingRow,
+        row: {
+          workshop: row.workshop,
+          description: row.description,
+          catalogId: row.catalogId,
+          variantId: row.variantId ?? null,
+          pricingModel: row.pricingModel ?? null,
+          unitPrice: row.unitPrice,
+        },
+        hours: billableHours(ofRow),
+        sessions: ofRow,
+      });
+    }
+    return { toCheckoutId: checkoutRef.id, usageIds: sessions.map((s) => s.id) };
+  };
+}
 
 /** `usage_machine` records accumulated into a checkout's machine row. */
 export function linkedUsageQuery(itemRef: DocumentReference) {
@@ -243,8 +336,6 @@ interface CheckoutChanges {
   added: { id: string; description: string; quantity: number }[];
   removed: { id: string; description: string; quantity: number }[];
   changed: { id: string; description: string; quantityDelta: number }[];
-  /** Machine sessions that arrived after pricing: linked, never billed. */
-  lostUsageIds: string[];
   personsChanged: boolean;
 }
 
@@ -252,21 +343,22 @@ function diffAgainstAttempt(
   attempt: TerminalAttemptEntity,
   current: Map<string, CheckoutItemEntity>,
   checkout: CheckoutEntity,
-  lostUsageIds: string[],
+  /** Machine rows that grew by sessions now on another visit: nothing lost. */
+  movedRows: ReadonlySet<string>,
 ): CheckoutChanges | null {
   const changes: CheckoutChanges = {
     added: [],
     removed: [],
     changed: [],
-    lostUsageIds,
     personsChanged: personsKey(checkout.persons) !== attempt.checkoutPersonsKey,
   };
   for (const [id, item] of current) {
-    if (!(id in attempt.items)) {
+    if (!(id in attempt.items) && !movedRows.has(id)) {
       changes.added.push({ id, description: item.description, quantity: item.quantity });
     }
   }
   for (const [id, item] of Object.entries(attempt.items)) {
+    if (movedRows.has(id)) continue;
     const now = current.get(id);
     if (!now) {
       changes.removed.push({ id, description: item.description, quantity: item.quantity });
@@ -282,7 +374,6 @@ function diffAgainstAttempt(
     changes.added.length > 0 ||
     changes.removed.length > 0 ||
     changes.changed.length > 0 ||
-    lostUsageIds.length > 0 ||
     changes.personsChanged;
   return any ? changes : null;
 }
@@ -355,7 +446,7 @@ const ALERTS: Record<AlertOutcome, { name: string; level: "warn" | "error" }> = 
   "unmatched": { name: "unmatched_payment", level: "warn" },
   "amount-mismatch": { name: "amount_mismatch", level: "error" },
   // Settled with what was paid; what changed on the visit since (items,
-  // late machine sessions, persons) is followed up by hand.
+  // persons) is followed up by hand.
   "checkout-changed": { name: "checkout_changed", level: "warn" },
   "test-payment": { name: "test_payment", level: "error" },
   "double-charge": { name: "double_charge", level: "error" },
@@ -369,21 +460,19 @@ const ALERT_MARKER_TTL_MS = 7 * 24 * 60 * 60 * 1000;
  * Raises an alert once per transaction and outcome. The webhook's retries
  * and the reconcile see the same transaction again for days; a marker in
  * `terminalPaymentAlerts` turns the repeats into an info line. Failing to
- * write the marker alerts anyway: a repeat beats a missed alert. `urgent`
- * raises a warning to an error, which reaches the team the same day.
+ * write the marker alerts anyway: a repeat beats a missed alert.
  */
 export async function alertOnce(
   channel: PaymentChannel,
   outcome: AlertOutcome,
   transactionId: number,
   fields: Record<string, unknown>,
-  { urgent = false } = {},
 ): Promise<void> {
   const { name } = ALERTS[outcome];
   // Nobody keys in a payment page transaction by hand: money we asked for
   // that matches nothing is always wrong.
   const level =
-    urgent || (channel === "web" && outcome === "unmatched") ? "error" : ALERTS[outcome].level;
+    channel === "web" && outcome === "unmatched" ? "error" : ALERTS[outcome].level;
   const event = `${channel}_${name}`;
   const now = Date.now();
   try {
