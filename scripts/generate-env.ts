@@ -142,7 +142,7 @@ const FUNCTIONS_PAYMENT: VarMapping[] = [
   { envVar: "RAISENOW_PAYLINK_SOLUTION_ID", jsonPath: "web.raisenowPaylinkSolutionId" },
   { envVar: "PAYMENT_METHODS_KIOSK", jsonPath: "web.paymentMethodsKiosk" },
   { envVar: "PAYMENT_METHODS_WEB", jsonPath: "web.paymentMethodsWeb" },
-  // Wallee (ADR-0051, ADR-0055). Environments may share a space; the
+  // Wallee (ADR-0051, ADR-0056). Environments may share a space; the
   // reference prefix ("P"/"S") tells their payments apart, and "P" makes the
   // server refuse simulated online payments. An empty terminal id switches
   // off the terminal only, any other empty value Wallee altogether. The

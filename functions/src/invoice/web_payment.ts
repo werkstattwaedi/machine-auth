@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * Paying on Wallee's payment page from a person's own device (ADR-0055):
+ * Paying on Wallee's payment page from a person's own device (ADR-0056):
  * the callables. `prepareWebPayment` pays an open visit, `prepareBillPayment`
  * an open bill, and `checkWebPayment` tells the page the person comes back
  * to how it went.

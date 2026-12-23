@@ -327,7 +327,7 @@ export interface WizardContextValue {
   startTerminalPayment: () => Promise<void>
   /** Stops a terminal still waiting for a card and forgets the attempt. */
   abortTerminalPayment: () => Promise<void>
-  // ----- online payment (ADR-0055) -----
+  // ----- online payment (ADR-0056) -----
   /** The online payment on its way out or back; null when there is none. */
   webPayment: WebPaymentState | null
   /**
@@ -371,7 +371,7 @@ interface WizardProviderProps {
   picc?: string
   cmac?: string
   kiosk: boolean
-  /** Back from Wallee's payment page (`?payment=return`, ADR-0055). */
+  /** Back from Wallee's payment page (`?payment=return`, ADR-0056). */
   paymentReturned?: boolean
   children: ReactNode
   /** Pricing config is loaded by the layout; provider only renders once it

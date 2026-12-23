@@ -146,7 +146,7 @@
       "billableSeconds": "number", // frozen billing basis: activeSeconds for gateway_sensing machines, else endTime-startTime. Summed by accumulation.
       "endReason": "string | null", // JSON representation of CheckOutReason proto
       "checkoutItemRef": "DocumentReference | null", // DocumentReference to /checkouts/{checkoutId}/items/{itemId}
-      "notBilledReason": "string?", // "after_verified_payment": linked to the checkout but in no row's minutes or price — it arrived after a verified payment priced the checkout; never billed. Only on old records: such time now moves to the person's next visit (ADR-0055).
+      "notBilledReason": "string?", // "after_verified_payment": linked to the checkout but in no row's minutes or price — it arrived after a verified payment priced the checkout; never billed. Only on old records: such time now moves to the person's next visit (ADR-0056).
       "workshop": "string" // Workshop ID (e.g., "holz") — denormalized from machine
     }
   },
@@ -292,7 +292,7 @@
           "persons": "[CheckoutPerson]",     // the roster as it will be stored
           "summary": "CheckoutSummary",
           "items": "map<itemId, CheckoutItem>",      // the items as priced; settlement closes with these
-          "machineUsageIds": "map<itemId, [string]>", // usage_machine ids each machine row held when priced
+          "machineUsageIds": "map<itemId, [string]>", // usage_machine ids linked to the visit when priced, by row
           "checkoutPersonsKey": "string",    // digest of the checkout's persons when priced (change alert)
           "preparedBy": "string",            // principal; modifiedBy on close
           "createdAt": "timestamp"
@@ -307,7 +307,7 @@
         "reportedBy": "string",              // principal
         "alertedAt": "timestamp | null"      // last terminal_payment_unconfirmed alert
       },
-      // --- Online payment on Wallee's page (ADR-0055). Server-only. ---
+      // --- Online payment on Wallee's page (ADR-0056). Server-only. ---
       // Attempts priced by prepareWebPayment while the checkout is open:
       // every field of a terminal attempt (reference
       // "{P|S}-web-{checkoutId}-{n}") plus the Wallee transaction created
@@ -521,14 +521,14 @@
       // bill born committed, or off this transitioning from null to set.
       "paymentMethodConfirmationTime": "timestamp | null",
       "paymentMethodConfirmationSource": "user | auto | terminal | online | null",
-      // Wallee payments only (ADR-0051, ADR-0055), server-only: the
+      // Wallee payments only (ADR-0051, ADR-0056), server-only: the
       // transaction id, a terminal payment's cardholder receipt text (masked
       // card number, auth code), printed on the Quittung, and what was paid
       // with ("Visa", "TWINT"), named in its paid notice.
       "walleeTransactionId": "number | null",
       "walleeReceiptText": "string | null",
       "walleePaymentBrand": "string | null",
-      // Attempts to pay this open bill on Wallee's page (ADR-0055),
+      // Attempts to pay this open bill on Wallee's page (ADR-0056),
       // server-only, keyed by attempt number.
       "webAttempts": {
         "{attempt}": {
@@ -738,7 +738,7 @@
   },
   "terminalPaymentAlerts": {
     // Server-only (Admin SDK; no client rules). One marker per Wallee
-    // transaction and alert outcome (ADR-0051, ADR-0055), so the webhook's retries and
+    // transaction and alert outcome (ADR-0051, ADR-0056), so the webhook's retries and
     // the nightly reconcile — which sees each payment for three days —
     // raise an alert like terminal_double_charge or web_double_charge once, not every night.
     // Auto-deleted via the `expiresAt` TTL policy.

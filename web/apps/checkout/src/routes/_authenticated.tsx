@@ -63,7 +63,7 @@ function CheckoutAuthenticatedLayout() {
   const returnedFromPayment = useLocation({
     select: (l) => l.pathname === "/account/bills" && "paid" in l.search,
   })
-  // Back from Wallee's page in a browser nobody is signed in to (ADR-0055):
+  // Back from Wallee's page in a browser nobody is signed in to (ADR-0056):
   // say so, instead of the sign-in page out of nowhere.
   if (returnedFromPayment && !loading && (!user || sessionKind === "anonymous")) {
     return <PaymentReturnSignedOut />

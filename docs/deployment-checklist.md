@@ -238,7 +238,7 @@ firebase functions:secrets:set GATEWAY_API_KEY
 firebase functions:secrets:set KIOSK_BEARER_KEY
 firebase functions:secrets:set RESEND_API_KEY
 firebase functions:secrets:set TERMINAL_KEY
-# Wallee application user's auth key (ADR-0051, ADR-0055)
+# Wallee application user's auth key (ADR-0051, ADR-0056)
 # (one Wallee space). A placeholder is fine until the terminal is enabled
 # (see "Wallee payment terminal" below).
 firebase functions:secrets:set WALLEE_AUTH_KEY
@@ -403,7 +403,7 @@ declines (`docs/plans/wallee-terminal.md`). The checkout must close within
 seconds of the tap and the Quittung PDF must say "Bezahlt mit <brand>"
 (Visa, Mastercard, TWINT) with the terminal receipt on its own last page.
 
-### Online payment with Wallee (ADR-0055)
+### Online payment with Wallee (ADR-0056)
 
 Optional — "Online bezahlen" (TWINT or card) on a person's own device. It
 needs, in this order:

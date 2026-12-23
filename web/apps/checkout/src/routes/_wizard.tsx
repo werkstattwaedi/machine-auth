@@ -81,7 +81,7 @@ const wizardSearchSchema = z.object({
    * "Willkommen im neuen Checkout" banner. */
   from: z.optional(z.string()),
   /** `return`: back from Wallee's payment page, whatever the result
-   * (`VISIT_PAYMENT_RETURN_PATH`, ADR-0055). */
+   * (`VISIT_PAYMENT_RETURN_PATH`, ADR-0056). */
   payment: z.optional(z.string()),
 })
 

@@ -3,7 +3,7 @@
 
 /**
  * Back from Wallee's page to "Rechnungen" in a browser nobody is signed in to
- * (ADR-0055): a message of our own, not the sign-in page out of nowhere.
+ * (ADR-0056): a message of our own, not the sign-in page out of nowhere.
  */
 
 import { cleanup, render, screen } from "@testing-library/react"

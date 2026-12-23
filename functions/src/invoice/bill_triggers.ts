@@ -858,7 +858,7 @@ export function isCommittedAtClose(bill: BillEntity): boolean {
   if (isCollectedBeleg(bill)) return !bill.aggregatedIntoBillRef;
   // "terminal", "online": the settlement closed the checkout on a payment
   // Wallee confirmed and minted the bill paid and committed in one go
-  // (ADR-0051, ADR-0055).
+  // (ADR-0051, ADR-0056).
   return (
     bill.paymentMethodConfirmationSource === "user" ||
     bill.paymentMethodConfirmationSource === "terminal" ||

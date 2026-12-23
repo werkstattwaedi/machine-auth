@@ -46,7 +46,7 @@ import { paymentMethodConfig } from "@/lib/payment-config"
 
 const billsSearchSchema = z.object({
   /** Back from paying this bill on Wallee's page, whatever the result
-   * (`billPaymentReturnPath`, ADR-0055). */
+   * (`billPaymentReturnPath`, ADR-0056). */
   paid: z.optional(z.string()),
 })
 
@@ -459,7 +459,7 @@ const PAYMENT_NOTE: Partial<Record<BillPaymentPhase, PaymentNote>> = {
 }
 
 /** Why a due bill can't be paid online: it may already be paid without us
- * knowing, by bank transfer or by TWINT through RaiseNow (ADR-0055). */
+ * knowing, by bank transfer or by TWINT through RaiseNow (ADR-0056). */
 const BLOCKED_REASON: Partial<Record<BillOnlinePayability, string>> = {
   "not-reconciled":
     "Neue Rechnungen sind erst nach dem nächsten Zahlungsabgleich online bezahlbar.",

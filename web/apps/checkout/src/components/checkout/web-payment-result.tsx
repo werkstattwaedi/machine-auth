@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * Step 4 of a visit paid on Wallee's page (ADR-0055): what the server says
+ * Step 4 of a visit paid on Wallee's page (ADR-0056): what the server says
  * about the payment once the person is back. "Bezahlt" only on its word.
  */
 
@@ -49,7 +49,15 @@ export function WebPaymentResult({ payment }: { payment: WebPaymentState }) {
         // Unreachable, an open visit may still be unpaid: nobody is told they
         // are done. Going back is safe: until Wallee can be asked, the server
         // neither charges nor closes a visit whose page was open lately.
-        <Page footer={payment.phase === "unreachable" && ctx.openCheckout ? <BackToVisit /> : <Finish />}>
+        <Page
+          footer={
+            payment.phase === "unreachable" && ctx.checkoutId === payment.checkoutId ? (
+              <BackToVisit />
+            ) : (
+              <Finish />
+            )
+          }
+        >
           <Frame payment={payment}>
             <Undecided payment={payment} onRecheck={ctx.recheckWebPayment} />
           </Frame>

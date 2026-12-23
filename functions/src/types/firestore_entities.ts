@@ -178,7 +178,7 @@ export interface UsageMachineEntity {
   endReason?: string; // JSON of CheckOutReason
   checkoutItemRef?: DocumentReference; // Reference to /checkouts/{checkoutId}/items/{itemId} when billed
   // Only on old records: linked but never billed, because it reached the
-  // checkout after a verified payment priced it. Since ADR-0055 such time
+  // checkout after a verified payment priced it. Since ADR-0056 such time
   // moves to the person's next visit instead.
   notBilledReason?: "after_verified_payment";
   workshop?: string | null; // Denormalized from machine
@@ -395,7 +395,7 @@ export interface CheckoutEntity {
   // The kiosk's report that the terminal approved an attempt, which moved
   // the checkout to "awaiting_payment" (#812). Deleted at close.
   terminalApproval?: TerminalApprovalEntity;
-  // --- Online payment on Wallee's page (ADR-0055). Server-only, admins
+  // --- Online payment on Wallee's page (ADR-0056). Server-only, admins
   // included. ---
   // Attempts `prepareWebPayment` priced, keyed by attempt number; settleable
   // until the checkout closes, like the terminal's. Deleted at close.
@@ -443,7 +443,7 @@ export interface TerminalAttemptEntity {
 }
 
 /**
- * One priced online attempt (ADR-0055): a terminal attempt whose Wallee
+ * One priced online attempt (ADR-0056): a terminal attempt whose Wallee
  * transaction we created ourselves, so its id is known from the start. Only
  * that transaction settles it.
  */

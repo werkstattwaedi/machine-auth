@@ -457,7 +457,7 @@ service cloud.firestore {
       // checkouts take no client writes at all, nor does one awaiting
       // payment (#812: the terminal approved, Wallee hasn't confirmed).
       // The terminal and online attempt and approval fields are server-only
-      // too. The online ones (ADR-0055) for admins as well: an attempt says
+      // too. The online ones (ADR-0056) for admins as well: an attempt says
       // which transaction may close the visit, and at what price.
       // So are the cancellation and correction fields: cancelVisit (#872)
       // checks that nothing is recorded before it sets them.

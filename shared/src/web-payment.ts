@@ -3,7 +3,7 @@
 
 /**
  * Contract of paying on Wallee's payment page from a person's own device
- * (payment method "wallee_web", ADR-0055), shared by the checkout web app
+ * (payment method "wallee_web", ADR-0056), shared by the checkout web app
  * and the functions: the references that lead a payment back to its visit
  * or bill, the callables, and which open bills can be paid this way.
  */

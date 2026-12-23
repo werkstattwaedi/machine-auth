@@ -104,7 +104,7 @@ export async function findBlockers(
       const checkout = doc.data() as CheckoutEntity;
       if (checkout.userId?.id === subject.uid) continue; // already reported
       // An attempt to pay it carries its own copy of the persons, and the
-      // close takes that one (ADR-0051, ADR-0055).
+      // close takes that one (ADR-0051, ADR-0056).
       const attempts = [
         ...Object.values(checkout.terminalAttempts ?? {}),
         ...Object.values(checkout.webAttempts ?? {}),

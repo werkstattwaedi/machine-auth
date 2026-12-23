@@ -172,7 +172,7 @@ export const PAYMENT_CHOICE_UI: Record<PaymentChoice, PaymentChoiceUi> = {
         </>
       ) : null,
   },
-  // Paid on Wallee's page (ADR-0055), straight from step 3: there is no
+  // Paid on Wallee's page (ADR-0056), straight from step 3: there is no
   // step 4 to commit on. Only the server's word makes it "Bezahlt"; like at
   // the terminal, the settlement mails the Quittung.
   wallee_web: {
@@ -223,7 +223,7 @@ export const PAYMENT_CHOICE_UI: Record<PaymentChoice, PaymentChoiceUi> = {
  *
  * RaiseNow stays next to online payment for as long as both are configured:
  * Wallee's page may take cards before it takes TWINT, and then RaiseNow is
- * the only way to pay by TWINT (ADR-0055). Not next to the terminal, which
+ * the only way to pay by TWINT (ADR-0056). Not next to the terminal, which
  * takes both.
  */
 export function paymentSlots(offered: readonly PaymentMethod[]): PaymentMethod[] {

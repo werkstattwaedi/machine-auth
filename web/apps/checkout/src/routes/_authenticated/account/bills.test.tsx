@@ -166,7 +166,7 @@ function renderBillsPage() {
 
 // ── Tests ──────────────────────────────────────────────────────────────
 
-describe("paying an open bill online (ADR-0055)", () => {
+describe("paying an open bill online (ADR-0056)", () => {
   const openPage = vi.spyOn(paymentPage, "open").mockImplementation(() => {})
   const openBill = (id: string, created: string, more: object = {}) =>
     fakeDb.setDoc(fakeDb.doc("bills", id), {

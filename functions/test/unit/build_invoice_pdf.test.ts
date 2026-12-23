@@ -359,7 +359,7 @@ describe("buildInvoicePdf — content", () => {
     expect(text).to.include("Am Zahlterminal bezahlt am 16.06.2025");
   });
 
-  it("an online payment names what was paid with, and never the terminal (ADR-0055)", async () => {
+  it("an online payment names what was paid with, and never the terminal (ADR-0056)", async () => {
     const data = walleeTerminalInvoice();
     data.paymentMethod = "wallee_web";
     data.paidVia = "wallee_web";

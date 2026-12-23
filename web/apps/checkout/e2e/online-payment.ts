@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * What a test needs to walk an online payment (ADR-0055): the method switched
+ * What a test needs to walk an online payment (ADR-0056): the method switched
  * on in the page, data to pay for, and Wallee's side of it. The functions
  * emulator keeps each transaction as a doc in `testing_wallee`
  * (functions/src/payments/wallee_fake.ts); setting its state is what the

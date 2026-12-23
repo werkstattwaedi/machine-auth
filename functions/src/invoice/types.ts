@@ -34,11 +34,11 @@ export type BillSource = "checkout" | "membership-renewal";
  * on nobody's word (`auto`: a CHF 0 bill, the monthly Sammelrechnung, a
  * renewal invoice, a correction, and — before #757 — the overnight job),
  * or a payment Wallee confirmed, at the terminal (`terminal`, ADR-0051) or
- * on its payment page (`online`, ADR-0055) — the bill is born paid then.
+ * on its payment page (`online`, ADR-0056) — the bill is born paid then.
  */
 export type BillAckSource = "user" | "auto" | "terminal" | "online";
 
-/** One attempt to pay an existing bill on Wallee's page (ADR-0055). */
+/** One attempt to pay an existing bill on Wallee's page (ADR-0056). */
 export interface BillWebAttempt {
   reference: string;
   /** CHF, the amount of the transaction. */
@@ -86,7 +86,7 @@ export interface BillEntity {
   walleeTransactionId?: number | null;
   walleeReceiptText?: string | null;
   walleePaymentBrand?: string | null;
-  // Attempts to pay this open bill online (ADR-0055), keyed by attempt
+  // Attempts to pay this open bill online (ADR-0056), keyed by attempt
   // number, and the last number handed out. Server-only.
   webAttempts?: Record<string, BillWebAttempt>;
   webAttemptCount?: number;

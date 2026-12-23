@@ -435,7 +435,7 @@ describe("Checkout update: payment method and terminal fields are server-only (#
     ["status", "awaiting_payment"],
     ["walleeTransactionId", 123],
     ["paymentMethod", "wallee_terminal"],
-    // Online payment (ADR-0055): an attempt says which transaction closes
+    // Online payment (ADR-0056): an attempt says which transaction closes
     // the visit, and at what price.
     ["webAttempts", { "1": { reference: "P-web-x-1", amount: 0.01, transactionId: 1 } }],
     ["webAttempts.1.transactionId", 1],

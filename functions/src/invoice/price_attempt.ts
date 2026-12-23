@@ -3,14 +3,13 @@
 
 /**
  * Pricing an open visit into an attempt to pay it through Wallee: the first
- * half of what the terminal (ADR-0051) and the payment page (ADR-0055)
+ * half of what the terminal (ADR-0051) and the payment page (ADR-0056)
  * share. The other half, closing the visit with it, is
  * `attempt_settlement.ts`.
  */
 
 import { HttpsError } from "firebase-functions/v2/https";
 import { Timestamp, type Transaction } from "firebase-admin/firestore";
-import { isMachineItem } from "@oww/shared";
 import type {
   BillingAddress,
   CheckoutEntity,
@@ -23,7 +22,8 @@ import {
   priceOpenCheckout,
   type ResolvedExistingClose,
 } from "./close_checkout_and_get_payment";
-import { linkedUsageQuery, personsKey } from "./attempt_settlement";
+import { sessionsOfVisit } from "../checkout/machine_time";
+import { personsKey } from "./attempt_settlement";
 
 /**
  * `details.reason` of the refusal when the checkout already closed — most
@@ -82,17 +82,16 @@ export async function priceAttempt(
     throw new HttpsError("failed-precondition", "Für diesen Besuch ist nichts zu bezahlen.");
   }
 
-  // Which machine sessions the machine rows hold now: a session uploaded
-  // later lands on the same row, and only the priced ones are paid.
+  // Which machine sessions the visit holds now, by row: one uploaded later
+  // lands on the same rows, and only the priced ones are paid.
   const items: Record<string, CheckoutItemEntity> = {};
   const machineUsageIds: Record<string, string[]> = {};
   for (const doc of itemDocs) {
     const item = doc.data() as CheckoutItemEntity;
     items[doc.id] = item;
-    if (isMachineItem(item)) {
-      const usage = await tx.get(linkedUsageQuery(doc.ref));
-      machineUsageIds[doc.id] = usage.docs.map((d) => d.id);
-    }
+  }
+  for (const session of (await tx.get(sessionsOfVisit(resolved.checkoutRef))).docs) {
+    (machineUsageIds[session.get("checkoutItemRef").id] ??= []).push(session.id);
   }
   return {
     priced: {

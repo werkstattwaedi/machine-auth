@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * Back from Wallee's page without the session that left (ADR-0055): on a
+ * Back from Wallee's page without the session that left (ADR-0056): on a
  * phone, a TWINT app may open the return address in another browser. This one
  * may not know whose payment it is, nor claim that it went through.
  */

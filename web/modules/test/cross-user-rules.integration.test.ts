@@ -1108,7 +1108,7 @@ describe("cross-user: closed checkouts take no client writes", () => {
     )
   })
 
-  // ADR-0055: an online attempt names the transaction that may close the
+  // ADR-0056: an online attempt names the transaction that may close the
   // visit and its price, so no client writes it — not even an admin.
   it("denies everybody writing online payment fields on a checkout", async () => {
     await seedOpenCheckout("co1", "alice")
@@ -1366,7 +1366,7 @@ describe("cross-user: bills", () => {
     )
   })
 
-  it("denies everybody writing online payment fields on a bill (ADR-0055)", async () => {
+  it("denies everybody writing online payment fields on a bill (ADR-0056)", async () => {
     await seedBill("b1", "alice")
     const sessions = {
       alice: authedDb("alice"),

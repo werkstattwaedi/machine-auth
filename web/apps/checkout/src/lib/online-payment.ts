@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * Asking the server how a payment on Wallee's page stands (ADR-0055), for a
+ * Asking the server how a payment on Wallee's page stands (ADR-0056), for a
  * visit and for an open bill. The page never judges by the address the person
  * came back to: only the server's answer counts.
  */

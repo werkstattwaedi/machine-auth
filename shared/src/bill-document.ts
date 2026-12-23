@@ -17,7 +17,7 @@
  * Sammelrechnung, a visit paid during the checkout on the customer's word
  * (the RaiseNow TWINT paylink) or a CHF 0 one; keying the monthly run on
  * `document == "beleg"` would charge the TWINT visit twice. A Quittung
- * confirms a payment the provider verified (Wallee, ADR-0051 and ADR-0055).
+ * confirms a payment the provider verified (Wallee, ADR-0051 and ADR-0056).
  *
  * Bills minted before ADR-0052 carry neither field, only the legacy `kind`
  * ("beleg" = waits for the Sammelrechnung). The `…Of` resolvers fall back

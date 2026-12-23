@@ -27,6 +27,7 @@ import {
   effectiveUid,
   isAnonymousCaller,
 } from "../invoice/close_checkout_and_get_payment";
+import { sessionsOfVisit } from "./machine_time";
 import { APPROVAL_REPORT_WINDOW_MS } from "../invoice/terminal_payment";
 import { askWalleeAbout, type AskedAttempts } from "../invoice/web_settlement";
 
@@ -104,7 +105,7 @@ async function askAboutOnlinePayments(checkout: CheckoutEntity): Promise<AskedAt
 }
 
 /**
- * Whether an online payment may still take money (ADR-0055). By Wallee's
+ * Whether an online payment may still take money (ADR-0056). By Wallee's
  * state, never by age; an attempt we didn't ask about is too new to know.
  */
 export function hasPendingWebAttempt(
@@ -115,19 +116,6 @@ export function hasPendingWebAttempt(
     const state = asked.get(n)?.state;
     return state !== "failed" && state !== "not-created";
   });
-}
-
-/**
- * Machine sessions linked to the checkout, whether or not their row still
- * exists: the rules let the owner delete a machine row, and the time on it
- * was used all the same. Covers every item path under the checkout.
- */
-function linkedUsageQuery(db: Firestore, checkoutRef: DocumentReference) {
-  return db
-    .collection("usage_machine")
-    .where("checkoutItemRef", ">", checkoutRef)
-    .where("checkoutItemRef", "<", checkoutRef.collection("items").doc("\uf8ff"))
-    .limit(1);
 }
 
 /** An authentication without a usage record counts as a session this long. */
@@ -246,7 +234,7 @@ export const cancelVisitHandler = async (
       // which require an open parent.
       const items = await tx.get(checkoutRef.collection("items").limit(1));
       if (!items.empty) refuse("has-costs");
-      const usage = await tx.get(linkedUsageQuery(db, checkoutRef));
+      const usage = await tx.get(sessionsOfVisit(checkoutRef).limit(1));
       if (!usage.empty) refuse("has-costs");
       const now = new Date();
       if (hasPendingTerminalAttempt(checkout, now.getTime())) refuse("payment-pending");

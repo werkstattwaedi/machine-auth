@@ -370,7 +370,7 @@ describe("Check Out route — commit (#750)", () => {
     expect(finishSignedIn).toBe(false)
   })
 
-  describe("online payment (ADR-0055)", () => {
+  describe("online payment (ADR-0056)", () => {
     it("is offered on a person's own device only", () => {
       webMethods = ["rechnung", "wallee_web"]
       mockUseWizardContext.mockReturnValue(ctx())

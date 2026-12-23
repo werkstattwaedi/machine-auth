@@ -34,7 +34,7 @@
  *     principal created it — bills point at it and the 3-year retention
  *     (ADR-0038) owns its lifecycle.
  *
- * A cart its guest started to pay online within the last days (ADR-0055)
+ * A cart its guest started to pay online within the last days (ADR-0056)
  * keeps both itself and its principal until a later run: its money may
  * still arrive, and with the principal gone nothing would find the cart
  * again.

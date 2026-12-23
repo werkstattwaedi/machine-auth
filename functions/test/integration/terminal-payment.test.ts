@@ -821,11 +821,46 @@ describe("Wallee terminal payment (Integration)", () => {
           expect((await checkout("co2")).workshopsVisited).to.deep.equal(["metall", "holz"]);
         });
 
+        it("adds up two rows of the same machine", async () => {
+          await payWithLateSession();
+          const second = itemsCol().doc("i2");
+          await second.set(machineRow(1));
+          await usage("u3", 60);
+          await getFirestore().doc("usage_machine/u3").update({ checkoutItemRef: second });
+          await getFirestore().doc("checkouts/co1").update({ status: "awaiting_payment" });
+          await seedOpenCheckout("co2");
+          const row = getFirestore().doc("checkouts/co2/items/m");
+          await row.set(machineRow(1));
+          expect(await settleTerminalPayment(9001, "webhook")).to.equal("settled");
+          expect((await row.get()).data()).to.include({ quantity: 2.5, totalPrice: 50 });
+        });
+
+        it("reports a session whose row was deleted", async () => {
+          await payWithLateSession();
+          await itemsCol().doc("i0").set(machineRow(0.5));
+          await getFirestore().doc("usage_machine/u2").update({
+            checkoutItemRef: itemsCol().doc("gone"),
+          });
+          // The CJS module object: the namespace import of it can't be spied on.
+          // eslint-disable-next-line @typescript-eslint/no-require-imports
+          const logger = require("firebase-functions/logger") as { warn: (...a: unknown[]) => void };
+          const warn = sinon.spy(logger, "warn");
+          try {
+            expect(await settleTerminalPayment(9001, "webhook")).to.equal("settled");
+            const alert = warn.getCalls().find((c) => c.args[0] === "terminal_checkout_changed");
+            const fields = alert?.args[1] as { changes?: { lostUsageIds?: string[] } } | undefined;
+            expect(fields?.changes?.lostUsageIds).to.deep.equal(["u2"]);
+          } finally {
+            warn.restore();
+          }
+        });
+
         it("opens no visit for a session too short to cost anything", async () => {
           await payWithLateSession(Timestamp.now(), 0.1);
           expect(await settleTerminalPayment(9001, "webhook")).to.equal("settled");
           expect((await rowOf("u2")).path).to.equal(itemsCol().doc("i0").path);
           expect((await getFirestore().collection("checkouts").get()).size).to.equal(1);
+          expect(await alertMarkers()).to.be.empty;
         });
 
         it("still reports what else changed", async () => {

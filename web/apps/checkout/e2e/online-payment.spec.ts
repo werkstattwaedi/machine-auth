@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * "Online bezahlen" end to end (ADR-0055) against the real callables, with
+ * "Online bezahlen" end to end (ADR-0056) against the real callables, with
  * Wallee faked in the functions emulator: leaving for its page, and every
  * way of coming back.
  */

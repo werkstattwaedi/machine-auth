@@ -940,7 +940,7 @@ export interface ResolvedExistingClose {
   membershipCatalogId: string | null;
   memberBillingAddress:
     { company?: string; street?: string; zip?: string; city?: string } | null;
-  /** Online payments started for the visit (ADR-0055), as just read. */
+  /** Online payments started for the visit (ADR-0056), as just read. */
   webAttempts: CheckoutEntity["webAttempts"];
 }
 
@@ -1135,7 +1135,10 @@ export async function priceOpenCheckout(
   return { summary, itemDocs: itemsSnap.docs, billingAddressToSave };
 }
 
-/** Covers Wallee's 30 minutes to pay and the way back. */
+/**
+ * Covers the usual 30 minutes to pay and the way back. A payment begun late
+ * may take Wallee longer; it then ends in the double-charge alert.
+ */
 export const JUST_PAID_WINDOW_MS = 60 * 60 * 1000;
 
 function mayJustBePaid({ transactionId, openedAt, createdAt }: WebAttemptEntity): boolean {
@@ -1145,7 +1148,7 @@ function mayJustBePaid({ transactionId, openedAt, createdAt }: WebAttemptEntity)
 
 /**
  * Before a visit is closed with another method or paid at the terminal, books
- * an online payment Wallee already has (ADR-0055): the person may come back
+ * an online payment Wallee already has (ADR-0056): the person may come back
  * to our page, or to the kiosk, without the return address. The caller then
  * finds the visit closed. An unfinished payment stops nothing: if its money
  * arrives later, that is alerted as a double charge. While Wallee can't be

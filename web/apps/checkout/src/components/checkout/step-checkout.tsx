@@ -250,7 +250,7 @@ interface StepCheckoutProps {
   terminal?: TerminalPaymentState | null
   onStartTerminal?: () => void
   onAbortTerminal?: () => Promise<void>
-  /** Leaves for Wallee's payment page (ADR-0055). */
+  /** Leaves for Wallee's payment page (ADR-0056). */
   onStartOnline?: () => void
   /** On the way there: nothing else can be chosen meanwhile. */
   startingOnline?: boolean

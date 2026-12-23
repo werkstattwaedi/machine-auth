@@ -235,7 +235,7 @@ export interface UsageMachineDoc extends AuditFields {
   /** Billed time, frozen at upload; absent on legacy records. Read via `billedSecondsOf`. */
   billableSeconds?: number
   checkoutItemRef?: DocumentReference<CheckoutItemDoc> | null
-  /** Linked but never billed (BIL-42): arrived after a verified payment priced the checkout. */
+  /** Old records only: never billed, as it arrived after a verified payment priced the checkout. */
   notBilledReason?: "after_verified_payment"
   workshop?: string
 }
@@ -390,7 +390,7 @@ export interface CheckoutDoc extends AuditFields {
     }
   > | null
   /**
-   * Priced online attempts by number (ADR-0055), function-written. How a
+   * Priced online attempts by number (ADR-0056), function-written. How a
    * payment stands is `checkWebPayment`'s answer, never read from here.
    */
   webAttempts?: Record<
@@ -496,7 +496,7 @@ export interface BillDoc extends AuditFields {
   paymentMethodConfirmationSource?: "user" | "auto" | "terminal" | "online" | null
   walleeTransactionId?: number | null
   walleeReceiptText?: string | null
-  /** Attempts to pay this open bill online (ADR-0055), function-written. */
+  /** Attempts to pay this open bill online (ADR-0056), function-written. */
   webAttempts?: Record<
     string,
     {

@@ -47,7 +47,7 @@ interface PaymentConfirmationProps {
   amount: number | null
   /**
    * The close's answer. Null after a payment Wallee confirms, at the terminal
-   * or online: this screen never closed anything (ADR-0051, ADR-0055).
+   * or online: this screen never closed anything (ADR-0051, ADR-0056).
    */
   paymentData: PaymentData | null
   /** The bill for the PDF when there is no `paymentData`. */

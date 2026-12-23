@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * A visit's online payment (ADR-0055): the way to Wallee's page, and what the
+ * A visit's online payment (ADR-0056): the way to Wallee's page, and what the
  * page makes of the server's answer on the return, on a later visit, and when
  * the browser's Back restores the page as it was left.
  */
@@ -253,14 +253,18 @@ describe("back from Wallee's page", () => {
     expect(phase()).toBe("paid")
   })
 
-  it("undecided until the webhook closes the visit", async () => {
+  it.each([
+    ["", null],
+    [" and later machine time opens another", { id: "co2" }],
+  ])("undecided until the webhook closes the visit%s", async (_name, openCheckout) => {
     answers("pending")
-    const { change, phase } = setup({ returned: true, openCheckout: paidVisit })
+    const { hook, change, phase } = setup({ returned: true, openCheckout: paidVisit })
     await settle(PAYMENT_WATCH_MS)
+    expect(phase()).toBe("pending")
     answers("paid")
-    change({ openCheckout: null })
+    change({ openCheckout })
     await settle()
-    expect(phase()).toBe("paid")
+    expect(hook.result.current.webPayment).toMatchObject({ phase: "paid", checkoutId: "co1" })
   })
 
   it("no answer: says so instead of guessing", async () => {
@@ -306,15 +310,18 @@ describe("coming back later, without the return", () => {
     expect(onTipRestored).toHaveBeenCalledWith(4)
   })
 
-  it("a visit already closed is shown once", async () => {
+  it.each([
+    ["", null],
+    [" beside another open one", { id: "co2" }],
+  ])("a visit already closed is shown once%s", async (_name, openCheckout) => {
     writeWebPaymentNote({ uid: "u1", checkoutId: "co1", seen: false })
     answers("paid")
-    const first = setup({ openCheckout: null })
+    const first = setup({ openCheckout })
     await settle()
     expect(first.phase()).toBe("paid")
     cleanup()
     checkStatus.mockClear()
-    const second = setup({ openCheckout: null })
+    const second = setup({ openCheckout })
     await settle()
     expect(second.phase()).toBeNull()
     expect(checkStatus).not.toHaveBeenCalled()

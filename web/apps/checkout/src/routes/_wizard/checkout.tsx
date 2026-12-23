@@ -119,7 +119,7 @@ function CheckoutOpen() {
   const hasTerminal =
     bridge.features.includes(PAYMENT_TERMINAL_FEATURE) && !!bridge.terminalPay
   // Wallee's page opens in the person's own browser, and the server refuses it
-  // for a badge session (ADR-0055).
+  // for a badge session (ADR-0056).
   const ownDevice = !ctx.kiosk && !bridge.available && !ctx.isTagIdentified
   const offered = configured.filter(
     (m) =>

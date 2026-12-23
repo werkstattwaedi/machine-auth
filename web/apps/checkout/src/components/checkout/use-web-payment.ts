@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * Paying a visit on Wallee's page, on a person's own device (ADR-0055). The
+ * Paying a visit on Wallee's page, on a person's own device (ADR-0056). The
  * server prices an attempt (`prepareWebPayment`), this browser goes to the
  * page, and whatever the person did there, the server says how it ended
  * (`checkWebPayment`) — the return address proves nothing.
@@ -161,10 +161,13 @@ export function useWebPayment(args: UseWebPaymentArgs) {
         showPaid(checkoutId, known.amount, known.payerEmail)
         return
       }
-      if (answer.tip !== undefined) latest.current.onTipRestored(answer.tip)
+      // Another visit may be open by now: machine time that came too late for
+      // this payment opens one as it settles.
+      const stillOpen = latest.current.openCheckout?.id === checkoutId
+      if (answer.tip !== undefined && stillOpen) latest.current.onTipRestored(answer.tip)
       if (quiet || result.status === "none") {
         // Without its visit there is nothing left to ask about.
-        if (!latest.current.openCheckout && result.status !== "unreachable") {
+        if (!stillOpen && result.status !== "unreachable") {
           forgetWebPaymentNote()
         }
         show(null)
@@ -192,7 +195,8 @@ export function useWebPayment(args: UseWebPaymentArgs) {
   const withAttempt = openCheckout?.webAttemptCount ? openCheckout.id : null
   const target = returned
     ? (note?.checkoutId ?? withAttempt)
-    : (withAttempt ?? (!openCheckout && note && !note.seen ? note.checkoutId : null))
+    : (withAttempt ??
+      (note && !note.seen && note.checkoutId !== openCheckout?.id ? note.checkoutId : null))
   const targetAmount = target === openCheckout?.id ? lastAttemptAmount(openCheckout) : null
   useEffect(() => {
     if (!ready || askedFor === uid) return
@@ -220,20 +224,18 @@ export function useWebPayment(args: UseWebPaymentArgs) {
   // Paid in another tab or app, and settled by the webhook.
   const paying = useRef<string | null>(null)
   useEffect(() => {
-    if (withAttempt) {
-      paying.current = withAttempt
-      return
-    }
+    if (!enabled || openCheckoutLoading) return
     const closed = paying.current
-    if (!enabled || !closed || openCheckout || openCheckoutLoading) return
-    paying.current = null
+    if (closed && closed === openCheckout?.id) return
+    paying.current = withAttempt
+    if (!closed) return
     const phase = phaseRef.current
     if (phase === "pending" || phase === "failed" || phase === "unreachable") {
       void check(closed, null, false)
     } else if (!phase) {
       void lookAside(closed)
     }
-  }, [enabled, withAttempt, openCheckout, openCheckoutLoading, check, lookAside])
+  }, [enabled, withAttempt, openCheckout?.id, openCheckoutLoading, check, lookAside])
 
   // ── To Wallee's page ──────────────────────────────────────────────────
   const start = useCallback(async () => {

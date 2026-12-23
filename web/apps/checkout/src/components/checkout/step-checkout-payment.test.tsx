@@ -148,7 +148,7 @@ describe("StepCheckout — payment choice (#750, #833)", () => {
     expect(onCommit).toHaveBeenCalledWith("raisenow")
   })
 
-  it("paying online leaves from step 3, with no step 4 and no close (ADR-0055)", () => {
+  it("paying online leaves from step 3, with no step 4 and no close (ADR-0056)", () => {
     const onStartOnline = vi.fn()
     const onChoice = vi.fn()
     const onCommit = vi.fn(async () => {})

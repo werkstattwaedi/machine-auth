@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * Wallee entry points (ADR-0051, ADR-0055): the webhook that settles a
+ * Wallee entry points (ADR-0051, ADR-0056): the webhook that settles a
  * terminal or online payment within a second, the nightly reconcile that
  * catches whatever a lost delivery missed, and the hourly alert on
  * approvals Wallee never confirmed (#812).

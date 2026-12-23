@@ -342,7 +342,7 @@ export interface MatchResult {
   alreadyPaid: StatementMatch[]
   /**
    * Payments on a bill Wallee confirmed as paid: paid twice, to be refunded. Wallee's side can't alert this
-   * when its payment was first (ADR-0055), so the import is where it shows.
+   * when its payment was first (ADR-0056), so the import is where it shows.
    */
   paidTwice: StatementMatch[]
   /**

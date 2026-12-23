@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * Which visit this browser is paying online (ADR-0055). The way to Wallee and
+ * Which visit this browser is paying online (ADR-0056). The way to Wallee and
  * back clears the page's memory, and once the payment is settled the visit is
  * no longer found as the open one. localStorage, because a TWINT app may come
  * back into a new tab. Holds ids only, and only for the session that left.

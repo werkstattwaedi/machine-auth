@@ -39,7 +39,7 @@ const HANDLERS: Record<string, RpcHandler> = {
   prepareTerminalPayment: prepareTerminalPaymentHandler,
   // The terminal approved: parks the checkout until Wallee confirms (#812).
   reportTerminalApproval: reportTerminalApprovalHandler,
-  // Wallee's payment page on a person's own device (ADR-0055).
+  // Wallee's payment page on a person's own device (ADR-0056).
   prepareWebPayment: prepareWebPaymentHandler,
   prepareBillPayment: prepareBillPaymentHandler,
   checkWebPayment: checkWebPaymentHandler,

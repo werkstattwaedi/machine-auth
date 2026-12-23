@@ -1,4 +1,4 @@
-# ADR-0055: Online Payment on Wallee's Payment Page
+# ADR-0056: Online Payment on Wallee's Payment Page
 
 **Status:** Accepted
 
@@ -44,7 +44,7 @@ Tests in a Wallee test space (`docs/plans/wallee-online.md`) showed what the des
 **Cons:**
 - The redirect reloads our app, so what lives only in the page (the donation) must come back from the attempt.
 - Someone who pays by bank after the import and then also online pays twice, refunded by hand. If the bank payment is booked first, Wallee's raises `web_double_charge`. In the usual order (online first) nothing can alert at once: the next import lists the bank payment under "Doppelt bezahlt".
-- An old payment page stays payable for hours, not seconds as at the terminal (ADR-0051). Whoever pays it closes the visit at its old price. Left at that, anyone could open the page, work on the machines and then pay the old price, so machine time that arrived since moves to the person's next open visit, in the same transaction that settles the payment (at the terminal too). If there is no such visit one is opened, dated to the day of the paid one, so that a payment settled in the night doesn't cost a second usage fee. Items the person added themselves are still only reported (`web_checkout_changed`): they are self-declared in any case.
+- An old payment page stays payable for hours, not seconds as at the terminal (ADR-0051). Whoever pays it closes the visit at its old price. Left at that, anyone could open the page, work on the machines and then pay the old price, so machine time that arrived since moves to the person's next open visit, in the same transaction that settles the payment (at the terminal too). If there is no such visit one is opened, dated to the day of the paid one (or the later day the machine ran), so that a payment settled in the night doesn't cost a second usage fee. Settled the next morning, it is a left-open visit like any other: the badge asks for it to be paid first. If the person deleted the machine row meanwhile, its sessions can't be priced and are reported instead (`lostUsageIds`). Items the person added themselves are still only reported (`web_checkout_changed`): they are self-declared in any case.
 - A paid visit can't be corrected (ADR-0042), and online payment makes more visits paid.
 
 **Tradeoffs:**

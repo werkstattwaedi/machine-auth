@@ -4,7 +4,7 @@
 /**
  * Wallee integration: the payment terminal at the kiosk ("wallee_terminal",
  * ADR-0051) and Wallee's payment page on a person's own device
- * ("wallee_web", ADR-0055).
+ * ("wallee_web", ADR-0056).
  *
  * The Wallee backend is the source of truth for both: the terminal's own
  * result and the return from the payment page prove nothing. The settlement

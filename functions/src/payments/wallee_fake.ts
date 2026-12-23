@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * A stand-in for Wallee in the emulator (ADR-0055), so the e2e tests and a
+ * A stand-in for Wallee in the emulator (ADR-0056), so the e2e tests and a
  * local dev stack can walk an online payment: prepare, "Wallee's page",
  * return. One Firestore doc per transaction, `testing_wallee/{id}`; parallel
  * tests don't touch each other's.

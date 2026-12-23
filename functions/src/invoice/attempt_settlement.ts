@@ -4,7 +4,7 @@
 /**
  * What the settlements of the two Wallee integrations share: the terminal
  * at the kiosk (`terminal_payment.ts`, ADR-0051) and the payment page on a
- * person's own device (`web_settlement.ts`, ADR-0055).
+ * person's own device (`web_settlement.ts`, ADR-0056).
  *
  * Both price a visit into an *attempt* on the open checkout and close it
  * with exactly that attempt once Wallee confirms the money. They differ in
@@ -31,6 +31,7 @@ import {
   addMachineTime,
   billableHours,
   openVisitForMachineTime,
+  sessionsOfVisit,
 } from "../checkout/machine_time";
 import { allocateBill } from "./create_bill";
 import type { WalleeTransaction } from "../payments/wallee";
@@ -58,7 +59,7 @@ export type SettleOutcome =
   | "unmatched"
   /** The authorized amount differs from the attempt. */
   | "amount-mismatch"
-  /** Online only: simulated money offered to production (ADR-0055). */
+  /** Online only: simulated money offered to production (ADR-0056). */
   | "test-payment"
   /** The checkout or bill was already settled by something else: money twice. */
   | "double-charge";
@@ -158,29 +159,28 @@ export async function settleVisit(args: {
     // Reads first — a transaction can't read after writing.
     const itemsSnap = await tx.get(checkoutRef.collection("items"));
     const current = new Map(itemsSnap.docs.map((d) => [d.id, d.data() as CheckoutItemEntity]));
-    const machineRowIds = new Set<string>();
-    for (const [id, item] of [...current, ...Object.entries(attempt.items)]) {
-      if (isMachineItem(item)) machineRowIds.add(id);
-    }
-    const late = new Map<string, QueryDocumentSnapshot[]>();
-    for (const id of machineRowIds) {
-      const priced = new Set(attempt.machineUsageIds[id] ?? []);
-      const usage = await tx.get(linkedUsageQuery(checkoutRef.collection("items").doc(id)));
-      const sessions = usage.docs.filter((d) => !priced.has(d.id));
-      // Less than the smallest billed unit stays here: it costs nothing.
-      // Only a person's badge starts a machine, so there is an account.
-      if (checkout.userId && billableHours(sessions) > 0) late.set(id, sessions);
+    const priced = new Set(Object.values(attempt.machineUsageIds).flat());
+    const late = new Map<string, LateRow>();
+    const lostUsageIds: string[] = [];
+    for (const session of (await tx.get(sessionsOfVisit(checkoutRef))).docs) {
+      if (priced.has(session.id)) continue;
+      const id = (session.get("checkoutItemRef") as DocumentReference).id;
+      const row = [current.get(id), attempt.items[id]].find((r) => r && isMachineItem(r));
+      if (!row) {
+        // The owner deleted or changed the row meanwhile, and its price with it.
+        if (billableHours([session]) > 0) lostUsageIds.push(session.id);
+        continue;
+      }
+      late.set(id, { row, sessions: [...(late.get(id)?.sessions ?? []), session] });
     }
     const moveLate = await planLateMachineTime(
       tx,
       checkoutRef,
       checkout,
-      [...late].map(([id, sessions]) => ({
-        row: current.get(id) ?? attempt.items[id],
-        sessions,
-      })),
+      // Less than the smallest billed unit stays here: it costs nothing.
+      [...late.values()].filter((l) => billableHours(l.sessions) > 0),
     );
-    changes = diffAgainstAttempt(attempt, current, checkout, new Set(late.keys()));
+    changes = diffAgainstAttempt(attempt, current, checkout, late, lostUsageIds);
     // The rows go back to what was priced whenever they differ from it, also
     // when that is no change anybody has to follow up.
     const restoreItems = changes !== null || late.size > 0;
@@ -248,6 +248,12 @@ export async function settleVisit(args: {
   return outcome;
 }
 
+/** A machine row with the sessions that reached it after the pricing. */
+interface LateRow {
+  row: CheckoutItemEntity;
+  sessions: QueryDocumentSnapshot[];
+}
+
 interface MovedMachineTime {
   toCheckoutId: string;
   usageIds: string[];
@@ -264,10 +270,20 @@ async function planLateMachineTime(
   tx: Transaction,
   settledRef: DocumentReference,
   settled: CheckoutEntity,
-  late: { row: CheckoutItemEntity; sessions: QueryDocumentSnapshot[] }[],
+  lateRows: LateRow[],
 ): Promise<() => MovedMachineTime | null> {
   const userRef = settled.userId;
-  if (late.length === 0 || !userRef) return () => null;
+  // Only a person's badge starts a machine, so there is an account.
+  if (lateRows.length === 0 || !userRef) return () => null;
+  // One row per catalog entry: two could otherwise both add to the same row
+  // of the other visit, the second overwriting the first.
+  const byCatalog = new Map<string, LateRow>();
+  for (const { row, sessions } of lateRows) {
+    const key = row.catalogId?.path ?? "";
+    const same = byCatalog.get(key);
+    byCatalog.set(key, same ? { row: same.row, sessions: [...same.sessions, ...sessions] } : { row, sessions });
+  }
+  const late = [...byCatalog.values()];
   const db = getFirestore();
   const open = await tx.get(
     db.collection("checkouts").where("userId", "==", userRef).where("status", "==", "open"),
@@ -281,12 +297,15 @@ async function planLateMachineTime(
     ...l,
     existingRow:
       existingRows.find(
-        (d) => isMachineItem(d.data()) && d.data().catalogId?.path === l.row.catalogId?.path,
+        (d) =>
+          isMachineItem(d.data()) &&
+          !!l.row.catalogId &&
+          d.data().catalogId?.path === l.row.catalogId.path,
       ) ?? null,
   }));
   const sessions = late.flatMap((l) => l.sessions);
-  // The day of the visit it was used on: settled the next night, the new
-  // visit would otherwise cost a second usage fee (CHK-37).
+  // The day of the paid visit, or a later one the machine ran on: settled
+  // the next night, it would otherwise cost a second usage fee (CHK-37).
   const openedAt = Timestamp.fromMillis(
     Math.max(
       settled.created.toMillis(),
@@ -323,11 +342,6 @@ async function planLateMachineTime(
   };
 }
 
-/** `usage_machine` records accumulated into a checkout's machine row. */
-export function linkedUsageQuery(itemRef: DocumentReference) {
-  return getFirestore().collection("usage_machine").where("checkoutItemRef", "==", itemRef);
-}
-
 /**
  * What changed on the visit since the attempt was priced, ids and
  * quantities only (it goes to the logs). Null when nothing did.
@@ -337,32 +351,42 @@ interface CheckoutChanges {
   removed: { id: string; description: string; quantity: number }[];
   changed: { id: string; description: string; quantityDelta: number }[];
   personsChanged: boolean;
+  /** Later machine sessions whose row is gone, so nothing says their price. */
+  lostUsageIds: string[];
 }
 
 function diffAgainstAttempt(
   attempt: TerminalAttemptEntity,
   current: Map<string, CheckoutItemEntity>,
   checkout: CheckoutEntity,
-  /** Machine rows that grew by sessions now on another visit: nothing lost. */
-  movedRows: ReadonlySet<string>,
+  late: ReadonlyMap<string, LateRow>,
+  lostUsageIds: string[],
 ): CheckoutChanges | null {
+  // A row that grew by just its later sessions lost nothing: they moved.
+  const grewByLateTime = (id: string, now: CheckoutItemEntity) => {
+    const sessions = late.get(id)?.sessions;
+    if (!sessions) return false;
+    const delta = now.quantity - (attempt.items[id]?.quantity ?? 0);
+    // Each upload rounds to 0.01 h.
+    return Math.abs(delta - billableHours(sessions)) <= 0.005 * (sessions.length + 2);
+  };
   const changes: CheckoutChanges = {
     added: [],
     removed: [],
     changed: [],
     personsChanged: personsKey(checkout.persons) !== attempt.checkoutPersonsKey,
+    lostUsageIds,
   };
   for (const [id, item] of current) {
-    if (!(id in attempt.items) && !movedRows.has(id)) {
+    if (!(id in attempt.items) && !grewByLateTime(id, item)) {
       changes.added.push({ id, description: item.description, quantity: item.quantity });
     }
   }
   for (const [id, item] of Object.entries(attempt.items)) {
-    if (movedRows.has(id)) continue;
     const now = current.get(id);
     if (!now) {
       changes.removed.push({ id, description: item.description, quantity: item.quantity });
-    } else if (stableKey(now) !== stableKey(item)) {
+    } else if (stableKey(now) !== stableKey(item) && !grewByLateTime(id, now)) {
       changes.changed.push({
         id,
         description: item.description,
@@ -374,7 +398,8 @@ function diffAgainstAttempt(
     changes.added.length > 0 ||
     changes.removed.length > 0 ||
     changes.changed.length > 0 ||
-    changes.personsChanged;
+    changes.personsChanged ||
+    lostUsageIds.length > 0;
   return any ? changes : null;
 }
 

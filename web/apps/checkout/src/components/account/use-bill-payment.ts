@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * Paying an open bill on Wallee's page (ADR-0055), one at a time. The bill's
+ * Paying an open bill on Wallee's page (ADR-0056), one at a time. The bill's
  * own `paidAt` stays the truth of the list; this only adds what the person is
  * waiting for: the way there and the answer on return.
  */

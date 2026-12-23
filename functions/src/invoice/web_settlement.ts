@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * Settling payments made on Wallee's payment page (ADR-0055), for a visit
+ * Settling payments made on Wallee's payment page (ADR-0056), for a visit
  * or an open bill. We create these transactions, so the one that counts is
  * known by id: it is stored on the attempt, and nothing else settles it.
  *

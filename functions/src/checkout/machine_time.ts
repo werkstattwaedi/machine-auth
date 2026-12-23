@@ -26,6 +26,18 @@ import type {
   CheckoutPersonEntity,
 } from "../types/firestore_entities";
 
+/**
+ * Machine sessions linked to the checkout, whether or not their row still
+ * exists: the rules let the owner delete a machine row, and the time on it
+ * was used all the same. Covers every item path under the checkout.
+ */
+export function sessionsOfVisit(checkoutRef: DocumentReference) {
+  return checkoutRef.firestore
+    .collection("usage_machine")
+    .where("checkoutItemRef", ">", checkoutRef)
+    .where("checkoutItemRef", "<", checkoutRef.collection("items").doc("\uf8ff"));
+}
+
 /** The sessions' billable time in hours, to 2 decimal places. */
 export function billableHours(sessions: readonly QueryDocumentSnapshot[]): number {
   let hours = 0;

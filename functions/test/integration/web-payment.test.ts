@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * @fileoverview Paying on Wallee's payment page (ADR-0055) against the
+ * @fileoverview Paying on Wallee's payment page (ADR-0056) against the
  * Firestore emulator: the three callables, the settlement of visits and
  * bills, the webhook and the nightly reconcile. Wallee is a fake whose
  * transactions the tests move through the states the spike saw.

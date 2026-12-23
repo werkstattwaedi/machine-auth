@@ -126,7 +126,7 @@ describe("leaving a payment terminal through the step indicator", () => {
   )
 })
 
-describe("online payment (ADR-0055)", () => {
+describe("online payment (ADR-0056)", () => {
   function renderWith(webPayment: object | null, openCheckout: object | null = null) {
     const ctx = {
       openCheckout,
