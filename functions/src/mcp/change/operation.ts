@@ -18,10 +18,19 @@ export interface StoredRef {
   $ref: string;
 }
 
-/** A handle, or the label of a record this change creates. */
+/**
+ * A handle, or the label of a record this change creates. Marks the handle, so
+ * that one in any other field is noticed.
+ */
 export const recordInput = (what: string) =>
   z
-    .union([z.string().max(300), z.strictObject({ new: z.string().max(40) })])
+    .union([
+      z
+        .string()
+        .max(300)
+        .transform((handle) => ({ handle })),
+      z.strictObject({ new: z.string().max(40) }),
+    ])
     .describe(`Handle of ${what}, or {"new": label} for one that this change creates.`);
 
 export interface PlanContext {
@@ -32,11 +41,20 @@ export interface PlanContext {
   create(collection: CollectionReference): Promise<DocumentReference>;
 }
 
-export interface PlanResult {
+export interface Description {
   /** What it leads to that the changed fields don't show. */
   effects: Phrase[];
   preview?: McpChangePreview;
 }
+
+/**
+ * Runs once every operation is planned, so that it says nothing a later one
+ * has made untrue. It reads the draft, and neither writes nor refuses.
+ */
+export type Describe = () => Promise<Description>;
+
+const NOTHING_TO_SAY: Description = { effects: [] };
+export const undescribed: Describe = async () => NOTHING_TO_SAY;
 
 export interface Operation {
   name: string;
@@ -48,7 +66,7 @@ export interface Operation {
   /** For the person, e.g. «Gruss ändern». */
   label(input: never): string;
   input: z.ZodObject;
-  plan(ctx: PlanContext, input: never): Promise<PlanResult>;
+  plan(ctx: PlanContext, input: never): Promise<Describe>;
 }
 
 /** Ties `plan` to the type of `input`, which the list of all can't. */
@@ -56,7 +74,7 @@ export function operation<S extends z.ZodObject>(
   definition: Omit<Operation, "input" | "plan" | "label"> & {
     input: S;
     label(input: z.infer<S>): string;
-    plan(ctx: PlanContext, input: z.infer<S>): Promise<PlanResult>;
+    plan(ctx: PlanContext, input: z.infer<S>): Promise<Describe>;
   }
 ): Operation {
   return definition as unknown as Operation;

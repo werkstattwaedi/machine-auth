@@ -35,6 +35,8 @@ rules that could go out of date, and what the page showed is what happens.
 
 - Plans see the operations before them, already laid over the database. A
   greeting can use the picture that the same change adds (`as` / `new`).
+- What it leads to is worked out once all operations are planned, so it describes
+  the outcome of the whole change.
 - Consequences that come later, such as an invoice, are sentences the plan
   returns. Where a daily job decides, the plan asks the job's own code.
 - Claude gets the refusals and consequences back with handles instead of names,

@@ -36,11 +36,9 @@ import type { PlannedOperation } from "./run";
 
 const LABEL = /^[A-Za-z][A-Za-z0-9_-]{0,39}$/;
 
-/** Handles become references; a hidden value has no place in an operation. */
+/** Handles become references; anywhere else neither they nor hidden values fit. */
 function withReferences(value: unknown, codec: Pick<HandleCodec, "open">): unknown {
   if (typeof value === "string") {
-    const opened = codec.open(value);
-    if (opened?.type === "record") return { $ref: opened.path } satisfies StoredRef;
     if (
       findSealed(value).some(({ sealed }) => sealed.startsWith("hidden_") || codec.open(sealed))
     ) {
@@ -50,6 +48,13 @@ function withReferences(value: unknown, codec: Pick<HandleCodec, "open">): unkno
   }
   if (Array.isArray(value)) return value.map((v) => withReferences(v, codec));
   if (!isPlainMap(value)) return value;
+  if (typeof value.handle === "string") {
+    const opened = codec.open(value.handle);
+    if (opened?.type === "record") return { $ref: opened.path } satisfies StoredRef;
+    throw new ToolInputError(
+      "This is no handle of this session. Pass the session it came from, and the handle unchanged."
+    );
+  }
   return Object.fromEntries(
     Object.entries(value).map(([key, part]) => [key, withReferences(part, codec)])
   );
@@ -83,11 +88,16 @@ function checkOperations(
       }
       return null;
     }
-    return {
-      op,
-      ...(typeof as === "string" ? { as } : {}),
-      input: withReferences(parsed.data, codec) as Record<string, unknown>,
-    };
+    const checked: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(parsed.data)) {
+      try {
+        checked[key] = withReferences(value, codec);
+      } catch (err) {
+        if (!(err instanceof ToolInputError)) throw err;
+        mistakes.push(`${at}.${key}: ${err.message}`);
+      }
+    }
+    return { op, ...(typeof as === "string" ? { as } : {}), input: checked };
   });
   if (mistakes.length > 0) throw new ToolInputError(mistakes.slice(0, 20).join("\n"));
   return operations as PlannedOperation[];
@@ -131,7 +141,7 @@ export function registerChangeTools(
                   .filter((op) => op.area === name)
                   .map((op) => {
                     if (!area) return op.name;
-                    const { $schema: _, ...fields } = z.toJSONSchema(op.input);
+                    const { $schema: _, ...fields } = z.toJSONSchema(op.input, { io: "input" });
                     return { op: op.name, description: op.description, fields };
                   }),
               },

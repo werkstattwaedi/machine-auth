@@ -18,7 +18,7 @@ import { collectionOf } from "../query/fields";
 import { isPlainMap } from "../query/read";
 import { Draft, type RecordWrite } from "./draft";
 import { AREAS, OPERATIONS } from "./operations";
-import { mustExist, type AreaName, type PlanContext } from "./operation";
+import { mustExist, type AreaName, type Describe, type PlanContext } from "./operation";
 import { PlanRefusal, refuse, say, type Phrase } from "./phrase";
 
 /** An operation as it is stored: checked, with real references. */
@@ -98,6 +98,7 @@ export async function runBatch(
   const created = new Map<string, DocumentReference>();
   const indexOf = new Map(operations.flatMap(({ as }, i) => (as ? [[as, i]] : [])));
   const items: PlannedItem[] = [];
+  const describe = new Map<PlannedItem, Describe>();
 
   for (const [index, { op, as, input }] of operations.entries()) {
     const operation = OPERATIONS[op];
@@ -148,10 +149,10 @@ export async function runBatch(
 
     const mark = draft.mark();
     try {
-      const { effects, preview } = await operation.plan(ctx, input as never);
+      const later = await operation.plan(ctx, input as never);
       item.writes = draft.writesSince(mark);
-      item.preview = preview ?? null;
-      item.effects = item.writes.length > 0 ? effects : [say`Das ist schon so.`];
+      if (selected) describe.set(item, later);
+      else item.preview = (await later()).preview ?? null;
     } catch (err) {
       if (!(err instanceof PlanRefusal)) throw err;
       draft.rollback(mark);
@@ -162,9 +163,13 @@ export async function runBatch(
     if (!selected) {
       // It still shows what it would do, but nothing after it builds on that.
       draft.rollback(mark);
-      item.effects = [];
       if (as) created.delete(as);
     }
+  }
+  for (const [item, later] of describe) {
+    const { effects, preview } = await later();
+    item.effects = item.writes.length > 0 ? effects : [say`Das ist schon so.`];
+    item.preview = preview ?? null;
   }
 
   const chosen = items.filter((item) => item.selected);
@@ -201,11 +206,12 @@ function plain(value: unknown): unknown {
 export const plainJson = (value: unknown): string => JSON.stringify(plain(value));
 
 function fingerprintOf(items: readonly PlannedItem[], problems: Phrase[]): string {
-  const shown = items.map(({ index, writes, effects, problem }) => ({
+  const shown = items.map(({ index, writes, effects, problem, preview }) => ({
     index,
     writes: writes.map(({ ref, kind, fields }) => ({ ref, kind, fields })),
     effects,
     problem,
+    preview,
   }));
   return createHash("sha256")
     .update(plainJson([shown, problems]))

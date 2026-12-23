@@ -36,7 +36,7 @@ import {
 import { MAX_ILLUSTRATIONS, MAX_RULES } from "../../greetings/limits";
 import { cleanGreetingSvg } from "../../greetings/svg_clean";
 import { sameValue, type Data, type Draft } from "./draft";
-import { operation, recordInput, type Area, type PlanContext } from "./operation";
+import { operation, recordInput, undescribed, type Area, type PlanContext } from "./operation";
 import { listed, refuse, say, type Phrase } from "./phrase";
 
 const rules = () => getFirestore().collection(GREETING_RULES);
@@ -208,27 +208,28 @@ const setGreeting = operation({
     const ref = existing?.ref ?? (await ctx.create(rules()));
     ctx.draft.put(ref, { ...rule });
 
-    const shows = describeGreetingWhen(rule.when);
-    const changed = existing && !sameValue(before.when, rule.when);
-    const effects = [
-      changed
-        ? say`Erscheint: ${shows} (bisher: ${describeGreetingWhen(before.when)}).`
-        : say`Erscheint: ${shows}.`,
-      ...(rule.active
-        ? neighbours(ref.id, rule, all)
-        : [say`Ist ausgeschaltet und erscheint nicht am Kiosk.`]),
-    ];
-    const shown = await pictureOf(ctx.draft, rule);
-    return {
-      effects,
-      preview: {
-        kind: "greeting",
-        layout: rule.layout,
-        texts: rule.texts,
-        dayNumber: rule.when.dayNumber?.[0] ?? 12,
-        svg: shown?.svg ?? null,
-        tint: shown?.tint ?? DEFAULT_GREETING_TINT,
-      },
+    return async () => {
+      const shows = describeGreetingWhen(rule.when);
+      const changed = existing && !sameValue(before.when, rule.when);
+      const shown = await pictureOf(ctx.draft, rule);
+      return {
+        effects: [
+          changed
+            ? say`Erscheint: ${shows} (bisher: ${describeGreetingWhen(before.when)}).`
+            : say`Erscheint: ${shows}.`,
+          ...(rule.active
+            ? neighbours(ref.id, rule, await ctx.draft.all(rules()))
+            : [say`Ist ausgeschaltet und erscheint nicht am Kiosk.`]),
+        ],
+        preview: {
+          kind: "greeting",
+          layout: rule.layout,
+          texts: rule.texts,
+          dayNumber: rule.when.dayNumber?.[0] ?? 12,
+          svg: shown?.svg ?? null,
+          tint: shown?.tint ?? DEFAULT_GREETING_TINT,
+        },
+      };
     };
   },
 });
@@ -244,11 +245,11 @@ const removeGreeting = operation({
     const { ref, data } = await ctx.load(greeting, "greeting_rules");
     ctx.draft.put(ref, null);
     const picture = typeof data.illustration === "string" ? data.illustration : null;
-    const unused = picture && (await usersOf(ctx, picture)).length === 0;
-    return {
-      effects: unused
-        ? [say`Das Bild ${pictures().doc(picture)} braucht danach kein Gruss mehr.`]
-        : [],
+    return async () => {
+      if (!picture) return { effects: [] };
+      const drawing = pictures().doc(picture);
+      const unused = (await ctx.draft.get(drawing)) && (await usersOf(ctx, picture)).length === 0;
+      return { effects: unused ? [say`Das Bild ${drawing} braucht danach kein Gruss mehr.`] : [] };
     };
   },
 });
@@ -294,10 +295,13 @@ const setPicture = operation({
     }
     const ref = existing?.ref ?? (await ctx.create(pictures()));
     ctx.draft.put(ref, { ...before, ...meta, svg: drawing });
-    const users = existing ? await usersOf(ctx, ref.id) : [];
-    return {
-      effects: users.length > 0 ? [say`Ändert sich bei: ${listed(users)}.`] : [],
-      preview: { kind: "picture", svg: drawing, tint: meta.tint ?? DEFAULT_GREETING_TINT },
+    const svgAfter = drawing;
+    return async () => {
+      const users = existing ? await usersOf(ctx, ref.id) : [];
+      return {
+        effects: users.length > 0 ? [say`Ändert sich bei: ${listed(users)}.`] : [],
+        preview: { kind: "picture", svg: svgAfter, tint: meta.tint ?? DEFAULT_GREETING_TINT },
+      };
     };
   },
 });
@@ -316,7 +320,7 @@ const removePicture = operation({
     const users = await usersOf(ctx, ref.id);
     if (users.length > 0) throw refuse`Das Bild wird noch verwendet: ${listed(users)}.`;
     ctx.draft.put(ref, null);
-    return { effects: [] };
+    return undescribed;
   },
 });
 
@@ -350,7 +354,7 @@ const setSettings = operation({
       })
     );
     ctx.draft.put(ref, { ...stored, ...settings });
-    return { effects: [] };
+    return undescribed;
   },
 });
 

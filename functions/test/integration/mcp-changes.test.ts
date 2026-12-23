@@ -333,7 +333,9 @@ describe("MCP changes (integration)", function () {
       .data;
     await apply(await load(one.change));
     await db.doc("greeting_rules/saturday").update({ rank: 4 });
-    expect((await rejected(undo(one.change))).message).to.contain("Samstag wurde seither geändert");
+    const refused = await undo(one.change);
+    expect(refused.status).to.equal("applied");
+    expect(sentences(refused.problems)).to.deep.equal(["Samstag wurde seither geändert."]);
     expect((await greeting("saturday"))!.rank).to.equal(4);
 
     const two = (await propose([{ op: "set_greeting_picture", name: "Sonne", svg: SVG }], session))
@@ -342,7 +344,7 @@ describe("MCP changes (integration)", function () {
     const [sun] = (await db.collection("greeting_illustrations").where("name", "==", "Sonne").get())
       .docs;
     await db.doc("greeting_rules/saturday").update({ illustration: sun.id });
-    expect((await rejected(undo(two.change))).message).to.contain("wird noch verwendet");
+    expect(sentences((await undo(two.change)).problems)[0]).to.contain("wird noch verwendet");
     expect((await sun.ref.get()).exists).to.equal(true);
   });
 
@@ -380,6 +382,7 @@ describe("MCP changes (integration)", function () {
       [{ op: "set_greeting", greeting: "greeting_rules/saturday", rank: 1 }],
       [{ op: "set_greeting", greeting: { $ref: "greeting_rules/saturday" }, rank: 1 }],
       [{ op: "set_greeting", greeting: of.Samstag, name: `x ${of.Alltag}` }],
+      [{ op: "set_greeting_picture", name: "x", svg: of.Alltag }],
       [{ op: "set_greeting", greeting: of.Samstag, name: `hidden_${"x".repeat(30)}` }],
       [
         { op: "remove_greeting", as: "a", greeting: of.Samstag },
@@ -391,6 +394,45 @@ describe("MCP changes (integration)", function () {
       expect(result.text).to.not.contain("secret-value");
     }
     expect((await mcpCollections(db).changes.get()).size).to.equal(1);
+  });
+
+  it("describes the outcome, not what a later operation undoes", async () => {
+    const { of, session } = await handles("greeting_rules");
+    const { data } = await propose(
+      [
+        { op: "set_greeting", name: "Neu", texts: [{ title: "Hoi!", line: "" }] },
+        { op: "remove_greeting", greeting: of.Samstag },
+        { op: "remove_greeting", greeting: of.Alltag },
+      ],
+      session
+    );
+    expect(data.operations[0].effects.join()).to.not.contain("Wechselt");
+
+    // The picture is what they saw, though the greeting's own record is the same.
+    const pictures = await handles("greeting_illustrations", session);
+    const other = await propose(
+      [{ op: "set_greeting", greeting: of.Samstag, picture: pictures.of["Säge"] }],
+      session
+    );
+    const page = await load(other.data.change);
+    await db.doc("greeting_illustrations/saw").update({ tint: "#000000" });
+    expect((await apply(page)).outdated).to.equal(true);
+  });
+
+  it("asks for the session if a handle doesn't belong to it", async () => {
+    const { of } = await handles("greeting_rules");
+    const result = await propose([{ op: "remove_greeting", greeting: of.Samstag }]);
+    expect(result.isError).to.equal(true);
+    expect(result.text).to.contain("Pass the session");
+  });
+
+  it("is not applied once its connection is revoked, whatever was left behind", async () => {
+    const { of, session } = await handles("greeting_rules");
+    const { data } = await propose([{ op: "remove_greeting", greeting: of.Samstag }], session);
+    const page = await load(data.change);
+    await mcpCollections(db).grants.doc("grant1").update({ revokedAt: Timestamp.now() });
+    expect((await rejected(apply(page))).details.reason).to.equal("expired");
+    expect((await rejected(load(data.change))).details.reason).to.equal("expired");
   });
 
   it("is for accounts that may make the change, and ends with its session", async () => {

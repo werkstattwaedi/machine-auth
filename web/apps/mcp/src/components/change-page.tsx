@@ -88,6 +88,14 @@ function Change({ initial }: { initial: McpChange }) {
     if (!skip.includes(index) && needs.every((i) => selected.has(i))) selected.add(index)
   }
 
+  // One that builds on an unticked one can't be worked out; it stays as it was.
+  const shown = items.map((item, i) =>
+    selected.has(item.index) || item.records.length > 0 ? item : (initial.items[i] ?? item),
+  )
+  const count = shown.filter(
+    ({ index, records, problem }) => selected.has(index) && records.length > 0 && !problem,
+  ).length
+
   if (expired) return EXPIRED
 
   return (
@@ -107,6 +115,7 @@ function Change({ initial }: { initial: McpChange }) {
         <BackToClaude>Die Änderung ist angewendet. Schreib dort «fertig».</BackToClaude>
       )}
       <p className="mb-4 text-sm text-muted-foreground">{statusLine(change)}</p>
+      {status === "applied" && <Problems of={change} />}
       {change.outdated && (
         <p
           role="alert"
@@ -118,7 +127,7 @@ function Change({ initial }: { initial: McpChange }) {
       )}
 
       <ul className="space-y-4">
-        {items.map((item) => (
+        {shown.map((item) => (
           <li key={item.index}>
             <ChangeItem
               item={item}
@@ -136,11 +145,7 @@ function Change({ initial }: { initial: McpChange }) {
 
       {status === "proposed" && (
         <div className="sticky bottom-0 mt-4 flex flex-wrap items-center justify-end gap-x-4 gap-y-2 border-t bg-background py-4">
-          {change.problems.map((problem, i) => (
-            <p key={i} role="alert" className="mr-auto text-sm text-destructive">
-              <McpText parts={problem} />
-            </p>
-          ))}
+          <Problems of={change} />
           <Button
             disabled={busy || !change.applicable || change.fingerprint === null}
             onClick={() =>
@@ -154,7 +159,7 @@ function Change({ initial }: { initial: McpChange }) {
             }
           >
             {busy && <Loader2 className="animate-spin" />}
-            {plural(selected.size)} anwenden
+            {plural(count)} anwenden
           </Button>
         </div>
       )}
@@ -170,6 +175,14 @@ function Change({ initial }: { initial: McpChange }) {
       />
     </div>
   )
+}
+
+function Problems({ of: { problems } }: { of: McpChange }) {
+  return problems.map((problem, i) => (
+    <p key={i} role="alert" className="mr-auto text-sm text-destructive">
+      <McpText parts={problem} />
+    </p>
+  ))
 }
 
 function useStep(context: string, errorMessage: string) {

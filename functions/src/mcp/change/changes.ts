@@ -10,6 +10,7 @@
 import {
   Timestamp,
   getFirestore,
+  type DocumentData,
   type DocumentReference,
   type Transaction,
 } from "firebase-admin/firestore";
@@ -37,7 +38,7 @@ import {
 export const MAX_OPERATIONS = 100;
 const UNDO_MS = 30 * 24 * 60 * 60 * 1000;
 /** Firestore's limit is 1 MiB, and the values before and after are all in it. */
-const MAX_STORED_CHARS = 800_000;
+const MAX_STORED_BYTES = 800_000;
 
 export type ChangeRef = DocumentReference<McpChangeEntity>;
 
@@ -54,12 +55,26 @@ export class ChangeUnusableError extends Error {
   }
 }
 
+/**
+ * A proposal ends with its connection, also if deleting it then failed
+ * (sessions.ts). An applied change has none any more.
+ */
+async function usable(
+  data: McpChangeEntity,
+  get: (ref: DocumentReference) => Promise<DocumentData | undefined>
+): Promise<boolean> {
+  if (!isLive(data)) return false;
+  if (!data.grantRef) return true;
+  const grant = await get(data.grantRef);
+  return !!grant && !grant.revokedAt;
+}
+
 /** Null if there is none (any more). Checks no owner. */
 export async function openChange(id: unknown): Promise<OpenChange | null> {
   if (!isDocId(id)) return null;
   const ref = mcpCollections().changes.doc(id);
   const data = (await ref.get()).data();
-  return data && isLive(data) ? { ref, data } : null;
+  return data && (await usable(data, async (r) => (await r.get()).data())) ? { ref, data } : null;
 }
 
 const parse = (data: McpChangeEntity): PlannedOperation[] =>
@@ -73,7 +88,8 @@ export function operationsOf(data: McpChangeEntity): string[] {
 }
 
 const tooLarge = (items: readonly PlannedItem[]): boolean =>
-  plainJson(items.map(({ writes, effects }) => ({ writes, effects }))).length > MAX_STORED_CHARS;
+  Buffer.byteLength(plainJson(items.map(({ writes, effects }) => ({ writes, effects })))) >
+  MAX_STORED_BYTES;
 
 /** The preview: everything «Anwenden» does, but the writes. */
 export function previewChange(
@@ -99,7 +115,7 @@ export async function saveChange(
   session: QuerySession
 ): Promise<string> {
   const json = JSON.stringify(operations);
-  if (json.length > MAX_STORED_CHARS || tooLarge(batch.items)) {
+  if (Buffer.byteLength(json) > MAX_STORED_BYTES || tooLarge(batch.items)) {
     throw new ToolInputError("This is too much for one change. Split it into several.");
   }
   return saveInSession(mcpCollections().changes, session, {
@@ -126,7 +142,8 @@ async function readAgain(
   status: McpChangeEntity["status"]
 ): Promise<McpChangeEntity> {
   const data = (await tx.get(ref)).data();
-  if (!data || !isLive(data)) throw new ChangeUnusableError("expired");
+  if (!data || !(await usable(data, async (r) => (await tx.get(r)).data())))
+    throw new ChangeUnusableError("expired");
   if (data.status !== status) throw new ChangeUnusableError("status");
   operationsOf(data);
   return data;
@@ -134,7 +151,8 @@ async function readAgain(
 
 /**
  * The audit trigger logs every record by itself. It can't know that Claude
- * prepared the change, nor who made a deletion.
+ * prepared the change, nor who made a deletion. Without the title: Claude
+ * wrote it, and the log keeps for years what it holds.
  */
 function logChange(
   tx: Transaction,
@@ -154,7 +172,6 @@ function logChange(
       status: step,
       preparedBy: "Claude",
       preparedFor: data.userId.id,
-      title: data.title,
       records: operations.flatMap(({ op, writes }) =>
         writes.map((write) => `${op}: ${write.kind} ${write.ref.path}`)
       ),
@@ -177,8 +194,12 @@ export async function applyChange(
   return db.runTransaction(async (tx) => {
     const data = await readAgain(tx, ref, "proposed");
     const batch = await runBatch(tx, parse(data), data.newIds, skip);
-    if (batch.fingerprint !== shownFingerprint || !batch.applicable || tooLarge(batch.items)) {
+    if (batch.fingerprint !== shownFingerprint || !batch.applicable) {
       return { applied: false, batch };
+    }
+    if (tooLarge(batch.items)) {
+      const problem = say`Das ist zu viel auf einmal. Wähle weniger aus oder lass es aufteilen.`;
+      return { applied: false, batch: { ...batch, applicable: false, problems: [problem] } };
     }
     const applied = batch.items
       .filter((item) => item.selected && item.writes.length > 0)

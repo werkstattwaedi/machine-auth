@@ -26,7 +26,7 @@ import {
   type OpenChange,
 } from "./changes";
 import { OPERATIONS } from "./operations";
-import { PlanRefusal } from "./phrase";
+import { PlanRefusal, type Phrase } from "./phrase";
 import { itemsForPage, namesOf } from "./render";
 import type { BatchResult } from "./run";
 
@@ -37,18 +37,14 @@ const MESSAGES: Record<ChangeUnusableError["reason"], string> = {
   status: "Das ist schon geschehen. Lade die Seite neu.",
 };
 
-/** Our own errors as answers; sentences about records get their names. */
-async function answered<T>(access: AccountAccess, run: () => Promise<T>): Promise<T> {
+/** Our own errors as answers. */
+async function answered<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch (err) {
     if (err instanceof ChangeUnusableError) {
       if (err.reason === "expired") throw pageError("not-found", EXPIRED, "expired");
       throw new HttpsError("failed-precondition", MESSAGES[err.reason]);
-    }
-    if (err instanceof PlanRefusal) {
-      const { problems } = await itemsForPage([], [err.phrase], checkFor(access));
-      throw new HttpsError("failed-precondition", problems[0].map(({ text }) => text).join(""));
     }
     throw err;
   }
@@ -87,7 +83,8 @@ async function changePage(
   { ref, data }: { ref: OpenChange["ref"]; data: McpChangeEntity },
   access: AccountAccess,
   /** Null once applied. */
-  batch: BatchResult | null
+  batch: BatchResult | null,
+  problems: readonly Phrase[] = batch?.problems ?? []
 ): Promise<McpChange> {
   const check = checkFor(access);
   const items =
@@ -104,7 +101,7 @@ async function changePage(
     changeId: ref.id,
     title: data.title,
     status: data.status,
-    ...(await itemsForPage(items, batch?.problems ?? [], check)),
+    ...(await itemsForPage(items, problems, check)),
     applicable: batch?.applicable ?? false,
     fingerprint: batch?.fingerprint ?? null,
     appliedBy: nameOf(data.appliedBy),
@@ -124,7 +121,7 @@ export const mcpChangeHandlers: McpHandlers<McpChangeMethod> = {
   async mcpGetChange(request) {
     const access = await requirePageAccount(request);
     const skip = skipped(request.data?.skip);
-    return answered(access, async () => {
+    return answered(async () => {
       const change = await open(request.data?.changeId, access);
       const { data } = change;
       const batch = data.status === "proposed" ? await planChange(data, skip) : null;
@@ -136,7 +133,7 @@ export const mcpChangeHandlers: McpHandlers<McpChangeMethod> = {
     const access = await requirePageAccount(request);
     const { changeId, skip, fingerprint } = request.data ?? {};
     const skips = skipped(skip);
-    return answered(access, async () => {
+    return answered(async () => {
       const change = await open(changeId, access);
       const result = await applyChange(change, access.uid, skips, String(fingerprint));
       if (!result.applied) {
@@ -149,9 +146,15 @@ export const mcpChangeHandlers: McpHandlers<McpChangeMethod> = {
 
   async mcpUndoChange(request) {
     const access = await requirePageAccount(request);
-    return answered(access, async () => {
+    return answered(async () => {
       const change = await open(request.data?.changeId, access);
-      await undoChange(change, access.uid);
+      try {
+        await undoChange(change, access.uid);
+      } catch (err) {
+        if (!(err instanceof PlanRefusal)) throw err;
+        // Part of the page and no error: errors get logged, and this has names.
+        return changePage(change, access, null, [err.phrase]);
+      }
       logger.info("MCP change undone", { change: change.ref.id, uid: access.uid });
       return reopened(change, access);
     });
