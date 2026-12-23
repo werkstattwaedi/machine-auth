@@ -65,8 +65,9 @@ erasure**. So:
   admin signed in with Google.
 - A page Claude wrote stores its text and its queries, not the data: that is
   read with the viewer's rights each time it is opened. The page runs in a
-  sandbox without network access. The admin can send Claude a selection from it,
-  which holds handles only. ADR-0055 names what a script written for it could still get out.
+  sandbox that blocks network access as far as a browser can. The admin can send
+  Claude a selection from it, which holds handles only. ADR-0055 names the gaps
+  that a script written for them could still use.
 - An erasure request deletes the connections of the person and every stored
   query in which they were picked. Handles in old transcripts then lead
   nowhere.

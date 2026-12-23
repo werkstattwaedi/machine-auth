@@ -19,23 +19,46 @@ export function pageLabels(page: Pick<McpPage, "data" | "labels">): Map<string, 
   return labels
 }
 
-/** The document for the frame: our runtime with the data, then Claude's HTML. */
+/** What runtime.js keeps a script from making. */
+const BANNED = "link, meta, base, iframe, frame, object, embed"
+
+/**
+ * The document for the frame: our runtime with the data, then Claude's HTML.
+ *
+ * Only the scripts in here run. frame.html allows inline scripts, and that
+ * would include `<img onerror>` in a name somebody has typed into our forms, as
+ * soon as Claude's code puts it on the page as HTML. So this adds a policy with
+ * a nonce for the scripts Claude wrote, which are known before any data is.
+ */
 export function frameDocument(page: McpPage, labels: ReadonlyMap<string, string>): string {
+  const nonce = crypto.randomUUID()
+  // Parsed here, nothing of it runs or loads. "shadowrootmode": the runtime
+  // could not look into such an element.
+  const doc = new DOMParser().parseFromString(
+    page.html.replace(/shadowrootmode/gi, "data-off"),
+    "text/html",
+  )
+  const clean = (root: ParentNode) => {
+    root.querySelectorAll(BANNED).forEach((banned) => banned.remove())
+    root.querySelectorAll("script").forEach((script) => script.setAttribute("nonce", nonce))
+    root.querySelectorAll("template").forEach((template) => clean(template.content))
+  }
+  clean(doc)
+  // So that a script at the start of a fragment finds document.body.
+  doc.body.prepend(...doc.head.childNodes)
+
   // With "<" escaped, no value can end the script and be read as HTML.
   const input = JSON.stringify({ data: page.data, labels: Object.fromEntries(labels) }).replace(
     /</g,
     "\\u003c",
   )
-  return (
-    '<!doctype html><html lang="de"><meta charset="utf-8">' +
+  doc.documentElement.lang ||= "de"
+  doc.head.innerHTML =
+    `<meta http-equiv="Content-Security-Policy" content="script-src 'nonce-${nonce}'; ` +
+    `trusted-types default; require-trusted-types-for 'script'">` +
     "<style>body{margin:16px;font-family:system-ui,sans-serif}</style>" +
-    `<script>(()=>{${runtime}\nowwRuntime(${input})})()</script>` +
-    // So that a script at the start of a fragment finds document.body. A whole
-    // document fits in here too: the parser skips its <head>, not what is in it.
-    "<body>" +
-    // See the end of runtime.js.
-    page.html.replace(/shadowrootmode/gi, "data-off")
-  )
+    `<script nonce="${nonce}">(()=>{${runtime}\nowwRuntime(${input})})()</script>`
+  return `<!doctype html>${doc.documentElement.outerHTML}`
 }
 
 /**

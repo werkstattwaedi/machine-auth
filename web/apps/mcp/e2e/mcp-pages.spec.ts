@@ -99,6 +99,27 @@ test.describe("Pages with real names", () => {
     expect(selection).not.toMatch(/Anna|Bruno|Bastler/)
   })
 
+  test("a page whose code fails says so", async ({ page }) => {
+    const note = innerFrame(page).getByText("Ein Teil dieser Seite funktioniert nicht")
+    for (const [html, fails] of [
+      ["<script>localStorage.getItem('sort')</script>", true],
+      ["<script>setTimeout(() => oww.data.nothing.rows)</script>", true],
+      ["<script>const = 1</script>", true],
+      ['<button onclick="x()">x</button>', true],
+      ["<p>x</p><script>oww.select([null, undefined])</script>", false],
+    ] as const) {
+      const { link } = await savePage(token, { html })
+      await page.goto(link)
+      await expect(innerFrame(page).locator("body")).toBeAttached()
+      if (fails) await expect(note, html).toHaveCount(1)
+      else {
+        await page.waitForTimeout(500)
+        await expect(note, html).toHaveCount(0)
+        await expect(page.getByRole("main")).not.toContainText("Auswahl ungültig")
+      }
+    }
+  })
+
   test("fits a phone, and shows new data after reloading", async ({ page }) => {
     const { link } = await savePage(token, OVERDUE_PAGE)
     await page.setViewportSize({ width: 375, height: 812 })

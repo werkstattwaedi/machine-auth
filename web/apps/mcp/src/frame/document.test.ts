@@ -55,6 +55,43 @@ describe("frameDocument", () => {
     expect(JSON.parse(input).data).toEqual(PAGE.data)
   })
 
+  it("lets Claude's scripts run, and none that comes later", () => {
+    const html =
+      "<html lang='en' class='k'><head><style>p{}</style><script>a</script></head>" +
+      '<body class="x"><script nonce="own">if (1 < 2) b("<script>")</script>' +
+      "<template><script>c</script></template></body></html>"
+    const nonces = [1, 2].map(() => {
+      const doc = new DOMParser().parseFromString(
+        frameDocument({ ...PAGE, html }, new Map()),
+        "text/html",
+      )
+      const policy = doc.querySelector("meta")!
+      expect(policy.nextElementSibling!.tagName, "before any script").toBe("STYLE")
+      const nonce = /^script-src 'nonce-([\w-]{36})'; /.exec(policy.content)![1]
+      const scripts = [
+        ...doc.querySelectorAll("script"),
+        ...doc.querySelector("template")!.content.querySelectorAll("script"),
+      ]
+      expect(scripts.map((script) => script.getAttribute("nonce"))).toEqual(Array(4).fill(nonce))
+      expect(scripts.slice(1).map((s) => s.text)).toEqual(["a", 'if (1 < 2) b("<script>")', "c"])
+      expect(doc.body.className + doc.documentElement.className).toBe("xk")
+      return nonce
+    })
+    expect(nonces[0]).not.toBe(nonces[1])
+  })
+
+  it("leaves out what could reach another server", () => {
+    const html =
+      "<html><head><link rel=prerender href=//x><meta http-equiv=refresh content=1><base href=//x>" +
+      "</head><body><template><link rel=preconnect href=//x></template><p>x</p>" +
+      "<iframe></iframe><object></object></body></html>"
+    const result = frameDocument({ ...PAGE, html }, new Map())
+    expect(result).toContain("<template></template><p>x</p></body>")
+    // Our own runtime names some of them.
+    const markup = result.replace(/<script.*?<\/script>/s, "")
+    expect(markup.match(/<(link|meta|base|iframe|object)\b/g)).toEqual(["<meta"])
+  })
+
   it("leaves no shadow root the runtime could not look into", () => {
     expect(frameDocument(PAGE, new Map())).not.toMatch(/<template shadowrootmode/i)
   })
