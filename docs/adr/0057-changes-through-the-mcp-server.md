@@ -90,6 +90,31 @@ For greetings this is already so: the kiosk, the editor and the server share the
 rules and the choice of a greeting. For memberships it means restructuring the
 existing code first, without changing what it does.
 
+**A change may span collections; it is judged as one.** The rules and the
+functions that decide consequences don't read the database directly but a *view*:
+the database with the whole batch already laid over it. A new picture and the
+greeting that uses it, or a person and their membership, fit in one batch, in any
+order, and a new record can be referred to before it has an id.
+
+- *Each rule belongs to one collection*, the one whose record would be wrong: "my
+  picture exists" belongs to the greeting, not to the picture. A module asks
+  another one through the view and doesn't repeat its rules.
+- *Which records are looked at:* the changed ones, those they point to, and those
+  that point to them. The field map already knows every reference, so nobody
+  keeps a list of dependencies. Deleting a picture therefore checks the
+  greetings that use it, and changing a membership shows what it means for each
+  person in it.
+- That is one step. If a module needs a wider look, it names those records
+  itself. This is the part that can be forgotten; the day-by-day test is what
+  finds it.
+- *Copies are never changed by hand.* `users.activeMembership` is a copy of what
+  the memberships say. The membership module computes it, in the view and in the
+  same transaction as the change, instead of a trigger a moment later.
+- Every touched collection needs its own right. One refusal stops the batch.
+- All or nothing holds for records. An action, such as a mail, can't be taken
+  back, so actions run after the records are written, and the page shows for each
+  whether it worked.
+
 **One page of ours shows and applies every change.** It lists each record with
 its real name and every changed field, before and after. It knows only the field
 map, so a new collection needs no new page. A collection may add a preview: a
@@ -125,7 +150,7 @@ the note that Claude prepared it, also for deletions. Memberships aren't audited
 at all today, so that is added before they are opened.
 
 **Order.** The mechanism with the greetings (texts, conditions, pictures,
-settings); then memberships as the second collection, which shows whether the
+settings), which already span three collections; then memberships as the second collection, which shows whether the
 model holds; then `oww.propose`; actions when a case needs one.
 
 ### What this covers for memberships
