@@ -24,6 +24,7 @@ import { MCP_PAGE_LIMITS, MCP_PAGE_PATHS } from "@oww/shared";
 import { formatWorkshopDateTime } from "../../util/workshop_timezone";
 import { AccessRefusedError, requireCapability, requireToolAccount } from "../capabilities";
 import type { McpToolContext } from "../types";
+import { PAGE_CARD_META, registerPageCard } from "./card";
 import { ToolInputError } from "./errors";
 import {
   COLLECTIONS,
@@ -620,6 +621,7 @@ export function registerTools(server: McpServer, { principal, config }: McpToolC
     )
   );
 
+  registerPageCard(server);
   server.registerTool(
     "save_page",
     {
@@ -646,6 +648,7 @@ export function registerTools(server: McpServer, { principal, config }: McpToolC
           ),
       }),
       annotations: SAVES,
+      _meta: PAGE_CARD_META,
     },
     guarded("save_page", async (args: { session?: string } & PageInput) => {
       await requireToolAccount(principal);
@@ -664,6 +667,8 @@ export function registerTools(server: McpServer, { principal, config }: McpToolC
         session: s.id,
         page: pageId,
         link: `${config.origin}${MCP_PAGE_PATHS.page(pageId)}`,
+        // For the card: whether there is anything to go on with.
+        selectable: html.includes("oww.select"),
         expires: formatWorkshopDateTime(s.expiresAt.toDate(), "yyyy-MM-dd"),
         next:
           "Give them the link. The page shows current data with real names to signed-in people who " +

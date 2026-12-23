@@ -186,6 +186,9 @@ rows, with real names.
   alone shows nothing. It expires with its session.
 - It is our page and not a Claude artifact, because an artifact is stored with
   Anthropic and the names would be too.
+- On trial: where the app supports MCP Apps, a small card under the tool call
+  opens the page and tells Claude to go on with the selection. It holds no
+  name and needs no sign-in; other apps show the link as before.
 
 **That HTML runs in a sandbox.** It is a frame without an origin of its own,
 so it can't reach our session, our app or our server. A content security
