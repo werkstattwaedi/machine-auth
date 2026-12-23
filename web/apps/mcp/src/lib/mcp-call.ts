@@ -40,12 +40,14 @@ export function mcpErrorReason(err: unknown): McpErrorReason | null {
   return MCP_ERROR_REASONS.find((known) => known === reason) ?? null
 }
 
+const REFUSALS: readonly unknown[] = ["functions/permission-denied", "functions/failed-precondition"]
+
 export type McpLoaded<T> =
   | { state: "loading" }
   | { state: "ready"; data: T }
   /** Unknown, expired or somebody else's; the server does not say which. */
   | { state: "expired" }
-  /** This account may not see it; trying again changes nothing. */
+  /** Trying again changes nothing: not this account, or not this page any more. */
   | { state: "refused"; message: string; reason: McpErrorReason | null }
   | { state: "error" }
 
@@ -75,7 +77,7 @@ export function useMcpLoad<M extends McpMethod>(
           return
         }
         const { code, message } = err as { code?: unknown; message?: unknown }
-        if (code === "functions/permission-denied" && typeof message === "string") {
+        if (REFUSALS.includes(code) && typeof message === "string") {
           setAnswer({ key, loaded: { state: "refused", message, reason } })
           return
         }

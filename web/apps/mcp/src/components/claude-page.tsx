@@ -9,7 +9,7 @@
 
 import { useCallback, useMemo, useState } from "react"
 import { Check, Loader2, RefreshCw } from "lucide-react"
-import type { McpPage, McpTextPart } from "@oww/shared"
+import { MCP_PAGE_LIMITS, type McpPage, type McpTextPart } from "@oww/shared"
 import { useFunctions } from "@modules/lib/firebase-context"
 import { useAsyncMutation } from "@modules/hooks/use-async-mutation"
 import { formatDate, formatDateTime } from "@modules/lib/format"
@@ -42,10 +42,10 @@ export function ClaudePage({ pageId }: { pageId: string }) {
 function Page({ page, reload }: { page: McpPage; reload: () => void }) {
   const functions = useFunctions()
   const labels = useMemo(() => pageLabels(page), [page])
-  const [selected, setSelected] = useState<string[]>([])
+  const [selected, setSelected] = useState<string[] | null>([])
   /** What Claude has; the same array as `selected` until that changes. */
   const [sent, setSent] = useState<string[] | null>(null)
-  const onSelect = useCallback((handles: string[]) => setSelected(handles), [])
+  const onSelect = useCallback((handles: string[] | null) => setSelected(handles), [])
   const send = useAsyncMutation<unknown>({
     context: "mcp.sendSelection",
     successMessage: "Übergeben. Wechsle zurück zu Claude und schreib «fertig».",
@@ -54,6 +54,7 @@ function Page({ page, reload }: { page: McpPage; reload: () => void }) {
   })
 
   const handOver = async () => {
+    if (!selected) return
     try {
       await send.mutate(() =>
         mcpCall(functions, "mcpSendSelection", { pageId: page.pageId, handles: selected }),
@@ -86,12 +87,18 @@ function Page({ page, reload }: { page: McpPage; reload: () => void }) {
         {page.canSelect && labels.size > 0 && (
           <div className="flex items-center gap-3">
             <span aria-live="polite" className="flex items-center gap-1 tabular-nums">
-              {sent === selected && <Check className="size-4 text-cog-teal-dark" aria-hidden />}
-              {selected.length} {sent === selected ? "übergeben" : "ausgewählt"}
+              {selected ? (
+                <>
+                  {sent === selected && <Check className="size-4 text-cog-teal-dark" aria-hidden />}
+                  {selected.length} {sent === selected ? "übergeben" : "ausgewählt"}
+                </>
+              ) : (
+                `Auswahl ungültig (höchstens ${MCP_PAGE_LIMITS.selection})`
+              )}
             </span>
             <Button
               size="sm"
-              disabled={selected.length === 0 || sent === selected || send.loading}
+              disabled={!selected?.length || sent === selected || send.loading}
               onClick={() => void handOver()}
             >
               {send.loading && <Loader2 className="animate-spin" />}

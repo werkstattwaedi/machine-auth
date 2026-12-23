@@ -219,12 +219,12 @@ function describeField(rule: FieldRule): string {
 
 const PAGE_DESCRIPTION = `Saves an HTML page and returns a link to it: for results with real names, and for a report, table or chart. The page is written for people: in German (dates like 17.09.2026, amounts like CHF 126.50), readable on a phone. You don't get to see it.
 
-Never copy numbers or rows into the HTML. Name the queries in \`data\`; our server runs them each time the page is opened and the page's script reads the rows. Everything has to be inline: no request leaves the page, so no outside scripts, styles, fonts, images (data: URLs work) or links. Draw charts with SVG or canvas.
+Never copy numbers or rows into the HTML. Name the queries in \`data\`; our server runs them each time the page is opened and the page's script reads the rows. Everything has to be inline: no request leaves the page, so no outside scripts, styles, fonts, images (data: URLs work) or links other than to an #id. Draw charts with SVG or canvas. The page runs in a sandbox: no inline handlers (onclick="…" does nothing, assign element.onclick or use addEventListener in the script), no scripts added later, no localStorage, sessionStorage or cookies, no alert, confirm or prompt, no <form> to submit, no frames.
 
 Your script finds window.oww:
-- oww.data.<name> = { columns: [{ name, label, type, values? }], rows, truncated }. The columns are those of query_data, "id" first. A row is a list of cells: number, text, true/false, ISO date, null, or { label, handle } for a person or record. Hidden fields hold the real value here. Lists and objects are built as in query_data. \`values\` gives the German word for each code in a column. Say so on the page when truncated is true.
+- oww.data.<name> = { columns: [{ name, label, type, values? }], rows, truncated }. The columns are those of query_data, "id" first. A row is a list of cells: number, text, true/false, ISO date, null, or { label, handle } for a person or record. Hidden fields hold the real value here. Lists and objects are built as in query_data. \`values\` gives the German word for each code in a column. truncated is true when rows are missing that you did not leave out with a limit below ${MAX_ROWS}; say so on the page.
 - oww.label(handle): the current name for a handle. Handles you write into the HTML text or the title are replaced by it.
-- oww.select(handles): what is selected right now, at most ${MCP_PAGE_LIMITS.selection}, only handles from the page's data. Outside your page the person gets a button to send it to you; read it with get_selection.
+- oww.select(handles): what is selected right now, at most ${MCP_PAGE_LIMITS.selection}, only handles from the page's data; more or others make the selection invalid. Outside your page the person gets a button to send it to you; read it with get_selection.
 Set values with textContent, never innerHTML.
 
 Example, with data {"overdue": {"collection": "overdue_bills"}}:

@@ -152,7 +152,8 @@ export const mcpQueryHandlers: McpHandlers<McpQueryMethod> = {
     ) {
       throw new HttpsError("invalid-argument", "Diese Auswahl ist ungültig.");
     }
-    await page.ref.update({ selection: [...new Set(handles as string[])] });
+    // Sorted, because an order chosen by the page's script could spell a name.
+    await page.ref.update({ selection: [...new Set(handles as string[])].sort() });
     return { ok: true };
   },
 };

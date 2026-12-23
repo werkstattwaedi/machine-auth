@@ -18,7 +18,8 @@ export function PageFrame({
 }: {
   page: McpPage
   labels: ReadonlyMap<string, string>
-  onSelect: (handles: string[]) => void
+  /** Null for a selection that can't be passed on; the one before is over, too. */
+  onSelect: (handles: string[] | null) => void
 }) {
   const ref = useRef<HTMLIFrameElement>(null)
   const html = useMemo(() => frameDocument(page, labels), [page, labels])
@@ -29,8 +30,7 @@ export function PageFrame({
       // window tells whether it is Claude's page.
       const inner = ref.current?.contentWindow?.[0]
       if (!inner || event.source !== inner) return
-      const handles = selectionFrom(event.data, labels)
-      if (handles) onSelect(handles)
+      if (event.data?.type === "oww:select") onSelect(selectionFrom(event.data, labels))
     }
     window.addEventListener("message", receive)
     return () => window.removeEventListener("message", receive)

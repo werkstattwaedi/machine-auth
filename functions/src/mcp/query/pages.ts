@@ -180,7 +180,10 @@ export async function pageContent(
   const data = byName.map(([name], i): [string, McpPageTable] => {
     const { docs, more, incomplete } = results[i];
     const { columns, rows } = tables[i];
-    const truncated = more || incomplete || shown[i].length < docs.length;
+    // Not at a limit Claude set itself: "the last 10 visits" are complete.
+    const { limit } = queries[i].spec;
+    const chosen = limit !== undefined && limit < MAX_ROWS;
+    const truncated = (more && !chosen) || incomplete || shown[i].length < docs.length;
     if (!queries[i].overdue) return [name, { columns, rows, truncated }];
     return [
       name,

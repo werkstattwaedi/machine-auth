@@ -27,7 +27,7 @@ import { mcpCollections } from "../../src/mcp/entities";
 import type { McpPrincipal } from "../../src/mcp/types";
 import { COLLECTION_NAMES, COLLECTIONS } from "../../src/mcp/query/fields";
 import { mcpQueryHandlers } from "../../src/mcp/query/page_handlers";
-import { prepareQuery, runQuery, type QuerySpec } from "../../src/mcp/query/read";
+import { DEFAULT_ROWS, MAX_ROWS, prepareQuery, runQuery, type QuerySpec } from "../../src/mcp/query/read";
 import { openOwnSession } from "../../src/mcp/query/sessions";
 
 const ORIGIN = "https://mcp.example.test";
@@ -964,12 +964,20 @@ describe("MCP queries (integration)", function () {
       const visits = {
         collection: "visits",
         fields: ["summary", "workshopsVisited", "persons"],
-        limit: 1,
       };
+      // No limit of its own: ours cuts it off.
+      for (let i = 0; i < DEFAULT_ROWS; i++) {
+        await db.doc(`checkouts/more${i}`).set({ status: "closed", created: daysAgo(2) });
+      }
+      const chosen = { ...visits, limit: 1 };
+      const most = { ...visits, limit: MAX_ROWS };
       const lines = { collection: "visit_items", visit: handleOf("checkouts/a") };
-      const saved = await save(session, { data: { visits, lines } });
+      const saved = await save(session, { data: { visits, lines, chosen, most } });
       const { data, sources } = await get(saved.data.page);
       expect(data.visits.truncated).to.equal(true);
+      expect(data.chosen.rows).to.have.length(1);
+      expect(data.chosen.truncated).to.equal(false);
+      expect(data.most.truncated).to.equal(false);
       expect(data.visits.columns.map((c) => c.type)).to.deep.equal([
         "record",
         "object",
@@ -1043,8 +1051,12 @@ describe("MCP queries (integration)", function () {
       expect(await selection()).to.deep.equal({ status: "waiting" });
 
       const [erika, hans] = [handleOf("users/member1"), handleOf("users/member2")];
-      await send(pageId, [erika, hans, erika]);
-      expect(await selection()).to.deep.equal({ handles: [erika, hans] });
+      // In our order: one chosen by the page's script could spell a name.
+      const sorted = [erika, hans].sort();
+      for (const sent of [[...sorted, sorted[0]], [...sorted].reverse()]) {
+        await send(pageId, sent);
+        expect(await selection()).to.deep.equal({ handles: sorted });
+      }
       await send(pageId, [hans]);
       expect(await selection()).to.deep.equal({ handles: [hans] });
 

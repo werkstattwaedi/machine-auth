@@ -56,6 +56,7 @@ vi.mock("@/lib/google", () => connect)
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }))
 vi.mock("sonner", () => ({ toast }))
 
+import { reportRpcError } from "@modules/lib/rpc"
 import { ClaudePage } from "./claude-page"
 import { ConnectPage } from "./connect-page"
 import { ConnectionsPage } from "./connections-page"
@@ -360,7 +361,7 @@ const PAGE: McpPage = {
 
 describe("ClaudePage", () => {
   /** Stands in for the frame that runs Claude's HTML; jsdom loads none. */
-  function fromClaude(container: HTMLElement, handles: string[], source?: Window) {
+  function fromClaude(container: HTMLElement, handles: unknown, source?: Window) {
     const shell = container.querySelector("iframe")!
     const inner = document.body.appendChild(document.createElement("iframe")).contentWindow!
     Object.defineProperty(shell, "contentWindow", { value: { 0: inner }, configurable: true })
@@ -417,6 +418,35 @@ describe("ClaudePage", () => {
     fromClaude(container, [BILL, ANNA])
     expect(screen.getByText("2 ausgewählt")).toBeTruthy()
     expect(button).toHaveProperty("disabled", false)
+  })
+
+  it.each([
+    ["too many", Array(501).fill(BILL)],
+    ["something else", [BILL, "Anna"]],
+  ])("does not go on with the selection before an invalid one (%s)", async (_what, handles) => {
+    server.handlers.mcpGetPage = () => PAGE
+    const { container } = render(<ClaudePage pageId="p1" />)
+    const button = await screen.findByRole("button", { name: "An Claude übergeben" })
+    fromClaude(container, [BILL])
+    expect(button).toHaveProperty("disabled", false)
+    fromClaude(container, handles)
+    expect(screen.getByText(/^Auswahl ungültig/)).toBeTruthy()
+    expect(button).toHaveProperty("disabled", true)
+    fromClaude(container, [ANNA])
+    expect(screen.getByText("1 ausgewählt")).toBeTruthy()
+    expect(button).toHaveProperty("disabled", false)
+  })
+
+  it("says what to do about a page that no longer fits the data", async () => {
+    server.handlers.mcpGetPage = () => {
+      throw Object.assign(new Error("Lass Claude sie neu erstellen."), {
+        code: "functions/failed-precondition",
+      })
+    }
+    render(<ClaudePage pageId="p1" />)
+    expect(await screen.findByRole("heading", { name: /neu erstellen/ })).toBeTruthy()
+    expect(screen.queryByRole("button")).toBeNull()
+    expect(reportRpcError).not.toHaveBeenCalled()
   })
 
   it("offers no button to somebody who can't send", async () => {
