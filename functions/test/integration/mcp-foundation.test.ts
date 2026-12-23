@@ -198,9 +198,9 @@ describe("MCP foundation (integration)", function () {
       created: now,
       expiresAt,
     });
-    await c.views
-      .doc(`${grantId}-v`)
-      .set({ userId, grantRef, sessionRef, content: "{}", created: now, expiresAt });
+    await c.pages
+      .doc(`${grantId}-p`)
+      .set({ userId, grantRef, sessionRef, title: "t", html: "x", queries: "{}", selection: null, created: now, expiresAt });
   }
 
   async function remaining(): Promise<string[]> {
@@ -209,7 +209,7 @@ describe("MCP foundation (integration)", function () {
   }
 
   const all = (grantId: string) =>
-    ["", "-c", "-q", "-s", "-t", "-v"].map((suffix) => `${grantId}${suffix}`);
+    ["", "-c", "-p", "-q", "-s", "-t"].map((suffix) => `${grantId}${suffix}`);
 
   it("ends one grant with its keys and tokens, and leaves the others", async () => {
     await connect("admin1", "g1");

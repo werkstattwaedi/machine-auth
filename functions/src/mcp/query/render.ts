@@ -14,11 +14,16 @@ import {
   getFirestore,
   type DocumentSnapshot,
 } from "firebase-admin/firestore";
-import type { McpTable, McpTextPart } from "@oww/shared";
+import type {
+  McpPageCell,
+  McpPageColumn,
+  McpPageTable,
+  McpTable,
+  McpTextPart,
+} from "@oww/shared";
 import { formatWorkshopDateTime } from "../../util/workshop_timezone";
 import type { Capability, Touched } from "../capabilities";
 import {
-  COLLECTIONS,
   hasOwn,
   ruleAt,
   specOfHandle,
@@ -51,12 +56,13 @@ const SCALAR = {
   flag: "boolean",
 } as const;
 
+const isoDate = (at: Timestamp) => formatWorkshopDateTime(at.toDate(), "yyyy-MM-dd'T'HH:mm:ssXXX");
+
 function formatScalar(value: unknown, rule: FieldRule, style: Style): unknown {
   if (value instanceof Timestamp) {
-    return formatWorkshopDateTime(
-      value.toDate(),
-      style === "page" ? "dd.MM.yyyy HH:mm" : "yyyy-MM-dd'T'HH:mm:ssXXX"
-    );
+    return style === "page"
+      ? formatWorkshopDateTime(value.toDate(), "dd.MM.yyyy HH:mm")
+      : isoDate(value);
   }
   if (style === "claude") return value;
   if (typeof value === "boolean") return value ? "ja" : "nein";
@@ -307,6 +313,18 @@ export async function tableForPage(
 
 // --- Real values, for our own pages only --------------------------------------
 
+/**
+ * Drops characters nobody can see. Some reverse the reading direction and
+ * could make our own values read as something else.
+ */
+export function visible(text: string): string {
+  return text.replace(
+    // eslint-disable-next-line no-control-regex
+    /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g,
+    ""
+  );
+}
+
 /** Throws unless the viewer may read what is touched. */
 export type AccessCheck = (capability: Capability, touched: readonly Touched[]) => void;
 
@@ -343,28 +361,31 @@ function rawText(value: unknown): string {
 const MAX_VALUE_LENGTH = 2000;
 const GONE = "(nicht mehr vorhanden)";
 
-function realValue(target: HandleTarget, doc: DocumentSnapshot): string {
-  if (!doc.exists) return GONE;
-  if (target.type !== "value") return specOfHandle(target.type).title(doc.data()!);
-  const value = target.field.reduce<unknown>(
+/** The hidden value a handle points at, as it is stored now. */
+function hiddenValue(target: Extract<HandleTarget, { type: "value" }>, doc: DocumentSnapshot) {
+  return target.field.reduce<unknown>(
     (at, key) =>
       (Array.isArray(at) || isPlainMap(at)) && hasOwn(at, key)
         ? (at as unknown as FieldData)[key]
         : undefined,
     doc.data()
   );
-  return rawText(value).slice(0, MAX_VALUE_LENGTH);
+}
+
+function realValue(target: HandleTarget, doc: DocumentSnapshot): string {
+  if (!doc.exists) return GONE;
+  if (target.type !== "value") return specOfHandle(target.type).title(doc.data()!);
+  return rawText(hiddenValue(target, doc)).slice(0, MAX_VALUE_LENGTH);
 }
 
 const GET_ALL_LIMIT = 300;
 
-/** Replaces every handle in the texts with its current value. */
-export async function resolveTexts(
-  texts: readonly string[],
-  codec: HandleCodec,
-  check: AccessCheck
-): Promise<McpTextPart[][]> {
-  const targets = targetsIn(texts, codec);
+/** The records some handles lead to, once the viewer may read them all. */
+async function loadRecords(
+  targets: ReadonlyMap<string, HandleTarget | null>,
+  check: AccessCheck,
+  known: readonly DocumentSnapshot[] = []
+): Promise<Map<string, DocumentSnapshot>> {
   const paths = [...new Set([...targets.values()].flatMap((t) => (t ? [t.path] : [])))];
 
   const byCollection = new Map<CollectionSpec, string[]>();
@@ -379,12 +400,23 @@ export async function resolveTexts(
     check(spec.capability, [{ collection: spec.collection, ids }]);
 
   const db = getFirestore();
-  const docs = new Map<string, DocumentSnapshot>();
-  for (let i = 0; i < paths.length; i += GET_ALL_LIMIT) {
-    const refs = paths.slice(i, i + GET_ALL_LIMIT).map((path) => db.doc(path));
+  const docs = new Map(known.map((doc) => [doc.ref.path, doc]));
+  const missing = paths.filter((path) => !docs.has(path));
+  for (let i = 0; i < missing.length; i += GET_ALL_LIMIT) {
+    const refs = missing.slice(i, i + GET_ALL_LIMIT).map((path) => db.doc(path));
     for (const doc of await db.getAll(...refs)) docs.set(doc.ref.path, doc);
   }
+  return docs;
+}
 
+/** Replaces every handle in the texts with its current value. */
+export async function resolveTexts(
+  texts: readonly string[],
+  codec: HandleCodec,
+  check: AccessCheck
+): Promise<McpTextPart[][]> {
+  const targets = targetsIn(texts, codec);
+  const docs = await loadRecords(targets, check);
   return texts.map((text) => {
     const parts: McpTextPart[] = [];
     let from = 0;
@@ -398,6 +430,96 @@ export async function resolveTexts(
     if (from < text.length) parts.push({ text: text.slice(from) });
     return parts;
   });
+}
+
+// --- Data for pages by Claude ------------------------------------------------
+
+/** The current label of every handle in the texts that opens. */
+export async function currentLabels(
+  texts: readonly string[],
+  codec: HandleCodec,
+  check: AccessCheck
+): Promise<Record<string, string>> {
+  const targets = targetsIn(texts, codec);
+  const docs = await loadRecords(targets, check);
+  return Object.fromEntries(
+    [...targets].flatMap(([handle, target]) =>
+      target ? [[handle, realValue(target, docs.get(target.path)!)]] : []
+    )
+  );
+}
+
+function typeOf(spec: CollectionSpec, field: string): Pick<McpPageColumn, "type" | "values"> {
+  const rule = field === "id" ? undefined : ruleAt(spec, field);
+  if (field === "id") return { type: "record" };
+  if (!rule) return { type: "hidden" };
+  if (rule === "list") return { type: "list" };
+  const values = "values" in rule && rule.values ? { values: rule.values } : {};
+  if (rule.kind === "idMap" || ("list" in rule && rule.list)) return { type: "list", ...values };
+  switch (rule.kind) {
+    case "ref":
+    case "id":
+      return { type: "record" };
+    case "map":
+      return { type: "object" };
+    default:
+      return { type: rule.type === "flag" ? "boolean" : rule.type, ...values };
+  }
+}
+
+/** Every text in an encoded value; a handle is always a text of its own. */
+function textsOf(value: unknown): string[] {
+  if (typeof value === "string") return [value];
+  return typeof value === "object" && value !== null ? Object.values(value).flatMap(textsOf) : [];
+}
+
+/**
+ * Rows with real values, as data for a script: what Claude gets from
+ * `query_data`, with a name next to each record's handle and the value itself
+ * in place of any other handle.
+ */
+export async function tablesForPage(
+  results: readonly { query: PreparedQuery; docs: readonly DocumentSnapshot[] }[],
+  codec: HandleCodec,
+  check: AccessCheck,
+  nowMs: number
+): Promise<Omit<McpPageTable, "truncated">[]> {
+  const encoded = results.map(({ query, docs }) => {
+    const columns = columnsOf(query, docs);
+    return { query, columns, rows: rowsForClaude(query, docs, columns, codec, nowMs) };
+  });
+  const targets = new Map<string, HandleTarget>();
+  for (const text of new Set(encoded.flatMap(({ rows }) => textsOf(rows)))) {
+    const target = codec.open(text);
+    if (target) targets.set(text, target);
+  }
+  const known = results.flatMap(({ docs }) => docs);
+  const records = await loadRecords(targets, check, known);
+
+  const real = (value: unknown): McpPageCell => {
+    if (Array.isArray(value)) return value.map(real);
+    if (isPlainMap(value)) {
+      return Object.fromEntries(Object.entries(value).map(([key, part]) => [key, real(part)]));
+    }
+    const target = typeof value === "string" ? targets.get(value) : undefined;
+    if (!target) return value as McpPageCell;
+    const doc = records.get(target.path)!;
+    if (target.type !== "value") return { label: realValue(target, doc), handle: value as string };
+    const hidden = hiddenValue(target, doc);
+    if (isEmpty(hidden)) return null;
+    if (typeof hidden === "number" || typeof hidden === "boolean") return hidden;
+    if (hidden instanceof Timestamp) return isoDate(hidden);
+    // One text also for a value with parts: Claude cannot know which it has.
+    return rawText(hidden).slice(0, MAX_VALUE_LENGTH);
+  };
+  return encoded.map(({ query, columns, rows }) => ({
+    columns: columns.map(({ field, label }) => ({
+      name: field,
+      label,
+      ...typeOf(query.spec, field),
+    })),
+    rows: rows.map((row) => row.map(real)),
+  }));
 }
 
 // --- What a query reads, in words ----------------------------------------------
@@ -414,17 +536,28 @@ const OP_WORDS: Record<FilterSpec["op"], string> = {
   not_empty: "ist nicht leer",
 };
 
+interface QueryToDescribe {
+  query: QuerySpec;
+  prepared: PreparedQuery;
+  /** The field a person fills in, if there is one. */
+  blankField?: string;
+}
+
 /**
- * German description of a query for the person who fills in the blank. Made
- * from the query itself, not from Claude's words, so it cannot be dressed up.
+ * German descriptions of queries for the person who sees their results. Made
+ * from the query itself, not from Claude's words, so they cannot be dressed up.
  */
-export async function describeQuery(
-  query: QuerySpec,
-  q: PreparedQuery,
-  blankField: string,
+export async function describeQueries(
+  queries: readonly QueryToDescribe[],
   codec: HandleCodec,
   check: AccessCheck
-): Promise<string> {
+): Promise<string[]> {
+  const texts = await resolveTexts(queries.map(inWords), codec, check);
+  return texts.map((parts) => parts.map((p) => p.text).join(""));
+}
+
+/** With handles still in it. */
+function inWords({ query, prepared: q, blankField }: QueryToDescribe): string {
   const label = (field: string) => {
     const rule = field === "id" ? undefined : ruleAt(q.spec, field);
     return typeof rule === "object" ? rule.label : (HIDDEN_LABELS[field] ?? field);
@@ -434,7 +567,7 @@ export async function describeQuery(
     const values = typeof rule === "object" && "values" in rule ? rule.values : undefined;
     if (typeof value === "boolean") return value ? "ja" : "nein";
     // Quoted: this is Claude's wording inside ours.
-    return values?.[String(value)] ?? (typeof value === "string" ? `«${value}»` : String(value));
+    return values?.[String(value)] ?? (typeof value === "string" ? `«${visible(value)}»` : String(value));
   };
   const conditions = (query.filters ?? []).map(({ field, op, value }) => {
     const wanted = value === undefined ? [] : Array.isArray(value) ? value : [value];
@@ -442,7 +575,11 @@ export async function describeQuery(
       .filter(Boolean)
       .join(" ");
   });
-  const person = blankField === "id" ? "Person" : label(blankField);
+  if (query.visit) conditions.unshift(`Besuch ist «${query.visit}»`);
+  if (blankField) {
+    const person = blankField === "id" ? "Person" : label(blankField);
+    conditions.unshift(`${person} ist die gewählte Person`);
+  }
   const columns =
     q.fields === "*"
       ? "alle Felder"
@@ -451,11 +588,9 @@ export async function describeQuery(
           .map((c) => c.label)
           .join(", ");
   const text = [
-    `${q.spec === COLLECTIONS.visit_items ? "Positionen eines Besuchs" : q.spec.label}: ` +
-      [`${person} ist die gewählte Person`, ...conditions].join("; "),
+    [q.spec.label, conditions.join("; ")].filter(Boolean).join(": "),
     `Angezeigt: ${columns}`,
     `Höchstens ${q.limit} Zeilen`,
   ].join(". ");
-  const [parts] = await resolveTexts([`${text}.`], codec, check);
-  return parts.map((p) => p.text).join("");
+  return `${text}.`;
 }

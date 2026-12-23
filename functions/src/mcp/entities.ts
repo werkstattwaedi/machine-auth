@@ -115,13 +115,18 @@ export interface McpQueryEntity {
   expiresAt: Timestamp;
 }
 
-/** `mcpViews/{viewId}`: a saved page; its values are handles. */
-export interface McpViewEntity {
+/** `mcpPages/{pageId}`: a page by Claude. The data it shows is never stored. */
+export interface McpPageEntity {
   userId: DocumentReference;
   grantRef: DocumentReference;
   sessionRef: DocumentReference;
-  /** JSON, as for `McpQueryEntity.definition`. */
-  content: string;
+  title: string;
+  /** As Claude wrote it; only the web app's sandboxed frame may render it. */
+  html: string;
+  /** Name → query as JSON, as for `McpQueryEntity.definition`. */
+  queries: string;
+  /** The handles the person sent last; null until then. */
+  selection: string[] | null;
   created: Timestamp;
   /** The session's. */
   expiresAt: Timestamp;
@@ -134,7 +139,7 @@ export interface McpCollections {
   tokens: CollectionReference<McpTokenEntity>;
   sessions: CollectionReference<McpSessionEntity>;
   queries: CollectionReference<McpQueryEntity>;
-  views: CollectionReference<McpViewEntity>;
+  pages: CollectionReference<McpPageEntity>;
 }
 
 export function mcpCollections(db: Firestore = getFirestore()): McpCollections {
@@ -145,7 +150,7 @@ export function mcpCollections(db: Firestore = getFirestore()): McpCollections {
     tokens: db.collection("mcpTokens"),
     sessions: db.collection("mcpSessions"),
     queries: db.collection("mcpQueries"),
-    views: db.collection("mcpViews"),
+    pages: db.collection("mcpPages"),
   } as McpCollections;
 }
 
