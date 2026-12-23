@@ -23,7 +23,7 @@ import { z } from "zod";
 import { MCP_PAGE_LIMITS, MCP_PAGE_PATHS } from "@oww/shared";
 import { formatWorkshopDateTime } from "../../util/workshop_timezone";
 import { AccessRefusedError, requireCapability, requireToolAccount } from "../capabilities";
-import type { McpToolContext } from "../types";
+import type { McpPrincipal, McpToolContext } from "../types";
 import { PAGE_CARD_META, registerPageCard } from "./card";
 import { ToolInputError } from "./errors";
 import {
@@ -142,27 +142,47 @@ const failure = (text: string): CallToolResult => ({
   isError: true,
 });
 
+/** What the log line of a call says besides the tool. Never a parameter or a value. */
+interface CallNote {
+  collections?: CollectionName[];
+  rows?: number;
+}
+type Note = (more: CallNote) => void;
+
 /**
+ * Wraps the tools of one account. Each call leaves one line in the log.
+ *
  * The SDK would hand the message of any error to Claude, and a database
  * error can name a document. Only our own two kinds may pass.
  */
-function guarded<A>(
-  tool: string,
-  run: (args: A, ctx: ServerContext) => Promise<CallToolResult | InputRequiredResult>
-) {
-  return async (args: A, ctx: ServerContext): Promise<CallToolResult | InputRequiredResult> => {
-    try {
-      return await run(args, ctx);
-    } catch (err) {
-      if (err instanceof ToolInputError) return failure(err.message);
-      if (err instanceof AccessRefusedError) {
-        logger.warn("MCP tool refused", { tool, reason: err.reason });
-        return failure(err.message);
+function guardFor({ uid }: McpPrincipal) {
+  return function guarded<A>(
+    tool: string,
+    run: (args: A, ctx: ServerContext, note: Note) => Promise<CallToolResult | InputRequiredResult>
+  ) {
+    return async (args: A, ctx: ServerContext): Promise<CallToolResult | InputRequiredResult> => {
+      const started = Date.now();
+      const line: CallNote & { tool: string; uid: string } = { tool, uid };
+      const called = (outcome: "ok" | "input_mistake") =>
+        logger.info("MCP tool called", { ...line, outcome, ms: Date.now() - started });
+      try {
+        const result = await run(args, ctx, (more) => Object.assign(line, more));
+        called("ok");
+        return result;
+      } catch (err) {
+        if (err instanceof ToolInputError) {
+          called("input_mistake");
+          return failure(err.message);
+        }
+        if (err instanceof AccessRefusedError) {
+          logger.warn("MCP tool refused", { ...line, reason: err.reason });
+          return failure(err.message);
+        }
+        const { name, code } = err as { name?: unknown; code?: unknown };
+        logger.error("MCP tool failed", { ...line, error: name, code });
+        return failure("Something went wrong on the server. Trying once more is fine.");
       }
-      const { name, code } = err as { name?: unknown; code?: unknown };
-      logger.error("MCP tool failed", { tool, error: name, code });
-      return failure("Something went wrong on the server. Trying once more is fine.");
-    }
+    };
   };
 }
 
@@ -293,6 +313,7 @@ The page disappears with the session.`;
 
 /** Adds the MCP tools to the server of one request. */
 export function registerTools(server: McpServer, { principal, config }: McpToolContext): void {
+  const guarded = guardFor(principal);
   /** The session of a call, or null for a first one. */
   async function given(id: string | undefined): Promise<QuerySession | null> {
     if (id === undefined) return null;
@@ -304,9 +325,10 @@ export function registerTools(server: McpServer, { principal, config }: McpToolC
   /** A query without handles can be checked before a session exists. */
   const NO_HANDLES = { record: () => null, hidden: () => "", open: () => null };
 
-  async function start(id: string | undefined, query: QuerySpec) {
+  async function start(id: string | undefined, query: QuerySpec, note: Note) {
     const existing = await given(id);
     const prepared = prepareQuery(query, existing?.codec ?? NO_HANDLES);
+    note({ collections: [prepared.name] });
     await requireCapability(principal, prepared.spec.capability, prepared.touched);
     return { prepared, s: existing ?? (await startSession(principal)) };
   }
@@ -364,10 +386,15 @@ export function registerTools(server: McpServer, { principal, config }: McpToolC
       inputSchema: z.object({ session, ...queryShape }),
       annotations: READ_ONLY,
     },
-    guarded("query_data", async (args: { session?: string } & Record<string, unknown>) => {
-      const { prepared, s } = await start(args.session, toQuerySpec(args));
-      return json(tableForClaude(prepared, await runQuery(prepared), s));
-    })
+    guarded(
+      "query_data",
+      async (args: { session?: string } & Record<string, unknown>, _ctx, note) => {
+        const { prepared, s } = await start(args.session, toQuerySpec(args), note);
+        const table = tableForClaude(prepared, await runQuery(prepared), s);
+        note({ rows: table.rows.length });
+        return json(table);
+      }
+    )
   );
 
   server.registerTool(
@@ -390,15 +417,19 @@ export function registerTools(server: McpServer, { principal, config }: McpToolC
     },
     guarded(
       "search_catalog",
-      async (args: {
-        session?: string;
-        text?: string;
-        workshop?: string;
-        category?: string;
-        include_inactive?: boolean;
-        fields?: string[];
-        limit?: number;
-      }) => {
+      async (
+        args: {
+          session?: string;
+          text?: string;
+          workshop?: string;
+          category?: string;
+          include_inactive?: boolean;
+          fields?: string[];
+          limit?: number;
+        },
+        _ctx,
+        note
+      ) => {
         const filters: QuerySpec["filters"] = [];
         if (args.workshop)
           filters.push({
@@ -413,12 +444,16 @@ export function registerTools(server: McpServer, { principal, config }: McpToolC
             value: args.category,
           });
         if (!args.include_inactive) filters.push({ field: "active", op: "==", value: true });
-        const { prepared, s } = await start(args.session, {
-          collection: "catalog",
-          filters,
-          fields: args.fields,
-          limit: args.limit,
-        });
+        const { prepared, s } = await start(
+          args.session,
+          {
+            collection: "catalog",
+            filters,
+            fields: args.fields,
+            limit: args.limit,
+          },
+          note
+        );
         const words = (args.text ?? "").toLocaleLowerCase("de").split(/\s+/).filter(Boolean);
         const result = await runQuery(prepared, {
           withoutIndex: true,
@@ -432,7 +467,9 @@ export function registerTools(server: McpServer, { principal, config }: McpToolC
             return words.every((word) => all.includes(word));
           },
         });
-        return json(tableForClaude(prepared, result, s));
+        const table = tableForClaude(prepared, result, s);
+        note({ rows: table.rows.length });
+        return json(table);
       }
     )
   );
@@ -457,45 +494,48 @@ export function registerTools(server: McpServer, { principal, config }: McpToolC
       }),
       annotations: READ_ONLY,
     },
-    guarded("overdue_bills", async (args: { session?: string; created_after?: string }) => {
-      const { prepared, s } = await start(args.session, overdueQuery(args.created_after));
-      const nowMs = Date.now();
-      const result = await runQuery(prepared, { ...OVERDUE_RUN, nowMs });
-      const cents = result.docs.reduce(
-        (sum, doc) => sum + Math.round((doc.get("amount") ?? 0) * 100),
-        0
-      );
-      const { notice, columns, rows } = tableForClaude(prepared, result, s, nowMs);
-      const goOn =
-        result.incomplete &&
-        "INCOMPLETE: count and total only cover part of the bills. " +
-          `Go on with created_after ${continueAt(result.lastRead!)} and add both up.`;
-      return json({
-        session: s.id,
-        ...(goOn || notice ? { notice: goOn || notice } : {}),
-        count: result.docs.length,
-        total_chf: cents / 100,
-        columns,
-        rows,
-      });
-    })
+    guarded(
+      "overdue_bills",
+      async (args: { session?: string; created_after?: string }, _ctx, note) => {
+        const { prepared, s } = await start(args.session, overdueQuery(args.created_after), note);
+        const nowMs = Date.now();
+        const result = await runQuery(prepared, { ...OVERDUE_RUN, nowMs });
+        const cents = result.docs.reduce(
+          (sum, doc) => sum + Math.round((doc.get("amount") ?? 0) * 100),
+          0
+        );
+        const { notice, columns, rows } = tableForClaude(prepared, result, s, nowMs);
+        note({ rows: rows.length });
+        const goOn =
+          result.incomplete &&
+          "INCOMPLETE: count and total only cover part of the bills. " +
+            `Go on with created_after ${continueAt(result.lastRead!)} and add both up.`;
+        return json({
+          session: s.id,
+          ...(goOn || notice ? { notice: goOn || notice } : {}),
+          count: result.docs.length,
+          total_chf: cents / 100,
+          columns,
+          rows,
+        });
+      }
+    )
   );
 
-  async function personQueryResult(queryId: string, waiting: () => CallToolResult) {
+  async function personQueryResult(queryId: string, note: Note, waiting: () => CallToolResult) {
     const query = await loadPersonQuery(queryId, principal.uid);
     if (!query) {
       throw new ToolInputError("This query does not exist or has ended. Prepare it again.");
     }
     const { filledWith, session: s } = query;
     const prepared = preparePersonQuery(query, s, filledWith ?? undefined);
+    note({ collections: [prepared.name] });
     await requireCapability(principal, prepared.spec.capability, prepared.touched);
     if (!filledWith) return waiting();
     const person = s.codec.record(filledWith.path);
-    return json({
-      query: query.id,
-      person,
-      ...tableForClaude(prepared, await runQuery(prepared), s),
-    });
+    const table = tableForClaude(prepared, await runQuery(prepared), s);
+    note({ rows: table.rows.length });
+    return json({ query: query.id, person, ...table });
   }
 
   const linkTo = (queryId: string) => `${config.origin}${MCP_PAGE_PATHS.query(queryId)}`;
@@ -536,7 +576,8 @@ export function registerTools(server: McpServer, { principal, config }: McpToolC
           title: string;
           person_field: string;
         } & Record<string, unknown>,
-        ctx
+        ctx,
+        note
       ) => {
         // Second round of the same call. The state is only the query's id;
         // who may use it is checked like everywhere else, so it needs no seal.
@@ -544,7 +585,7 @@ export function registerTools(server: McpServer, { principal, config }: McpToolC
         if (typeof state === "string") {
           const answer = inputResponse(ctx.mcpReq.inputResponses, "page");
           const accepted = answer.kind === "elicit" && answer.action === "accept";
-          return personQueryResult(state, () =>
+          return personQueryResult(state, note, () =>
             accepted
               ? // Clients may answer as soon as the page opens, so this is normal.
                 json({
@@ -569,6 +610,7 @@ export function registerTools(server: McpServer, { principal, config }: McpToolC
         const check = (codec: QuerySession["codec"]) =>
           preparePersonQuery(definition, { codec } as QuerySession);
         const prepared = check(existing?.codec ?? NO_HANDLES);
+        note({ collections: [prepared.name] });
         await requireCapability(principal, prepared.spec.capability, prepared.touched);
         const s = existing ?? (await startSession(principal));
         const queryId = await savePersonQuery(visible(args.title), definition, s);
@@ -609,8 +651,8 @@ export function registerTools(server: McpServer, { principal, config }: McpToolC
       }),
       annotations: READ_ONLY,
     },
-    guarded("get_person_query", async (args: { query: string }) =>
-      personQueryResult(args.query, () =>
+    guarded("get_person_query", async (args: { query: string }, _ctx, note) =>
+      personQueryResult(args.query, note, () =>
         json({
           status: "waiting",
           query: args.query,
@@ -651,7 +693,7 @@ export function registerTools(server: McpServer, { principal, config }: McpToolC
       annotations: SAVES,
       _meta: PAGE_CARD_META,
     },
-    guarded("save_page", async (args: { session?: string } & PageInput) => {
+    guarded("save_page", async (args: { session?: string } & PageInput, _ctx, note) => {
       await requireToolAccount(principal);
       const existing = await given(args.session);
       const { title, html, data } = args;
@@ -659,6 +701,7 @@ export function registerTools(server: McpServer, { principal, config }: McpToolC
         { title, html, data },
         existing ?? { codec: NO_HANDLES }
       );
+      note({ collections: [...new Set(prepared.map((q) => q.name))] });
       for (const { spec, touched } of prepared) {
         await requireCapability(principal, spec.capability, touched);
       }

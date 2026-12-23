@@ -247,6 +247,16 @@ fields the import owns. If chat editing proves itself on staging, we switch
 once: the database becomes the source, the import is turned off and Excel
 becomes an export. That switch gets its own decision.
 
+**Every tool call leaves a line in the log.** It says which account called
+which tool, on which collections, how many rows came back and how it ended,
+so we can answer who read what if a token is ever misused. It never holds a
+parameter or a value. The log is Cloud Logging, not a collection of ours.
+
+**The request limit counts per account.** Everyone on claude.ai arrives from
+the same few addresses, so a limit per address would let one admin slow down
+the others. On `/mcp` the address only has a wide limit against floods; the
+sign-in endpoints keep the narrow one.
+
 **Rollout.** Staging first, with sign-in, a catalog query, and overdue bills
 with a page. Production starts read-only. Know-how such as the picture style and the copy
 rules goes into a Claude skill, which grants no access.

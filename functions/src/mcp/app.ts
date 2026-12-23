@@ -13,18 +13,28 @@
  */
 
 import express from "express";
-import { rateLimit } from "express-rate-limit";
+import { rateLimit, type Options } from "express-rate-limit";
 import * as logger from "firebase-functions/logger";
 import { mcpConfig, type McpConfig } from "./config";
 import { authenticateBearer } from "./oauth/authenticate";
 import { oauthRouter } from "./oauth/routes";
+import type { McpPrincipal } from "./types";
 
 /** The configuration of the running request, set before any route runs. */
 export function configOf(res: express.Response): McpConfig {
   return res.locals.mcpConfig as McpConfig;
 }
 
-async function handleMcp(req: express.Request, res: express.Response): Promise<void> {
+/** As Express matches "/mcp", which ignores case and a slash at the end. */
+const isMcp = (req: express.Request) => /^\/mcp\/?$/i.test(req.path);
+
+const principalOf = (res: express.Response) => res.locals.mcpPrincipal as McpPrincipal;
+
+async function signIn(
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction
+): Promise<void> {
   const config = configOf(res);
   const principal = await authenticateBearer(req.headers.authorization, config);
   if (!principal) {
@@ -37,9 +47,29 @@ async function handleMcp(req: express.Request, res: express.Response): Promise<v
       .json({ error: "invalid_token" });
     return;
   }
+  res.locals.mcpPrincipal = principal;
+  next();
+}
+
+async function handleMcp(req: express.Request, res: express.Response): Promise<void> {
   // Loaded only now: the SDK would otherwise slow every function's start.
   const { serveMcp } = await import("./server.js");
-  await serveMcp(req, res, { principal, config });
+  await serveMcp(req, res, { principal: principalOf(res), config: configOf(res) });
+}
+
+/**
+ * Requests per minute; each instance counts for itself, so best effort.
+ * A refusal is a 429 with Retry-After.
+ */
+function limited(options: Partial<Options> = {}, factor = 1): express.RequestHandler {
+  return rateLimit({
+    windowMs: 60_000,
+    limit: () => factor * Number(process.env.MCP_RATE_LIMIT ?? 120),
+    standardHeaders: "draft-7",
+    legacyHeaders: false,
+    message: { error: "temporarily_unavailable", error_description: "Too many requests." },
+    ...options,
+  });
 }
 
 export function createMcpApp(): express.Express {
@@ -62,24 +92,31 @@ export function createMcpApp(): express.Express {
     res.locals.mcpConfig = config;
     next();
   });
-  // Per address and instance, so best effort. Generous, because everyone on
-  // claude.ai arrives from the same few addresses of Anthropic.
-  app.use(
-    rateLimit({
-      windowMs: 60_000,
-      limit: () => Number(process.env.MCP_RATE_LIMIT ?? 120),
-      standardHeaders: "draft-7",
-      legacyHeaders: false,
-      message: { error: "temporarily_unavailable", error_description: "Too many requests." },
-    })
-  );
+  // Everyone on claude.ai arrives from the same few addresses of Anthropic, so
+  // for /mcp the address only stops a flood; the account has the real limit.
+  const perAddress = limited();
+  const flood = limited({}, 10);
+  app.use((req, res, next) => (isMcp(req) ? flood : perAddress)(req, res, next));
   app.use(express.json({ limit: "1mb" }));
   app.use(express.urlencoded({ extended: false, limit: "64kb" }));
 
   app.use(oauthRouter);
-  app.all("/mcp", (req, res, next) => {
-    handleMcp(req, res).catch(next);
-  });
+  app.all(
+    "/mcp",
+    (req, res, next) => {
+      signIn(req, res, next).catch(next);
+    },
+    limited({
+      keyGenerator: (_req, res) => principalOf(res).uid,
+      handler: (_req, res, _next, options) => {
+        logger.warn("MCP account over its limit", { uid: principalOf(res).uid });
+        res.status(options.statusCode).json(options.message);
+      },
+    }),
+    (req, res, next) => {
+      handleMcp(req, res).catch(next);
+    }
+  );
 
   app.use((_req: express.Request, res: express.Response) => {
     res.status(404).json({ error: "not_found" });

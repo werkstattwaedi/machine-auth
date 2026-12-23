@@ -175,10 +175,9 @@ describe("MCP OAuth (integration)", function () {
     return match![1];
   }
 
-  async function approvedCode(app: App, scope?: string): Promise<string> {
-    const { redirectUrl } = await call("mcpApproveAuthRequest", {
-      requestId: await authorize(app, scope),
-    });
+  async function approvedCode(app: App, scope?: string, claims?: Claims): Promise<string> {
+    const requestId = await authorize(app, scope);
+    const { redirectUrl } = await call("mcpApproveAuthRequest", { requestId }, claims);
     return new URL(redirectUrl).searchParams.get("code")!;
   }
 
@@ -208,8 +207,8 @@ describe("MCP OAuth (integration)", function () {
     });
   }
 
-  async function connect(app = claude()): Promise<Tokens> {
-    const res = await exchange(app, await approvedCode(app));
+  async function connect(app = claude(), claims?: Claims): Promise<Tokens> {
+    const res = await exchange(app, await approvedCode(app, undefined, claims));
     expect(res.status, JSON.stringify(res.body)).to.equal(200);
     return res.body as Tokens;
   }
@@ -416,7 +415,9 @@ describe("MCP OAuth (integration)", function () {
     });
 
     it("refuses an expired or unknown request", async () => {
-      await c().authRequests.doc(requestId).update({ expiresAt: ago(1000) });
+      await c()
+        .authRequests.doc(requestId)
+        .update({ expiresAt: ago(1000) });
       expect(await approve(admin)).to.equal("expired");
       expect(await refusal(call("mcpGetAuthRequest", { requestId }))).to.equal("expired");
       expect(await refusal(call("mcpDenyAuthRequest", { requestId }))).to.equal("expired");
@@ -556,16 +557,27 @@ describe("MCP OAuth (integration)", function () {
     it("is refused when expired, foreign, misplaced or malformed", async () => {
       const { access_token, refresh_token } = await connect();
       expect(await principal(refresh_token)).to.equal(null);
-      for (const header of [undefined, "", access_token, `Basic ${access_token}`, "Bearer ", "Bearer a b"]) {
+      for (const header of [
+        undefined,
+        "",
+        access_token,
+        `Basic ${access_token}`,
+        "Bearer ",
+        "Bearer a b",
+      ]) {
         expect(await authenticateBearer(header, CONFIG), String(header)).to.equal(null);
       }
       const other = mcpConfigFrom("https://mcp.other.test")!;
       expect(await authenticateBearer(`Bearer ${access_token}`, other)).to.equal(null);
-      const res = await request(createMcpApp()).post("/mcp").auth("nope".repeat(10), { type: "bearer" });
+      const res = await request(createMcpApp())
+        .post("/mcp")
+        .auth("nope".repeat(10), { type: "bearer" });
       expect(res.status).to.equal(401);
       expect(res.headers["www-authenticate"]).to.contain('error="invalid_token"');
 
-      await c().tokens.doc(tokenHash(access_token)).update({ expiresAt: ago(1) });
+      await c()
+        .tokens.doc(tokenHash(access_token))
+        .update({ expiresAt: ago(1) });
       expect(await principal(access_token)).to.equal(null);
     });
 
@@ -654,7 +666,9 @@ describe("MCP OAuth (integration)", function () {
     const client_id = CLAUDE.clientId;
     const { access_token, refresh_token } = await connect();
     expect((await post("/oauth/revoke", { client_id, token: "unknown" })).status).to.equal(200);
-    expect((await post("/oauth/revoke", { client_id: "x", token: access_token })).status).to.equal(401);
+    expect((await post("/oauth/revoke", { client_id: "x", token: access_token })).status).to.equal(
+      401
+    );
     expectInvalidGrant(
       await post("/oauth/revoke", { client_id: CLAUDE_CODE.clientId, token: refresh_token })
     );
@@ -668,10 +682,7 @@ describe("MCP OAuth (integration)", function () {
   it("leaves nothing usable when a renewal meets a disconnect", async () => {
     const { refresh_token } = await connect();
     const grantId = (await onlyGrant()).id;
-    const [res] = await Promise.all([
-      refresh(refresh_token),
-      call("mcpDisconnect", { grantId }),
-    ]);
+    const [res] = await Promise.all([refresh(refresh_token), call("mcpDisconnect", { grantId })]);
     if (res.status === 200) {
       const { access_token, refresh_token: next } = res.body as Tokens;
       expect(await principal(access_token)).to.equal(null);
@@ -720,5 +731,32 @@ describe("MCP OAuth (integration)", function () {
     expect((await session.get()).exists).to.equal(false);
     expect((await call("mcpListConnections", {})).connections).to.deep.equal([]);
     expect(await refusal(call("mcpDisconnect", { grantId: grant.id }))).to.equal("expired");
+  });
+
+  it("limits each account by itself, because all of claude.ai shares an address", async () => {
+    const one = await connect();
+    const two = await connect(claude(), await account("admin2", ["admin"]));
+    process.env.MCP_RATE_LIMIT = "2";
+    const app = createMcpApp();
+    const ask = (token: string) =>
+      request(app)
+        .post("/mcp")
+        .set("X-Forwarded-For", "192.0.2.1")
+        .set("Authorization", `Bearer ${token}`)
+        .set("Accept", "application/json, text/event-stream")
+        .send({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+
+    expect((await ask(one.access_token)).status).to.not.equal(429);
+    expect((await ask(one.access_token)).status).to.not.equal(429);
+    const refused = await ask(one.access_token);
+    expect(refused.status).to.equal(429);
+    expect(Number(refused.headers["retry-after"])).to.be.within(1, 60);
+    expect((await ask(two.access_token)).status).to.not.equal(429);
+
+    // Calls without a valid token meet the wide limit of the address.
+    const statuses: number[] = [];
+    for (let i = 0; i < 20; i++) statuses.push((await ask("x".repeat(30))).status);
+    expect(statuses[0]).to.equal(401);
+    expect(statuses[statuses.length - 1]).to.equal(429);
   });
 });
