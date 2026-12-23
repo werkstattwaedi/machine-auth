@@ -427,6 +427,18 @@ describe("MCP changes (integration)", function () {
     expect(result.text).to.contain("Pass the session");
   });
 
+  it("has to be prepared again if a deploy has changed the fields since", async () => {
+    const { of, session } = await handles("greeting_rules");
+    const { data } = await propose(
+      [{ op: "set_greeting", greeting: of.Alltag, active: false }],
+      session
+    );
+    const ref = mcpCollections(db).changes.doc(data.change);
+    const [operation] = JSON.parse((await ref.get()).data()!.operations!);
+    await ref.update({ operations: JSON.stringify([{ ...operation, shape: "old" }]) });
+    expect((await rejected(load(data.change))).code).to.equal("failed-precondition");
+  });
+
   it("is not applied once its connection is revoked, whatever was left behind", async () => {
     const { of, session } = await handles("greeting_rules");
     const { data } = await propose([{ op: "remove_greeting", greeting: of.Samstag }], session);

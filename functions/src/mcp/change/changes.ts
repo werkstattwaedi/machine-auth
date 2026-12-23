@@ -27,6 +27,7 @@ import { saveInSession, type QuerySession } from "../query/sessions";
 import { Draft, revert } from "./draft";
 import { OPERATIONS, isOperation } from "./operations";
 import { PlanRefusal, say } from "./phrase";
+import { shapeOf } from "./schema";
 import {
   beginAreas,
   plainJson,
@@ -48,7 +49,7 @@ export interface OpenChange {
   data: McpChangeEntity;
 }
 
-/** Expired, or a deploy has removed one of its operations. */
+/** Expired, or a deploy has changed or removed one of its operations. */
 export class ChangeUnusableError extends Error {
   constructor(readonly reason: "expired" | "outdated" | "status") {
     super("The change can no longer be used");
@@ -84,7 +85,11 @@ const parse = (data: McpChangeEntity): PlannedOperation[] =>
 /** The operations a change consists of, whatever became of it. */
 export function operationsOf(data: McpChangeEntity): string[] {
   const names = (data.applied ?? parse(data)).map(({ op }) => op);
-  if (!names.every(isOperation)) throw new ChangeUnusableError("outdated");
+  // To apply one, its fields must be the same, too. To undo one, they don't matter.
+  const usable = data.applied
+    ? names.every(isOperation)
+    : parse(data).every(({ op, shape }) => isOperation(op) && shape === shapeOf(OPERATIONS[op]));
+  if (!usable) throw new ChangeUnusableError("outdated");
   return names;
 }
 

@@ -33,6 +33,7 @@ import { AREA_NAMES, type StoredRef } from "./operation";
 import { AREAS, OPERATIONS, isOperation } from "./operations";
 import type { Phrase } from "./phrase";
 import type { PlannedOperation } from "./run";
+import { fieldsOf, shapeOf } from "./schema";
 
 const LABEL = /^[A-Za-z][A-Za-z0-9_-]{0,39}$/;
 
@@ -97,7 +98,12 @@ function checkOperations(
         mistakes.push(`${at}.${key}: ${err.message}`);
       }
     }
-    return { op, ...(typeof as === "string" ? { as } : {}), input: checked };
+    return {
+      op,
+      shape: shapeOf(OPERATIONS[op]),
+      ...(typeof as === "string" ? { as } : {}),
+      input: checked,
+    };
   });
   if (mistakes.length > 0) throw new ToolInputError(mistakes.slice(0, 20).join("\n"));
   return operations as PlannedOperation[];
@@ -141,8 +147,7 @@ export function registerChangeTools(
                   .filter((op) => op.area === name)
                   .map((op) => {
                     if (!area) return op.name;
-                    const { $schema: _, ...fields } = z.toJSONSchema(op.input, { io: "input" });
-                    return { op: op.name, description: op.description, fields };
+                    return { op: op.name, description: op.description, fields: fieldsOf(op) };
                   }),
               },
             ])

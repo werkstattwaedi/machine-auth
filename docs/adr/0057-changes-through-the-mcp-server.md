@@ -46,6 +46,13 @@ rules that could go out of date, and what the page showed is what happens.
 - What must hold for a whole area after any change is checked once per area, also
   on undo.
 
+**The fields may change with any deploy.** Claude's three tools stay the same;
+the operations and their fields come from `describe_changes`, which it reads in
+every chat. So no version has to be kept alive. A change that was prepared before
+its fields changed can't be applied any more and has to be prepared again; undo
+doesn't need them. [`docs/mcp-changes.md`](../mcp-changes.md) is generated from the
+code and a test keeps it current, so that a review sees every change of the schema.
+
 **What there is so far:**
 
 | Area | Operations |

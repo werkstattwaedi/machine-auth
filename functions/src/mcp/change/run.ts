@@ -24,6 +24,8 @@ import { PlanRefusal, refuse, say, type Phrase } from "./phrase";
 /** An operation as it is stored: checked, with real references. */
 export interface PlannedOperation {
   op: string;
+  /** Of its fields when it was proposed (`shapeOf`): a deploy may change them. */
+  shape: string;
   /** Label under which later operations name the record it creates. */
   as?: string;
   input: Record<string, unknown>;
