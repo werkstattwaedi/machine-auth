@@ -162,7 +162,7 @@ const setPersonPermissions = operation({
         : "Berechtigung entziehen",
   input: z.strictObject({
     people,
-    grant: permissions.optional(),
+    grant: permissions.optional().describe("At least one of grant and revoke."),
     revoke: permissions.optional(),
   }),
   async plan(ctx, { people: who, grant = [], revoke = [] }) {

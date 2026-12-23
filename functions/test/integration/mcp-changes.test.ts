@@ -188,7 +188,7 @@ describe("MCP changes (integration)", function () {
     const { data } = await propose(
       [
         { op: "set_greeting_picture", as: "sun", name: "Sonne", svg: SVG },
-        { op: "set_greeting", greeting: of.Samstag, rank: 6, picture: { new: "sun" } },
+        { op: "set_greeting", greeting: of.Samstag, rank: 6, illustration: { new: "sun" } },
         {
           op: "set_greeting",
           name: "Abend",
@@ -249,7 +249,7 @@ describe("MCP changes (integration)", function () {
     const { data } = await propose(
       [
         { op: "set_greeting_picture", as: "sun", name: "Sonne", svg: SVG },
-        { op: "set_greeting", greeting: of.Samstag, picture: { new: "sun" } },
+        { op: "set_greeting", greeting: of.Samstag, illustration: { new: "sun" } },
         { op: "set_greeting", greeting: of.Alltag, active: false },
       ],
       session
@@ -368,7 +368,7 @@ describe("MCP changes (integration)", function () {
     // An earlier operation can free the picture.
     const freed = await propose(
       [
-        { op: "set_greeting", greeting: of.Alltag, picture: null },
+        { op: "set_greeting", greeting: of.Alltag, illustration: null },
         { op: "remove_greeting_picture", picture: pictures.of["Säge"] },
       ],
       session
@@ -412,7 +412,7 @@ describe("MCP changes (integration)", function () {
     // The picture is what they saw, though the greeting's own record is the same.
     const pictures = await handles("greeting_illustrations", session);
     const other = await propose(
-      [{ op: "set_greeting", greeting: of.Samstag, picture: pictures.of["Säge"] }],
+      [{ op: "set_greeting", greeting: of.Samstag, illustration: pictures.of["Säge"] }],
       session
     );
     const page = await load(other.data.change);

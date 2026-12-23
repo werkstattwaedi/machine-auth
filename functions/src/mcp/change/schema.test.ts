@@ -5,8 +5,8 @@ import { expect } from "chai";
 import { readFileSync, writeFileSync } from "fs";
 import { resolve } from "path";
 import { z } from "zod";
-import { AREAS, OPERATIONS } from "./operations";
-import { operationsDocument, shapeOf } from "./schema";
+import { AREAS, OPERATIONS, isOperation } from "./operations";
+import { EXAMPLE, operationsDocument, shapeOf } from "./schema";
 
 const DOCUMENT = resolve(process.cwd(), "../docs/mcp-changes.md");
 
@@ -17,6 +17,13 @@ describe("schema of the operations", () => {
     expect(readFileSync(DOCUMENT, "utf8"), "run `npm run mcp:schema` in functions/").to.equal(
       current
     );
+  });
+
+  it("comes with an example that fits it", () => {
+    for (const { op, as: _, ...input } of EXAMPLE.operations as Record<string, unknown>[]) {
+      if (typeof op !== "string" || !isOperation(op)) throw new Error(`no operation ${String(op)}`);
+      expect(OPERATIONS[op].input.safeParse(input).success, op).to.equal(true);
+    }
   });
 
   it("has a shape that follows the fields, not their wording", () => {

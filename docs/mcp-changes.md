@@ -6,6 +6,31 @@ The operations of the MCP server ([ADR-0057](adr/0057-changes-through-the-mcp-se
 
 `Handle` is the encrypted id of a record from a query, or `{"new": label}` for one that the same change creates. `?` marks what may be left out.
 
+One change is one call of `propose_changes`. Its operations run in order; `as` gives a record that one of them creates a label for the later ones:
+
+```json
+{
+  "session": "from describe_data",
+  "title": "Kreissäge nur noch mit Einführung",
+  "operations": [
+    {
+      "op": "set_permission",
+      "as": "saw",
+      "name": "Kreissäge"
+    },
+    {
+      "op": "set_machine",
+      "machine": "machine/7k2f…",
+      "requiredPermission": [
+        {
+          "new": "saw"
+        }
+      ]
+    }
+  ]
+}
+```
+
 ## greetings
 
 What a person sees on the kiosk after holding their badge to it. Read the greetings with query_data from greeting_rules and the pictures from greeting_illustrations. Titles are in Swiss German, the rest in German without ß. A change shows from the next badge on. Conditions: situation, dayNumber, date, weekday, hour, weather, topWorkshop; there is no year, so a greeting for one occasion has to be switched off again.
@@ -49,11 +74,11 @@ Needs `greetings.write`.
       to: string
     } | {
       kind: "nthWeekday"
-      // whole number
+      // 2 = the second one in the month — whole number, 1 to 5
       nth: number
-      // whole number
+      // 1 = Monday — whole number, 1 to 7
       weekday: number
-      // whole number
+      // whole number, 1 to 12
       month: number
     }
     // 1 = Monday … 7 = Sunday
@@ -70,7 +95,7 @@ Needs `greetings.write`.
     topWorkshop?: "holz" | "metall" | "textil" | "keramik" | "schmuck" | "glas" | "stein" | "malen" | "makerspace" | "diverses"
   }
   // a greeting_illustrations record
-  picture?: Handle | null
+  illustration?: Handle | null
   // All texts of the greeting; the list replaces the old one. A person sees one of them, another one on the next day.
   texts?: {
     title: string
@@ -100,7 +125,7 @@ Needs `greetings.write`.
 
 ### set_greeting_picture
 
-Adds a picture (without `picture`; needs name and svg) or changes one. It stands to the right of the text on a wall in the colour `tint`. The SVG needs xmlns="http://www.w3.org/2000/svg" and viewBox="0 0 320 240", at most 100 KB, without scripts or anything from outside; text {n} becomes the day number.
+Adds a picture (without `picture`; needs name and svg) or changes one. It stands to the right of the text on a wall in the colour `tint`. The SVG needs xmlns="http://www.w3.org/2000/svg" and viewBox="0 0 320 240", without scripts or anything from outside; text {n} becomes the day number.
 
 Needs `greetings.write`.
 
@@ -111,7 +136,7 @@ Needs `greetings.write`.
   name?: string
   // #rrggbb; #f6edd8 if left out.
   tint?: string
-  // up to 500000 characters
+  // What is left after cleaning may have 100 KB; editors leave a lot behind. — up to 500000 characters
   svg?: string
 }
 ```
@@ -227,7 +252,7 @@ Needs `people.write`.
 {
   // 1 to 100 entries
   people: Handle[]
-  // 1 to 20 entries
+  // At least one of grant and revoke. — 1 to 20 entries
   grant?: Handle[]
   // 1 to 20 entries
   revoke?: Handle[]

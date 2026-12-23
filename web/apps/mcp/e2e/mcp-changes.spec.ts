@@ -60,7 +60,7 @@ test.describe("Changes by Claude", () => {
             op: "set_greeting",
             greeting: saturday,
             when: { weekday: [6, 7] },
-            picture: { new: "sun" },
+            illustration: { new: "sun" },
             texts: [
               { title: "Schöns Wuchenänd!", line: "Viel Spass beim Werken." },
               { title: "Hoi {name}!", line: "Schön, bisch da." },

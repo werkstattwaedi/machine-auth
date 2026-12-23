@@ -99,6 +99,20 @@ function objectOf(schema: Json, indent: string): string {
   return lines.length > 0 ? `{\n${lines.join("\n")}\n${indent}}` : "{}";
 }
 
+/** Exported so that a test keeps it valid. */
+export const EXAMPLE = {
+  session: "from describe_data",
+  title: "Kreissäge nur noch mit Einführung",
+  operations: [
+    { op: "set_permission", as: "saw", name: "Kreissäge" },
+    {
+      op: "set_machine",
+      machine: "machine/7k2f…",
+      requiredPermission: [{ new: "saw" }],
+    },
+  ],
+};
+
 /** docs/mcp-changes.md */
 export function operationsDocument(
   areas: Readonly<Record<AreaName, Area>>,
@@ -125,6 +139,9 @@ export function operationsDocument(
         "as Claude gets them from `describe_changes`. The descriptions are written for Claude.",
       '`Handle` is the encrypted id of a record from a query, or `{"new": label}` for one that the ' +
         "same change creates. `?` marks what may be left out.",
+      "One change is one call of `propose_changes`. Its operations run in order; `as` gives a record " +
+        "that one of them creates a label for the later ones:",
+      "```json\n" + JSON.stringify(EXAMPLE, null, 2) + "\n```",
       ...sections,
       "",
     ]

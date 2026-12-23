@@ -59,9 +59,9 @@ const when = z
         z.strictObject({ kind: z.literal("range"), from: monthDay, to: monthDay }),
         z.strictObject({
           kind: z.literal("nthWeekday"),
-          nth: z.int(),
-          weekday: z.int(),
-          month: z.int(),
+          nth: z.int().min(1).max(5).describe("2 = the second one in the month"),
+          weekday: z.int().min(1).max(7).describe("1 = Monday"),
+          month: z.int().min(1).max(12),
         }),
       ])
       .optional()
@@ -182,10 +182,10 @@ const setGreeting = operation({
       .optional()
       .describe("wimpel: with a string of pennants, to celebrate. steps: explains with 3 tiles."),
     when: when.optional(),
-    picture: recordInput("a greeting_illustrations record").nullable().optional(),
+    illustration: recordInput("a greeting_illustrations record").nullable().optional(),
     texts: texts.optional(),
   }),
-  async plan(ctx, { greeting, picture, ...fields }) {
+  async plan(ctx, { greeting, illustration, ...fields }) {
     const existing = greeting === undefined ? null : await ctx.load(greeting, "greeting_rules");
     const all = await ctx.draft.all(rules());
     if (!existing && all.size >= MAX_RULES) {
@@ -198,10 +198,11 @@ const setGreeting = operation({
       validateGreetingRule({
         ...before,
         ...fields,
-        ...(picture === undefined
+        ...(illustration === undefined
           ? {}
           : {
-              illustration: picture && (await ctx.load(picture, "greeting_illustrations")).ref.id,
+              illustration:
+                illustration && (await ctx.load(illustration, "greeting_illustrations")).ref.id,
             }),
       })
     );
@@ -265,14 +266,18 @@ const setPicture = operation({
   capability: "greetings.write",
   description:
     "Adds a picture (without `picture`; needs name and svg) or changes one. It stands to the right " +
-    'of the text on a wall in the colour `tint`. The SVG needs xmlns="http://www.w3.org/2000/svg" and viewBox="0 0 320 240", at most 100 KB, ' +
-    "without scripts or anything from outside; text {n} becomes the day number.",
+    'of the text on a wall in the colour `tint`. The SVG needs xmlns="http://www.w3.org/2000/svg" and viewBox="0 0 320 240", without ' +
+    "scripts or anything from outside; text {n} becomes the day number.",
   label: ({ picture }) => (picture ? "Bild ändern" : "Neues Bild"),
   input: z.strictObject({
     picture: recordInput("the picture to change").optional(),
     name: z.string().optional(),
     tint: z.string().optional().describe(`#rrggbb; ${DEFAULT_GREETING_TINT} if left out.`),
-    svg: z.string().max(500_000).optional(),
+    svg: z
+      .string()
+      .max(500_000)
+      .optional()
+      .describe("What is left after cleaning may have 100 KB; editors leave a lot behind."),
   }),
   async plan(ctx, { picture, name, tint, svg }) {
     const existing =
