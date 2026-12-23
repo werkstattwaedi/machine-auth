@@ -45,6 +45,7 @@ import { statsSubjectSalt } from "../privacy/subject_key";
 import { auditIdentityHandler } from "./identity-audit";
 import { syncUsageGroupsHandler } from "../usage_groups/sync_usage_groups";
 import { mcpOauthHandlers } from "../mcp/oauth/page_handlers";
+import { mcpChangeHandlers } from "../mcp/change/page_handlers";
 import { mcpQueryHandlers } from "../mcp/query/page_handlers";
 
 const HANDLERS: Record<string, RpcHandler> = {
@@ -88,6 +89,7 @@ const HANDLERS: Record<string, RpcHandler> = {
   // the approval mail needs the Resend key this function already holds.
   ...mcpOauthHandlers,
   ...mcpQueryHandlers,
+  ...mcpChangeHandlers,
 };
 
 export const authCall = onCall(

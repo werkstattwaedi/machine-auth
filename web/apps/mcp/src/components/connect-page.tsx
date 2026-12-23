@@ -186,8 +186,10 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
 
 const SCOPES: Record<McpScope, { label: string; hint: string }> = {
   read: {
-    label: "Daten lesen",
-    hint: "Mit deinen Rechten. Namen und Kontaktdaten sieht die App nicht, nur Platzhalter dafür.",
+    label: "Daten lesen, Änderungen vorbereiten",
+    hint:
+      "Mit deinen Rechten. Namen und Kontaktdaten sieht die App nicht, nur Platzhalter dafür. " +
+      "Änderungen wendest nur du an, auf einer Seite von uns.",
   },
   offline_access: {
     label: "30 Tage verbunden bleiben",

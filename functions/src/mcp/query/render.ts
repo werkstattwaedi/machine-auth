@@ -16,7 +16,7 @@ import {
 } from "firebase-admin/firestore";
 import type { McpPageCell, McpPageColumn, McpPageTable, McpTable, McpTextPart } from "@oww/shared";
 import { formatWorkshopDateTime } from "../../util/workshop_timezone";
-import { CAPABILITIES, type Capability, type Touched } from "../capabilities";
+import { READ_CAPABILITIES, type Capability, type Touched } from "../capabilities";
 import {
   COLLECTIONS,
   collectionOf,
@@ -305,7 +305,7 @@ export function openedIn(texts: readonly string[], codec: HandleCodec): Map<stri
 }
 
 /** A stored value of any kind as text. */
-function rawText(value: unknown): string {
+export function rawText(value: unknown): string {
   if (isEmpty(value)) return "–";
   if (value instanceof Timestamp) return formatWorkshopDateTime(value.toDate(), "dd.MM.yyyy HH:mm");
   if (value instanceof DocumentReference) return value.id;
@@ -339,7 +339,7 @@ function hiddenText(value: HiddenValue): string {
  */
 function checkHidden(opened: ReadonlyMap<string, Opened | null>, check: AccessCheck): void {
   if ([...opened.values()].some((o) => o?.type === "hidden")) {
-    for (const capability of CAPABILITIES) check(capability, []);
+    for (const capability of READ_CAPABILITIES) check(capability, []);
   }
 }
 

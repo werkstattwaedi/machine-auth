@@ -21,6 +21,7 @@ import {
   isDocId,
   isLive,
   mcpCollections,
+  type McpChangeEntity,
   type McpGrantEntity,
   type McpQueryEntity,
   type McpSessionEntity,
@@ -129,8 +130,8 @@ export async function startSession(principal: McpPrincipal): Promise<QuerySessio
 
 type Belonging = "userId" | "grantRef" | "sessionRef" | "created" | "expiresAt";
 
-/** Stores a query or a page that lives and dies with its session. */
-export async function saveInSession<T extends McpQueryEntity | McpPageEntity>(
+/** Stores a query, page or proposed change that lives and dies with its session. */
+export async function saveInSession<T extends McpQueryEntity | McpPageEntity | McpChangeEntity>(
   collection: CollectionReference<T>,
   session: QuerySession,
   content: Omit<T, Belonging>

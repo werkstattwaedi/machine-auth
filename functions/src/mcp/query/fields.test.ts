@@ -79,6 +79,8 @@ describe("MCP field lists", () => {
       "catalog",
       "checkouts",
       "checkouts/items",
+      "greeting_illustrations",
+      "greeting_rules",
       "machine",
       "machine_reports",
       "memberships",

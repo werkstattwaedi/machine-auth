@@ -135,6 +135,48 @@ export interface McpPageEntity {
   expiresAt: Timestamp;
 }
 
+/** One write of an applied change, as undo needs it (change/draft.ts). */
+export interface McpStoredWrite {
+  ref: DocumentReference;
+  kind: "create" | "update" | "delete";
+  /** `before` / `after` are missing where the field is. */
+  fields: { path: string[]; before?: unknown; after?: unknown }[];
+}
+
+export interface McpAppliedOperation {
+  /** Its place in the proposal; unticked ones are missing. */
+  index: number;
+  op: string;
+  /** German, e.g. «Gruss ändern». */
+  label: string;
+  /** Sentences; Firestore cannot nest arrays directly. */
+  effects: { parts: (string | DocumentReference)[] }[];
+  writes: McpStoredWrite[];
+}
+
+/** `mcpChanges/{changeId}`: what Claude proposes, and what became of it (ADR-0057). */
+export interface McpChangeEntity {
+  /** Who had it prepared. */
+  userId: DocumentReference;
+  /** Null once applied: undo must outlive the connection. */
+  grantRef: DocumentReference | null;
+  sessionRef: DocumentReference;
+  title: string;
+  status: "proposed" | "applied" | "undone";
+  /** JSON of the checked operations, with real references; null once applied. */
+  operations: string | null;
+  /** The id of the record each operation may create. */
+  newIds: string[];
+  applied: McpAppliedOperation[] | null;
+  appliedBy: DocumentReference | null;
+  appliedAt: Timestamp | null;
+  undoneBy: DocumentReference | null;
+  undoneAt: Timestamp | null;
+  created: Timestamp;
+  /** The session's; once applied, 30 days later. */
+  expiresAt: Timestamp;
+}
+
 export interface McpCollections {
   authRequests: CollectionReference<McpAuthRequestEntity>;
   authCodes: CollectionReference<McpAuthCodeEntity>;
@@ -143,6 +185,7 @@ export interface McpCollections {
   sessions: CollectionReference<McpSessionEntity>;
   queries: CollectionReference<McpQueryEntity>;
   pages: CollectionReference<McpPageEntity>;
+  changes: CollectionReference<McpChangeEntity>;
 }
 
 export function mcpCollections(db: Firestore = getFirestore()): McpCollections {
@@ -154,6 +197,7 @@ export function mcpCollections(db: Firestore = getFirestore()): McpCollections {
     sessions: db.collection("mcpSessions"),
     queries: db.collection("mcpQueries"),
     pages: db.collection("mcpPages"),
+    changes: db.collection("mcpChanges"),
   } as McpCollections;
 }
 

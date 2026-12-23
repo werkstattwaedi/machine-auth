@@ -10,6 +10,8 @@
  * results, with ids and names encrypted.
  */
 
+import type { GreetingLayoutId, GreetingText } from "./greetings"
+
 /**
  * OAuth scopes offered today. `offline_access` is what makes Claude ask for
  * a refresh token; it grants nothing by itself.
@@ -23,6 +25,7 @@ export const MCP_PAGE_PATHS = {
   connections: "/connections",
   query: (queryId: string) => `/queries/${encodeURIComponent(queryId)}`,
   page: (pageId: string) => `/pages/${encodeURIComponent(pageId)}`,
+  change: (changeId: string) => `/changes/${encodeURIComponent(changeId)}`,
 } as const
 
 /**
@@ -177,6 +180,71 @@ export interface McpQueryPageResult {
   table: McpTable
 }
 
+// --- Changes ---------------------------------------------------------------
+
+/** One changed field. Null where there is no value. */
+export interface McpChangeRow {
+  label: string
+  before: string | null
+  after: string | null
+}
+
+export interface McpChangeRecord {
+  title: string
+  kind: "create" | "update" | "delete"
+  rows: McpChangeRow[]
+}
+
+/** What a changed greeting or picture looks like at the kiosk. */
+export type McpChangePreview =
+  | {
+      kind: "greeting"
+      layout: GreetingLayoutId
+      /** With their placeholders. */
+      texts: GreetingText[]
+      dayNumber: number
+      svg: string | null
+      tint: string
+    }
+  | { kind: "picture"; svg: string; tint: string }
+
+export interface McpChangeItem {
+  index: number
+  /** Ours, e.g. «Gruss ändern». */
+  label: string
+  selected: boolean
+  /** Others it builds on: without one of them it can't be selected. */
+  needs: number[]
+  records: McpChangeRecord[]
+  /** What it leads to; also ours. */
+  effects: McpTextPart[][]
+  /** Why it can't be done. */
+  problem: McpTextPart[] | null
+  preview: McpChangePreview | null
+}
+
+/** A change Claude prepared, for the person who decides about it (ADR-0057). */
+export interface McpChange {
+  changeId: string
+  /** By Claude. */
+  title: string
+  status: "proposed" | "applied" | "undone"
+  /** Once applied, only those that were. */
+  items: McpChangeItem[]
+  problems: McpTextPart[][]
+  applicable: boolean
+  /** Goes back with «Anwenden»: names exactly what is shown here. */
+  fingerprint: string | null
+  /** Not applied, because the result is no longer the one that was shown. */
+  outdated?: true
+  appliedBy: string | null
+  appliedAtMs: number | null
+  undoneBy: string | null
+  undoneAtMs: number | null
+  /** Until then it can be applied or, once applied, undone. */
+  expiresAtMs: number
+}
+
 // --- Methods of `authCall` ------------------------------------------------
 
 export interface McpCallables {
@@ -217,6 +285,19 @@ export interface McpCallables {
   mcpSendSelection: {
     request: { pageId: string; handles: string[] }
     response: { ok: true }
+  }
+  /** `skip`: the operations that are not selected. */
+  mcpGetChange: {
+    request: { changeId: string; skip?: number[] }
+    response: McpChange
+  }
+  mcpApplyChange: {
+    request: { changeId: string; skip: number[]; fingerprint: string }
+    response: McpChange
+  }
+  mcpUndoChange: {
+    request: { changeId: string }
+    response: McpChange
   }
 }
 export type McpMethod = keyof McpCallables
