@@ -65,13 +65,29 @@ one and add the person to that family" works in one go.
 - They are computed again on *Anwenden*. If they differ from what was shown, the
   page shows the new ones and asks again.
 
-**How we find the rules.** Not by thinking about use cases, but by going through
-every place that writes the collection (its functions) and every place that
-reads it and then does something (triggers, daily jobs, prices). Each becomes a
-rule or a consequence, and the list stands beside the rules. Tests run every
-existing function and require that the rules allow what it did. A change to a
-job that reads the collection has to update that list; no test can notice a
-forgotten one, so this remains a matter of review.
+**Nothing describes the code; the code itself is asked.** A list of rules beside
+the functions and jobs would soon be out of date. So there is no list:
+
+- *Allowed:* every write to an open collection goes through the one judging
+  function, also those of the admin app, the member's own pages and the daily
+  jobs. A rule that is wrong or missing an allowed step makes that function
+  fail in its own tests, not only for Claude.
+- *Consequences:* what the system will do with a record is decided in one small
+  function without side effects, such as "this membership gets its renewal
+  invoice on 3 March" or "these people get the member price". The daily job and
+  the price calculation use that function to act. The page calls the same one
+  for before and after and shows the difference. When the job changes, so does
+  what the page says.
+- *New code can't go around it:* only the collection's own module may read or
+  write it directly; the rest of the code asks the module. A test in CI fails
+  on a direct access elsewhere.
+- A job that finds its records with a query decides partly in that query. A test
+  lets the real job run day by day over many made-up records and compares what
+  it did with what the function had said.
+
+For greetings this is already so: the kiosk, the editor and the server share the
+rules and the choice of a greeting. For memberships it means restructuring the
+existing code first, without changing what it does.
 
 **One page of ours shows and applies every change.** It lists each record with
 its real name and every changed field, before and after. It knows only the field
@@ -128,11 +144,11 @@ model holds; then `oww.propose`; actions when a case needs one.
 - The person sees every change in the same form, with what it leads to.
 
 **Cons:**
-- Rules that today are spread over single functions have to be written as rules
-  about a record. For memberships that is real work, and the more important part
-  of it.
-- A consequence nobody wrote down is not shown. The before and after of each
-  field still is.
+- Opening a collection means restructuring the code around it. For memberships
+  that is real work, and the more important part of it.
+- New behaviour inside the collection's own module can still be written past the
+  shared function. That is one place to look at in a review, not the whole code.
+  The before and after of each field is always shown.
 - A batch is limited by what one transaction can hold and a person can review.
   We start with 200 records.
 - A change that is valid but wrong is only caught by the person who reads it.
@@ -142,6 +158,8 @@ model holds; then `oww.propose`; actions when a case needs one.
 - **A list of the existing admin functions, callable by name** — rejected as the
   main way. It is quick to build, but only covers what somebody foresaw, and
   each function shows its effect differently. It remains for real actions.
+- **A written list of rules and consequences** — rejected. It is quicker to start
+  with, but nothing notices when a job changes and the list doesn't.
 - **Free writes to any field** — rejected. The rules live in our functions, not
   in the database, so nothing would stop an invalid record.
 - **Scripts by Claude that run on our server** — rejected. They would cover
