@@ -8,9 +8,9 @@ import { describe, expect, it } from "vitest"
 import type { McpPage } from "@oww/shared"
 import { frameDocument, pageLabels, selectionFrom } from "./document"
 
-const ANNA = "person_AAAAAAAAAAAAAAAAAAAAAAAA"
-const BRUNO = "person_BBBBBBBBBBBBBBBBBBBBBBBB"
-const BILL = "bill_CCCCCCCCCCCCCCCCCCCCCCCC"
+const ANNA = "users/AAAAAAAAAAAAAAAAAAAAAAAA"
+const BRUNO = "users/BBBBBBBBBBBBBBBBBBBBBBBB"
+const BILL = "bills/CCCCCCCCCCCCCCCCCCCCCCCC"
 
 const PAGE: McpPage = {
   pageId: "p1",
@@ -110,7 +110,7 @@ describe("selectionFrom", () => {
   it.each([
     ["a name", ["Anna"]],
     ["a name after a handle", [BILL, "Anna"]],
-    ["a handle of something else", ["bill_DDDDDDDDDDDDDDDDDDDDDDDD"]],
+    ["a handle of something else", ["bills/DDDDDDDDDDDDDDDDDDDDDDDD"]],
     ["a record", [{ handle: BILL, label: "Anna" }]],
     ["a text", BILL],
     ["something like a list", { 0: BILL, length: 1 }],

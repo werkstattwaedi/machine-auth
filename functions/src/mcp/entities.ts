@@ -87,7 +87,7 @@ export interface McpTokenEntity {
   expiresAt: Timestamp;
 }
 
-/** `mcpSessions/{sessionId}`: a query session and the key of its handles. */
+/** `mcpSessions/{sessionId}`: a query session and its key. */
 export interface McpSessionEntity {
   userId: DocumentReference;
   /** Disconnecting the app deletes the session, and with it the key. */

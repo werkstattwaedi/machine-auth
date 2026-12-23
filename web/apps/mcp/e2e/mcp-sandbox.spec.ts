@@ -27,6 +27,7 @@ import {
   WEBRTC,
 } from "./escape-attempts"
 import { connectedToken, savePage } from "./mcp-tool"
+import { OVERDUE_PAGE } from "./overdue-page"
 
 const outside = new Outside()
 let token: string
@@ -208,7 +209,7 @@ test.describe("A page by Claude can't get anything out", () => {
           out.insertAdjacentHTML("beforeend", rows.map((r) => "<li>" + r[person]?.label + "'></li>").join(""))
           document.body.dataset.done = 1
         </script>`
-        const { hits } = await real(render, { overdue: { collection: "overdue_bills" } })
+        const { hits } = await real(render, OVERDUE_PAGE.data)
         expect(hits, hostile).toEqual([])
         const claude = innerFrame(page)
         await expect(claude.locator("body[data-done]"), "it did render").toHaveCount(1)
@@ -273,7 +274,7 @@ test.describe("A page by Claude can't get anything out", () => {
         ok.onclick = () => oww.select([bill, bill])
         document.body.append(done, ok)
       </script>`,
-      { overdue: { collection: "overdue_bills" } },
+      OVERDUE_PAGE.data,
     )
     await expect(innerFrame(page).getByText("sent 17 with a name")).toBeVisible()
     const main = page.getByRole("main")

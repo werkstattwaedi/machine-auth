@@ -4,7 +4,15 @@
 /** A page as Claude may write it: overdue bills by age, as chart and table. */
 export const OVERDUE_PAGE = {
   title: "Überfällige Rechnungen",
-  data: { overdue: { collection: "overdue_bills" } },
+  data: {
+    overdue: {
+      collection: "bills",
+      filters: [{ field: "_synthetic.status", op: "==", value: "overdue" }],
+      sort: { field: "created" },
+      fields: ["_synthetic.number", "amount", "created", "userId", "_synthetic.days_since_issue"],
+      limit: 200,
+    },
+  },
   html: `<!doctype html>
 <html lang="de">
 <head>
@@ -36,9 +44,9 @@ export const OVERDUE_PAGE = {
   const bills = rows.map((r) => ({
     handle: r[col("id")].handle,
     name: r[col("userId")]?.label ?? "–",
-    number: r[col("number")],
+    number: r[col("_synthetic.number")],
     amount: r[col("amount")],
-    days: r[col("days_since_issue")],
+    days: r[col("_synthetic.days_since_issue")],
   }));
 
   const NS = "http://www.w3.org/2000/svg";

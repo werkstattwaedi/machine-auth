@@ -132,7 +132,7 @@ function Page({ page, reload }: { page: McpPage; reload: () => void }) {
 /** Claude's title with the names our server knows, marked as ours. */
 function titleParts(title: string, labels: ReadonlyMap<string, string>): McpTextPart[] {
   return title
-    .split(/([a-z]+_[A-Za-z0-9_-]{20,})/)
+    .split(/(hidden_[\w-]{20,}|[a-z_]+\/[\w-]{20,}(?:\/items\/[\w-]{20,})?)/)
     .filter(Boolean)
     .map((part) => {
       const label = labels.get(part)

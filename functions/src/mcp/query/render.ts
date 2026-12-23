@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * Turns documents into what may be shown (ADR-0055): approved fields as they
- * are, a handle for everything else. Our own pages take the same output and
- * then replace the handles with the current values, so both sides see the
- * same result and there is one gate only.
+ * Turns documents into what may be shown (ADR-0055): plain fields as they
+ * are, ids and hidden fields encrypted in place, and nothing of any other
+ * field. Our own pages take the same output and decrypt it, so both sides
+ * see the same result and there is one gate only.
  */
 
 import {
@@ -14,40 +14,38 @@ import {
   getFirestore,
   type DocumentSnapshot,
 } from "firebase-admin/firestore";
-import type {
-  McpPageCell,
-  McpPageColumn,
-  McpPageTable,
-  McpTable,
-  McpTextPart,
-} from "@oww/shared";
+import type { McpPageCell, McpPageColumn, McpPageTable, McpTable, McpTextPart } from "@oww/shared";
 import { formatWorkshopDateTime } from "../../util/workshop_timezone";
-import type { Capability, Touched } from "../capabilities";
+import { CAPABILITIES, type Capability, type Touched } from "../capabilities";
 import {
+  COLLECTIONS,
+  collectionOf,
   hasOwn,
   ruleAt,
-  specOfHandle,
-  specOfPath,
+  type CollectionName,
   type CollectionSpec,
+  type DerivedRule,
   type FieldData,
   type FieldRule,
+  type FieldRules,
 } from "./fields";
-import { findHandles, type HandleCodec, type HandleTarget } from "./handles";
-import { isEmpty, isPlainMap, type FilterSpec, type PreparedQuery, type QuerySpec } from "./read";
+import { findSealed, type HandleCodec, type HiddenValue, type Opened } from "./handles";
+import {
+  isEmpty,
+  isPlainMap,
+  storedAt,
+  type FilterSpec,
+  type PreparedQuery,
+  type QuerySpec,
+} from "./read";
 
-/** "claude": plain JSON. "page": German text, handles still in it. */
+/** "claude": plain JSON. "page": German text, ids and hidden values still encrypted. */
 type Style = "claude" | "page";
 
 interface Encoder {
   codec: HandleCodec;
   style: Style;
   nowMs: number;
-}
-
-/** Where a value sits, so that a handle can point back to it. */
-interface Place {
-  path: string;
-  field: string[];
 }
 
 const SCALAR = {
@@ -84,94 +82,75 @@ function approvedScalar(value: unknown, rule: FieldRule): unknown {
   return value;
 }
 
-function encodeOne(e: Encoder, value: unknown, rule: FieldRule | undefined, at: Place): unknown {
-  if (isEmpty(value)) return null;
-  if (value instanceof DocumentReference) {
-    return e.codec.record(value.path) ?? e.codec.value(at.path, at.field);
-  }
-  if (rule?.kind === "map" && isPlainMap(value)) return encodeMap(e, value, rule.fields, at);
-  if (rule?.kind === "id" && typeof value === "string" && !value.includes("/")) {
-    const id = e.codec.record(`${specOfHandle(rule.to).collection}/${value}`);
-    if (id) return id;
-  }
-  const shown = rule && approvedScalar(value, rule);
-  return shown === undefined
-    ? e.codec.value(at.path, at.field)
-    : formatScalar(shown, rule!, e.style);
+const MAX_VALUE_LENGTH = 2000;
+
+function hide(e: Encoder, value: unknown): string {
+  if (value instanceof Timestamp) return e.codec.hidden({ date: isoDate(value) });
+  if (typeof value === "number" || typeof value === "boolean") return e.codec.hidden(value);
+  return e.codec.hidden(rawText(value).slice(0, MAX_VALUE_LENGTH));
 }
 
-/**
- * A map with a rule is one our code writes with fixed keys, so its keys may
- * be shown. A map without one is a single handle: its keys can be ids.
- */
-function encodeMap(
-  e: Encoder,
-  map: FieldData,
-  fields: Readonly<Record<string, FieldRule>>,
-  at: Place
-): FieldData {
+/** Without a rule: a plain field holds something it should not. */
+function encodeOne(e: Encoder, value: unknown, rule: FieldRule | undefined): unknown {
+  if (isEmpty(value)) return null;
+  if (rule?.kind === "hidden") return hide(e, value);
+  if (value instanceof DocumentReference) return e.codec.record(value.path) ?? hide(e, value);
+  if (rule?.kind === "map" && isPlainMap(value)) return encodeMap(e, value, rule.fields);
+  if (rule?.kind === "id" && typeof value === "string") {
+    return e.codec.record(`${rule.to}/${value}`) ?? hide(e, value);
+  }
+  const shown = rule && approvedScalar(value, rule);
+  return shown === undefined ? hide(e, value) : formatScalar(shown, rule!, e.style);
+}
+
+/** Only what has a rule: the keys of a map can be data themselves. */
+function encodeMap(e: Encoder, map: FieldData, fields: FieldRules): FieldData {
   return Object.fromEntries(
-    Object.entries(map).map(([key, value]) => {
-      const rule = hasOwn(fields, key) ? fields[key] : undefined;
-      const name = e.style === "page" ? (rule?.label ?? HIDDEN_LABELS[key] ?? key) : key;
-      return [name, encode(e, value, rule, { ...at, field: [...at.field, key] })];
+    Object.entries(fields).flatMap(([key, rule]): [string, unknown][] => {
+      if (rule.kind === "synthetic") {
+        const derived = encodeSynthetic(e, map, rule.fields);
+        return e.style === "page" ? Object.entries(derived) : [[key, derived]];
+      }
+      if (!hasOwn(map, key)) return [];
+      return [[e.style === "page" ? rule.label : key, encode(e, map[key], rule)]];
     })
   );
 }
 
-function encodeDerived(
-  e: Encoder,
-  data: FieldData,
-  rule: Extract<FieldRule, { kind: "derived" }>
-): unknown {
+function encodeDerived(e: Encoder, data: FieldData, rule: DerivedRule): unknown {
   const value = approvedScalar(rule.compute(data, e.nowMs), rule);
   return value === undefined ? null : formatScalar(value, rule, e.style);
 }
 
-/** The computed fields of one entry of an `idMap`. */
-function derivedIn(
+function encodeSynthetic(
   e: Encoder,
-  entry: FieldData,
-  fields: Readonly<Record<string, FieldRule>>
+  data: FieldData,
+  fields: Readonly<Record<string, DerivedRule>>
 ): FieldData {
   return Object.fromEntries(
-    Object.entries(fields).flatMap(([key, rule]) =>
-      rule.kind === "derived"
-        ? [[e.style === "page" ? rule.label : key, encodeDerived(e, entry, rule)]]
-        : []
-    )
+    Object.entries(fields).map(([key, rule]) => [
+      e.style === "page" ? rule.label : key,
+      encodeDerived(e, data, rule),
+    ])
   );
 }
 
-function encode(e: Encoder, value: unknown, rule: FieldRule | undefined, at: Place): unknown {
+function encode(e: Encoder, value: unknown, rule: FieldRule): unknown {
   if (isEmpty(value)) return null;
-  if (rule?.kind === "idMap") {
+  if (rule.kind === "idMap") {
     // Accounts from before #843 hold a list of references instead.
-    if (Array.isArray(value)) {
-      return value.map((v, i) =>
-        encodeOne(e, v, undefined, { ...at, field: [...at.field, `${i}`] })
-      );
-    }
-    if (!isPlainMap(value)) return encodeOne(e, value, undefined, at);
-    return Object.entries(value).map(([id, entry]) => {
-      const place = { ...at, field: [...at.field, id] };
-      const handle =
-        e.codec.record(`${specOfHandle(rule.to).collection}/${id}`) ??
-        e.codec.value(place.path, place.field);
-      const rest = isPlainMap(entry)
-        ? { ...encodeMap(e, entry, rule.fields, place), ...derivedIn(e, entry, rule.fields) }
-        : {};
-      return {
-        [e.style === "page" ? specOfHandle(rule.to).label : "id"]: handle,
-        ...rest,
-      };
-    });
+    if (Array.isArray(value)) return value.map((v) => encodeOne(e, v, undefined));
+    if (!isPlainMap(value)) return encodeOne(e, value, undefined);
+    const entries = Object.entries(value).map(([id, entry]): [string, unknown] => [
+      e.codec.record(`${rule.to}/${id}`) ?? hide(e, id),
+      isPlainMap(entry) ? encodeMap(e, entry, rule.fields) : encodeOne(e, entry, undefined),
+    ]);
+    // Each entry names its record itself, which is enough to read.
+    return e.style === "page" ? entries.map(([, entry]) => entry) : Object.fromEntries(entries);
   }
-  const list = rule && "list" in rule && rule.list;
-  if (list && Array.isArray(value)) {
-    return value.map((v, i) => encodeOne(e, v, rule, { ...at, field: [...at.field, `${i}`] }));
-  }
-  return encodeOne(e, value, list ? undefined : rule, at);
+  const list = "list" in rule && rule.list;
+  if (list && Array.isArray(value)) return value.map((v) => encodeOne(e, v, rule));
+  return encodeOne(e, value, list ? undefined : rule);
 }
 
 function encodeField(
@@ -187,22 +166,11 @@ function encodeField(
     return id;
   }
   const rule = ruleAt(spec, field);
-  if (typeof rule === "object" && rule.kind === "derived") {
-    return encodeDerived(e, data, rule);
-  }
-  // Walks as far as maps go; a list or value on the way is shown as itself.
-  let value: unknown = data;
-  const walked: string[] = [];
-  for (const key of field.split(".")) {
-    if (!isPlainMap(value)) break;
-    value = hasOwn(value, key) ? value[key] : undefined;
-    walked.push(key);
-  }
-  const reached = ruleAt(spec, walked.join("."));
-  return encode(e, value, reached === "list" ? undefined : reached, {
-    path: doc.ref.path,
-    field: walked,
-  });
+  // `prepareQuery` has checked the fields, so this is only the last gate.
+  if (typeof rule !== "object") return null;
+  if (rule.kind === "derived") return encodeDerived(e, data, rule);
+  if (rule.kind === "synthetic") return encodeSynthetic(e, data, rule.fields);
+  return encode(e, storedAt(data, field), rule);
 }
 
 // --- Results ----------------------------------------------------------------
@@ -213,43 +181,34 @@ export interface Column {
   align?: "right";
 }
 
-export function columnsOf(q: PreparedQuery, docs: readonly DocumentSnapshot[]): Column[] {
-  const listed = Object.entries(q.spec.fields);
-  let fields: string[];
-  if (q.fields === "*") {
-    const stored = new Set(docs.flatMap((doc) => Object.keys(doc.data() ?? {})));
-    fields = [...new Set([...listed.map(([name]) => name), ...stored])];
-  } else {
-    fields = q.fields ?? listed.filter(([, rule]) => !rule.extra).map(([name]) => name);
-  }
+const labelOf = (spec: CollectionSpec, field: string): string => {
+  const rule = field === "id" ? undefined : ruleAt(spec, field);
+  return typeof rule === "object" ? rule.label : field === "id" ? "Eintrag" : field;
+};
+
+/** Each computed value is a column of its own, as if one had asked for it. */
+function listedFields(fields: FieldRules, all: boolean): string[] {
+  return Object.entries(fields).flatMap(([name, rule]) => {
+    if (rule.kind === "synthetic") {
+      return listedFields(rule.fields, all).map((part) => `${name}.${part}`);
+    }
+    return all || !rule.extra ? [name] : [];
+  });
+}
+
+export function columnsOf(q: PreparedQuery): Column[] {
+  const fields = Array.isArray(q.fields) ? q.fields : listedFields(q.spec.fields, q.fields === "*");
   return ["id", ...fields].map((field) => {
     const rule = field === "id" ? undefined : ruleAt(q.spec, field);
-    const known = typeof rule === "object" ? rule : undefined;
-    const numeric = known && "type" in known && known.type === "number" && !("list" in known);
+    const numeric =
+      typeof rule === "object" && "type" in rule && rule.type === "number" && !("list" in rule);
     return {
       field,
-      label: known?.label ?? HIDDEN_LABELS[field] ?? field,
+      label: labelOf(q.spec, field),
       ...(numeric ? { align: "right" as const } : {}),
     };
   });
 }
-
-/** Column titles for the hidden fields our pages are most often asked for. */
-const HIDDEN_LABELS: Readonly<Record<string, string>> = {
-  id: "Eintrag",
-  name: "Name",
-  firstName: "Vorname",
-  lastName: "Nachname",
-  email: "E-Mail",
-  phone: "Telefon",
-  billingAddress: "Rechnungsadresse",
-  notes: "Notiz",
-  message: "Meldung",
-  reporterName: "Gemeldet von",
-  description: "Bezeichnung",
-  cancellationReason: "Stornogrund",
-  correctionReason: "Korrekturgrund",
-};
 
 /** Rows for Claude: one array per document, in the order of the columns. */
 export function rowsForClaude(
@@ -290,8 +249,12 @@ export async function tableForPage(
   check: AccessCheck,
   options: { truncated: boolean; nowMs?: number }
 ): Promise<McpTable> {
-  const columns = columnsOf(q, docs);
-  const e: Encoder = { codec, style: "page", nowMs: options.nowMs ?? Date.now() };
+  const columns = columnsOf(q);
+  const e: Encoder = {
+    codec,
+    style: "page",
+    nowMs: options.nowMs ?? Date.now(),
+  };
   const texts = docs.flatMap((doc) =>
     columns.map((c) => toText(encodeField(e, q.spec, doc, c.field)))
   );
@@ -305,7 +268,9 @@ export async function tableForPage(
       ? 1
       : 0;
   return {
-    columns: columns.slice(from).map(({ label, align }) => ({ label, ...(align ? { align } : {}) })),
+    columns: columns
+      .slice(from)
+      .map(({ label, align }) => ({ label, ...(align ? { align } : {}) })),
     rows: rows.map((row) => row.slice(from)),
     ...(options.truncated ? { truncated: true } : {}),
   };
@@ -328,18 +293,15 @@ export function visible(text: string): string {
 /** Throws unless the viewer may read what is touched. */
 export type AccessCheck = (capability: Capability, touched: readonly Touched[]) => void;
 
-/** What the handles in some texts lead to; null where one does not open. */
-export function targetsIn(
-  texts: readonly string[],
-  codec: HandleCodec
-): Map<string, HandleTarget | null> {
-  const targets = new Map<string, HandleTarget | null>();
+/** Everything encrypted in some texts; null where it does not open. */
+export function openedIn(texts: readonly string[], codec: HandleCodec): Map<string, Opened | null> {
+  const opened = new Map<string, Opened | null>();
   for (const text of texts) {
-    for (const { handle } of findHandles(text)) {
-      if (!targets.has(handle)) targets.set(handle, codec.open(handle));
+    for (const { sealed } of findSealed(text)) {
+      if (!opened.has(sealed)) opened.set(sealed, codec.open(sealed));
     }
   }
-  return targets;
+  return opened;
 }
 
 /** A stored value of any kind as text. */
@@ -358,46 +320,48 @@ function rawText(value: unknown): string {
   return String(value);
 }
 
-const MAX_VALUE_LENGTH = 2000;
 const GONE = "(nicht mehr vorhanden)";
 
-/** The hidden value a handle points at, as it is stored now. */
-function hiddenValue(target: Extract<HandleTarget, { type: "value" }>, doc: DocumentSnapshot) {
-  return target.field.reduce<unknown>(
-    (at, key) =>
-      (Array.isArray(at) || isPlainMap(at)) && hasOwn(at, key)
-        ? (at as unknown as FieldData)[key]
-        : undefined,
-    doc.data()
-  );
+/** Of a record as it is now; of a hidden value as it was when Claude got it. */
+function realText(opened: Opened, records: ReadonlyMap<string, DocumentSnapshot>): string {
+  if (opened.type === "hidden") return hiddenText(opened.value);
+  const data = records.get(opened.path)!.data();
+  return data ? COLLECTIONS[opened.collection].title(data) : GONE;
 }
 
-function realValue(target: HandleTarget, doc: DocumentSnapshot): string {
-  if (!doc.exists) return GONE;
-  if (target.type !== "value") return specOfHandle(target.type).title(doc.data()!);
-  return rawText(hiddenValue(target, doc)).slice(0, MAX_VALUE_LENGTH);
+function hiddenText(value: HiddenValue): string {
+  return rawText(typeof value === "object" ? Timestamp.fromDate(new Date(value.date)) : value);
+}
+
+/**
+ * A hidden value in a text by Claude does not say where it is from, so only
+ * somebody who may read everything gets to see it.
+ */
+function checkHidden(opened: ReadonlyMap<string, Opened | null>, check: AccessCheck): void {
+  if ([...opened.values()].some((o) => o?.type === "hidden")) {
+    for (const capability of CAPABILITIES) check(capability, []);
+  }
 }
 
 const GET_ALL_LIMIT = 300;
 
 /** The records some handles lead to, once the viewer may read them all. */
 async function loadRecords(
-  targets: ReadonlyMap<string, HandleTarget | null>,
+  opened: ReadonlyMap<string, Opened | null>,
   check: AccessCheck,
   known: readonly DocumentSnapshot[] = []
 ): Promise<Map<string, DocumentSnapshot>> {
-  const paths = [...new Set([...targets.values()].flatMap((t) => (t ? [t.path] : [])))];
-
-  const byCollection = new Map<CollectionSpec, string[]>();
+  const paths = [
+    ...new Set([...opened.values()].flatMap((o) => (o?.type === "record" ? [o.path] : []))),
+  ];
+  const byCollection = new Map<CollectionName, string[]>();
   for (const path of paths) {
-    const spec = specOfPath(path);
-    if (!spec) throw new Error("Handle leads to no queryable collection");
-    const ids = byCollection.get(spec) ?? [];
-    ids.push(path.split("/").pop()!);
-    byCollection.set(spec, ids);
+    const name = collectionOf(path)!;
+    byCollection.set(name, [...(byCollection.get(name) ?? []), path.split("/").pop()!]);
   }
-  for (const [spec, ids] of byCollection)
-    check(spec.capability, [{ collection: spec.collection, ids }]);
+  for (const [name, ids] of byCollection) {
+    check(COLLECTIONS[name].capability, [{ collection: name, ids }]);
+  }
 
   const db = getFirestore();
   const docs = new Map(known.map((doc) => [doc.ref.path, doc]));
@@ -409,23 +373,23 @@ async function loadRecords(
   return docs;
 }
 
-/** Replaces every handle in the texts with its current value. */
+/** Replaces everything encrypted in the texts with its real value. */
 export async function resolveTexts(
   texts: readonly string[],
   codec: HandleCodec,
   check: AccessCheck
 ): Promise<McpTextPart[][]> {
-  const targets = targetsIn(texts, codec);
-  const docs = await loadRecords(targets, check);
+  const opened = openedIn(texts, codec);
+  const records = await loadRecords(opened, check);
   return texts.map((text) => {
     const parts: McpTextPart[] = [];
     let from = 0;
-    for (const { handle, index } of findHandles(text)) {
-      const target = targets.get(handle);
-      if (!target) continue;
+    for (const { sealed, index } of findSealed(text)) {
+      const found = opened.get(sealed);
+      if (!found) continue;
       if (index > from) parts.push({ text: text.slice(from, index) });
-      parts.push({ text: realValue(target, docs.get(target.path)!), real: true });
-      from = index + handle.length;
+      parts.push({ text: realText(found, records), real: true });
+      from = index + sealed.length;
     }
     if (from < text.length) parts.push({ text: text.slice(from) });
     return parts;
@@ -434,40 +398,41 @@ export async function resolveTexts(
 
 // --- Data for pages by Claude ------------------------------------------------
 
-/** The current label of every handle in the texts that opens. */
+/** The real value of everything encrypted in the texts that opens. */
 export async function currentLabels(
   texts: readonly string[],
   codec: HandleCodec,
   check: AccessCheck
 ): Promise<Record<string, string>> {
-  const targets = targetsIn(texts, codec);
-  const docs = await loadRecords(targets, check);
+  const opened = openedIn(texts, codec);
+  checkHidden(opened, check);
+  const records = await loadRecords(opened, check);
   return Object.fromEntries(
-    [...targets].flatMap(([handle, target]) =>
-      target ? [[handle, realValue(target, docs.get(target.path)!)]] : []
-    )
+    [...opened].flatMap(([sealed, found]) => (found ? [[sealed, realText(found, records)]] : []))
   );
 }
 
 function typeOf(spec: CollectionSpec, field: string): Pick<McpPageColumn, "type" | "values"> {
   const rule = field === "id" ? undefined : ruleAt(spec, field);
-  if (field === "id") return { type: "record" };
-  if (!rule) return { type: "hidden" };
-  if (rule === "list") return { type: "list" };
+  if (typeof rule !== "object") return { type: "record" };
   const values = "values" in rule && rule.values ? { values: rule.values } : {};
-  if (rule.kind === "idMap" || ("list" in rule && rule.list)) return { type: "list", ...values };
+  if ("list" in rule && rule.list) return { type: "list", ...values };
   switch (rule.kind) {
     case "ref":
     case "id":
       return { type: "record" };
     case "map":
+    case "idMap":
+    case "synthetic":
       return { type: "object" };
+    case "hidden":
+      return { type: "hidden" };
     default:
       return { type: rule.type === "flag" ? "boolean" : rule.type, ...values };
   }
 }
 
-/** Every text in an encoded value; a handle is always a text of its own. */
+/** Every text in an encoded value; what is encrypted is a text of its own. */
 function textsOf(value: unknown): string[] {
   if (typeof value === "string") return [value];
   return typeof value === "object" && value !== null ? Object.values(value).flatMap(textsOf) : [];
@@ -475,42 +440,45 @@ function textsOf(value: unknown): string[] {
 
 /**
  * Rows with real values, as data for a script: what Claude gets from
- * `query_data`, with a name next to each record's handle and the value itself
- * in place of any other handle.
+ * `query_data`, with a name next to each record's handle and hidden values
+ * decrypted.
  */
 export async function tablesForPage(
-  results: readonly { query: PreparedQuery; docs: readonly DocumentSnapshot[] }[],
+  results: readonly {
+    query: PreparedQuery;
+    docs: readonly DocumentSnapshot[];
+  }[],
   codec: HandleCodec,
   check: AccessCheck,
   nowMs: number
 ): Promise<Omit<McpPageTable, "truncated">[]> {
   const encoded = results.map(({ query, docs }) => {
-    const columns = columnsOf(query, docs);
-    return { query, columns, rows: rowsForClaude(query, docs, columns, codec, nowMs) };
+    const columns = columnsOf(query);
+    return {
+      query,
+      columns,
+      rows: rowsForClaude(query, docs, columns, codec, nowMs),
+    };
   });
-  const targets = new Map<string, HandleTarget>();
+  const opened = new Map<string, Opened>();
   for (const text of new Set(encoded.flatMap(({ rows }) => textsOf(rows)))) {
-    const target = codec.open(text);
-    if (target) targets.set(text, target);
+    const found = codec.open(text);
+    if (found) opened.set(text, found);
   }
   const known = results.flatMap(({ docs }) => docs);
-  const records = await loadRecords(targets, check, known);
+  const records = await loadRecords(opened, check, known);
 
   const real = (value: unknown): McpPageCell => {
     if (Array.isArray(value)) return value.map(real);
     if (isPlainMap(value)) {
       return Object.fromEntries(Object.entries(value).map(([key, part]) => [key, real(part)]));
     }
-    const target = typeof value === "string" ? targets.get(value) : undefined;
-    if (!target) return value as McpPageCell;
-    const doc = records.get(target.path)!;
-    if (target.type !== "value") return { label: realValue(target, doc), handle: value as string };
-    const hidden = hiddenValue(target, doc);
-    if (isEmpty(hidden)) return null;
-    if (typeof hidden === "number" || typeof hidden === "boolean") return hidden;
-    if (hidden instanceof Timestamp) return isoDate(hidden);
-    // One text also for a value with parts: Claude cannot know which it has.
-    return rawText(hidden).slice(0, MAX_VALUE_LENGTH);
+    const found = typeof value === "string" ? opened.get(value) : undefined;
+    if (!found) return value as McpPageCell;
+    if (found.type === "record") {
+      return { label: realText(found, records), handle: value as string };
+    }
+    return typeof found.value === "object" ? found.value.date : found.value;
   };
   return encoded.map(({ query, columns, rows }) => ({
     columns: columns.map(({ field, label }) => ({
@@ -552,22 +520,23 @@ export async function describeQueries(
   codec: HandleCodec,
   check: AccessCheck
 ): Promise<string[]> {
-  const texts = await resolveTexts(queries.map(inWords), codec, check);
+  const words = queries.map(inWords);
+  checkHidden(openedIn(words, codec), check);
+  const texts = await resolveTexts(words, codec, check);
   return texts.map((parts) => parts.map((p) => p.text).join(""));
 }
 
 /** With handles still in it. */
 function inWords({ query, prepared: q, blankField }: QueryToDescribe): string {
-  const label = (field: string) => {
-    const rule = field === "id" ? undefined : ruleAt(q.spec, field);
-    return typeof rule === "object" ? rule.label : (HIDDEN_LABELS[field] ?? field);
-  };
+  const label = (field: string) => labelOf(q.spec, field);
   const shown = (field: string, value: unknown) => {
     const rule = ruleAt(q.spec, field);
     const values = typeof rule === "object" && "values" in rule ? rule.values : undefined;
     if (typeof value === "boolean") return value ? "ja" : "nein";
     // Quoted: this is Claude's wording inside ours.
-    return values?.[String(value)] ?? (typeof value === "string" ? `«${visible(value)}»` : String(value));
+    return (
+      values?.[String(value)] ?? (typeof value === "string" ? `«${visible(value)}»` : String(value))
+    );
   };
   const conditions = (query.filters ?? []).map(({ field, op, value }) => {
     const wanted = value === undefined ? [] : Array.isArray(value) ? value : [value];
@@ -575,7 +544,7 @@ function inWords({ query, prepared: q, blankField }: QueryToDescribe): string {
       .filter(Boolean)
       .join(" ");
   });
-  if (query.visit) conditions.unshift(`Besuch ist «${query.visit}»`);
+  if (query.parent) conditions.unshift(`Gehört zu «${query.parent}»`);
   if (blankField) {
     const person = blankField === "id" ? "Person" : label(blankField);
     conditions.unshift(`${person} ist die gewählte Person`);
@@ -583,7 +552,7 @@ function inWords({ query, prepared: q, blankField }: QueryToDescribe): string {
   const columns =
     q.fields === "*"
       ? "alle Felder"
-      : columnsOf(q, [])
+      : columnsOf(q)
           .slice(1)
           .map((c) => c.label)
           .join(", ");

@@ -7,7 +7,7 @@
  * connected-apps list and the pages that show real names.
  *
  * Nothing in the responses goes to Claude. The MCP tools return their own
- * results, with handles.
+ * results, with ids and names encrypted.
  */
 
 /**
@@ -69,8 +69,8 @@ export interface McpConnection {
 // --- Pages with real names -----------------------------------------------
 
 /**
- * A piece of shown text. `real` marks a value our server filled in for a
- * handle, as opposed to text written by Claude.
+ * A piece of shown text. `real` marks a value our server decrypted, as
+ * opposed to text written by Claude.
  */
 export interface McpTextPart {
   text: string
@@ -119,11 +119,11 @@ export type McpPageCell =
   | { [part: string]: McpPageCell }
 
 export interface McpPageColumn {
-  /** The field, or "id" for the record itself, which is always first. */
+  /** Its Firestore name, or "id" for the record itself, which is first. */
   name: string
   /** German column title. */
   label: string
-  /** "hidden": a value Claude never gets to see, such as an address. */
+  /** "hidden": a value Claude only gets encrypted, such as an address. */
   type: "text" | "number" | "boolean" | "date" | "record" | "list" | "object" | "hidden"
   /** German words for the codes in this column, e.g. overdue → überfällig. */
   values?: Readonly<Record<string, string>>
@@ -145,7 +145,7 @@ export interface McpPage {
   /** By Claude. Only for the sandboxed frame, never for our own document. */
   html: string
   data: Record<string, McpPageTable>
-  /** Current label of every valid handle in `html` and `title`. */
+  /** What each handle or hidden value in `html` and `title` stands for. */
   labels: Record<string, string>
   /** What each query reads, in German, written by the server. */
   sources: string[]

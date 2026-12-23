@@ -17,7 +17,6 @@ import {
   type AccountAccess,
 } from "../capabilities";
 import type { McpHandlers, McpQueryMethod } from "../types";
-import { COLLECTIONS } from "./fields";
 import { PageQueryError, openPage, pageContent } from "./pages";
 import { loadPersonQuery, preparePersonQuery, type PersonQuery } from "./person_query";
 import { runQuery } from "./read";
@@ -38,9 +37,7 @@ async function queryPage(query: PersonQuery, access: AccountAccess): Promise<Mcp
   const prepared = preparePersonQuery(query, query.session, person);
   check(prepared.spec.capability, prepared.touched);
   // The page also shows whom one can pick.
-  check("people.read", [
-    { collection: COLLECTIONS.people.collection, ids: person ? [person.id] : "any" },
-  ]);
+  check("people.read", [{ collection: "users", ids: person ? [person.id] : "any" }]);
 
   const { codec, expiresAt } = query.session;
   const [description] = await describeQueries(
@@ -59,7 +56,9 @@ async function queryPage(query: PersonQuery, access: AccountAccess): Promise<Mcp
 
   const result = await runQuery(prepared);
   const truncated = result.more || result.incomplete;
-  const table = await tableForPage(prepared, result.docs, codec, check, { truncated });
+  const table = await tableForPage(prepared, result.docs, codec, check, {
+    truncated,
+  });
   const [name] = await resolveTexts([codec.record(person.path)!], codec, check);
   const email = (await person.get()).get("email");
   return {
@@ -88,9 +87,7 @@ export const mcpQueryHandlers: McpHandlers<McpQueryMethod> = {
     if (typeof userId !== "string" || !/^[^/]{1,128}$/.test(userId) || /^\.\.?$/.test(userId)) {
       throw new HttpsError("invalid-argument", "Diese Person gibt es nicht.");
     }
-    requirePageCapability(access, "people.read", [
-      { collection: COLLECTIONS.people.collection, ids: [userId] },
-    ]);
+    requirePageCapability(access, "people.read", [{ collection: "users", ids: [userId] }]);
     const person = getFirestore().collection("users").doc(userId);
     if (!(await person.get()).exists) {
       throw new HttpsError("not-found", "Diese Person gibt es nicht.");
@@ -142,18 +139,20 @@ export const mcpQueryHandlers: McpHandlers<McpQueryMethod> = {
         "Eine Auswahl kann nur senden, wer die Seite mit Claude erstellt hat."
       );
     }
-    // Claude reads this: only what the session itself issued may be stored,
+    // Claude reads this: only handles the session itself issued may be stored,
     // which rules out any text of the page.
     const handles: unknown = request.data.handles;
     if (
       !Array.isArray(handles) ||
       handles.length > MCP_PAGE_LIMITS.selection ||
-      !handles.every((h) => typeof h === "string" && page.session.codec.open(h) !== null)
+      !handles.every((h) => typeof h === "string" && page.session.codec.open(h)?.type === "record")
     ) {
       throw new HttpsError("invalid-argument", "Diese Auswahl ist ungültig.");
     }
     // Sorted, because an order chosen by the page's script could spell a name.
-    await page.ref.update({ selection: [...new Set(handles as string[])].sort() });
+    await page.ref.update({
+      selection: [...new Set(handles as string[])].sort(),
+    });
     return { ok: true };
   },
 };

@@ -58,16 +58,16 @@ test.describe("Claude, from connecting to disconnecting", () => {
     const { session } = catalog
     const overdue = await claude.call("overdue_bills", { session })
     const at = (row: unknown[], column: string) => row[overdue.columns.indexOf(column)]
-    const row = overdue.rows.find((r: unknown[]) => at(r, "number") === "RE-002036")
+    const row = overdue.rows.find((r: unknown[]) => at(r, "_synthetic.number") === "RE-002036")
     const person = at(row, "userId") as string
-    expect(person).toMatch(/^person_/)
+    expect(person).toMatch(/^users\//)
 
     // --- Follow-up by handle
     const theirs = await claude.call("query_data", {
       session,
       collection: "bills",
       filters: [{ field: "userId", op: "==", value: person }],
-      fields: ["number", "userId"],
+      fields: ["_synthetic.number", "userId"],
     })
     expect(theirs.rows.length).toBeGreaterThan(0)
     expect(theirs.rows.every((r: unknown[]) => r.includes(person))).toBe(true)
@@ -79,7 +79,7 @@ test.describe("Claude, from connecting to disconnecting", () => {
       title: "Was ist noch offen?",
       collection: "bills",
       person_field: "userId",
-      filters: [{ field: "status", op: "in", value: ["open", "overdue"] }],
+      filters: [{ field: "_synthetic.status", op: "in", value: ["open", "overdue"] }],
     })
     expect((await claude.call("get_person_query", { query: asked.query })).status).toBe("waiting")
     await page.goto(asked.link)
@@ -124,7 +124,7 @@ test.describe("Claude, from connecting to disconnecting", () => {
       session,
       collection: "bills",
       filters: [{ field: "id", op: "==", value: selection.handles[0] }],
-      fields: ["number", "amount", "userId"],
+      fields: ["_synthetic.number", "amount", "userId"],
     })
     expect(chosen.rows).toEqual([[selection.handles[0], "RE-002036", 47.5, person]])
 

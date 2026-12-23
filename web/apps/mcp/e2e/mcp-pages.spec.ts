@@ -30,8 +30,8 @@ test.describe("Pages with real names", () => {
         title: "Was ist noch offen?",
         collection: "bills",
         person_field: "userId",
-        filters: [{ field: "status", op: "==", value: "overdue" }],
-        fields: ["number", "amount", "created", "userId"],
+        filters: [{ field: "_synthetic.status", op: "==", value: "overdue" }],
+        fields: ["_synthetic.number", "amount", "created", "userId"],
       }),
     )
 
@@ -53,7 +53,7 @@ test.describe("Pages with real names", () => {
 
     const seenByClaude = await callTool(token, "get_person_query", { query: asked.query })
     expect(seenByClaude).not.toMatch(/Anna|Architektin/)
-    expect(JSON.parse(seenByClaude).person).toMatch(/^person_/)
+    expect(JSON.parse(seenByClaude).person).toMatch(/^users\//)
   })
 
   test("a page with a chart and a table, and a selection back to Claude", async ({ page }) => {
@@ -66,7 +66,7 @@ test.describe("Pages with real names", () => {
     await expect(claude.getByRole("table")).toContainText("Bruno Bastler")
     // The bars and the table come from the same rows.
     await expect(claude.locator("svg text.name")).toHaveCount(3)
-    expect(await claude.locator("body").innerText()).not.toContain("person_")
+    expect(await claude.locator("body").innerText()).not.toContain("users/")
     // Around the frame it says who made it and what was read.
     await expect(main).toContainText("Von Claude erstellt")
     await expect(main.getByRole("list", { name: "Gelesene Daten" })).toContainText(/Rechnung/)
@@ -142,12 +142,22 @@ test.describe("Pages with real names", () => {
     }
   })
 
-  test("handles in the text and the title become names, never markup", async ({ page }) => {
+  test("what is encrypted in the text and the title becomes readable, never markup", async ({ page }) => {
     const user = getAdminFirestore().doc("users/e2e-dir-bruno")
     const hostile = '</script><img src=x onerror="document.body.dataset.hit=1">'
     const overdue = JSON.parse(await callTool(token, "overdue_bills", {}))
     const at = (name: string) => overdue.columns.indexOf(name)
     const handle = overdue.rows.find((r: unknown[]) => r[at("amount")] === 210)[at("userId")]
+    const { columns, rows } = JSON.parse(
+      await callTool(token, "query_data", {
+        session: overdue.session,
+        collection: "users",
+        filters: [{ field: "id", op: "==", value: handle }],
+        fields: ["lastName"],
+      }),
+    )
+    const lastName = rows[0][columns.indexOf("lastName")]
+    expect(lastName).toMatch(/^hidden_/)
     await user.update({ firstName: hostile })
     try {
       const { link } = JSON.parse(
@@ -156,8 +166,8 @@ test.describe("Pages with real names", () => {
           title: `Offen bei ${handle}`,
           html:
             `<!doctype html><html><head><title>x</title></head><body><p id="a">Zuerst ${handle} anrufen.</p>` +
-            `<p id="b"></p><script>setTimeout(()=>{b.textContent="Dann ${handle}"},50)</script></body></html>`,
-          data: { overdue: { collection: "overdue_bills" } },
+            `<p id="c">Nachname: ${lastName}</p><p id="b"></p><script>setTimeout(()=>{b.textContent="Dann ${handle}"},50)</script></body></html>`,
+          data: OVERDUE_PAGE.data,
         }),
       )
       await page.goto(link)
@@ -165,6 +175,7 @@ test.describe("Pages with real names", () => {
       const claude = innerFrame(page)
       await expect(claude.locator("#a")).toHaveText(`Zuerst ${hostile} Bastler anrufen.`)
       await expect(claude.locator("#b")).toHaveText(`Dann ${hostile} Bastler`)
+      await expect(claude.locator("#c")).toHaveText("Nachname: Bastler")
       await expect(claude.locator("img, [data-hit]")).toHaveCount(0)
       await expect(page.getByRole("main").locator("img")).toHaveCount(0)
     } finally {

@@ -31,7 +31,6 @@ import {
   type CollectionSpec,
   type FieldData,
   type FieldRule,
-  type RecordHandleType,
 } from "./fields";
 import type { HandleCodec } from "./handles";
 
@@ -58,11 +57,11 @@ export interface FilterSpec {
   value?: FilterValue | FilterValue[];
 }
 
-/** A query as Claude writes it and as it is stored; ids are handles. */
+/** A query as Claude writes it and as it is stored; records are handles. */
 export interface QuerySpec {
   collection: CollectionName;
-  /** Handle of the visit whose lines are read. */
-  visit?: string;
+  /** For a subcollection: the handle of the record it belongs to. */
+  parent?: string;
   filters?: FilterSpec[];
   sort?: { field: string; direction?: "asc" | "desc" };
   limit?: number;
@@ -84,7 +83,7 @@ export interface PreparedQuery {
   clauses: Clause[];
   sort: { field: string; rule: FieldRule; direction: "asc" | "desc" } | null;
   limit: number;
-  /** Null = the usual fields, "*" = every field a document has. */
+  /** Null = the usual fields, "*" = all we list. */
   fields: string[] | "*" | null;
   touched: Touched[];
 }
@@ -152,30 +151,36 @@ function wholeDay(clause: Clause, day: string): Clause[] {
   }
 }
 
-function toRef(value: unknown, to: RecordHandleType, codec: HandleCodec): DocumentReference {
-  const target = typeof value === "string" ? codec.open(value) : null;
-  if (!target || target.type !== to) {
+function toRef(value: unknown, to: CollectionName, codec: HandleCodec): DocumentReference {
+  const opened = typeof value === "string" ? codec.open(value) : null;
+  if (opened?.type !== "record" || opened.collection !== to) {
     throw new ToolInputError(
-      `A filter needs a ${to}_… handle from this session. Handles cannot be made up, and ` +
-        "names or plain ids do not work. To ask about someone by name use ask_for_person."
+      `This needs the handle of a record in ${to}, copied whole from a result of this session. ` +
+        "Handles cannot be made up, and names or plain ids do not work. To ask about someone by " +
+        "name use ask_for_person."
     );
   }
-  return getFirestore().doc(target.path);
+  return getFirestore().doc(opened.path);
 }
 
 function toStored(
   value: unknown,
   rule: FieldRule | "id",
-  spec: CollectionSpec,
+  collection: CollectionName,
   codec: HandleCodec
 ) {
-  if (rule === "id") return toRef(value, spec.handle, codec);
+  if (rule === "id") return toRef(value, collection, codec);
   if (rule.kind === "ref") return toRef(value, rule.to, codec);
   if (rule.kind === "id") return toRef(value, rule.to, codec).id;
   if (rule.kind !== "value" && rule.kind !== "derived") {
     throw new ToolInputError("This field has several parts: filter by one of them, a.b.");
   }
-  const expected = { text: "string", number: "number", flag: "boolean", date: "string" }[rule.type];
+  const expected = {
+    text: "string",
+    number: "number",
+    flag: "boolean",
+    date: "string",
+  }[rule.type];
   const stored = rule.type === "date" ? parseDate(value) : value;
   if (typeof value !== expected || stored === null) {
     throw new ToolInputError(
@@ -187,7 +192,7 @@ function toStored(
     );
   }
   if (rule.values && !hasOwn(rule.values, stored as string)) {
-    // Any other value is shown as a handle, so it must not be guessed here.
+    // Any other value is shown encrypted, so it must not be guessed here.
     throw new ToolInputError(`This field is one of: ${Object.keys(rule.values).join(", ")}.`);
   }
   return stored;
@@ -197,7 +202,7 @@ const isList = (rule: FieldRule | "id") => rule !== "id" && "list" in rule && ru
 
 function shownRule(spec: CollectionSpec, field: string, use: string): FieldRule {
   const rule = ruleAt(spec, field);
-  if (rule === "list" || !rule) {
+  if (rule === "list" || !rule || rule.kind === "hidden") {
     throw new ToolInputError(
       `Cannot ${use} by this field: it is hidden, unknown or part of a list. ` +
         "describe_data lists the fields that work."
@@ -206,9 +211,9 @@ function shownRule(spec: CollectionSpec, field: string, use: string): FieldRule 
   return rule;
 }
 
-function toClauses(spec: CollectionSpec, filter: FilterSpec, codec: HandleCodec): Clause[] {
+function toClauses(collection: CollectionName, filter: FilterSpec, codec: HandleCodec): Clause[] {
   const { field, op } = filter;
-  const rule = field === "id" ? "id" : shownRule(spec, field, "filter");
+  const rule = field === "id" ? "id" : shownRule(COLLECTIONS[collection], field, "filter");
   if (op === "empty" || op === "not_empty") return [{ field, op, rule, wanted: [] }];
 
   const values = Array.isArray(filter.value) ? filter.value : [filter.value];
@@ -218,7 +223,7 @@ function toClauses(spec: CollectionSpec, filter: FilterSpec, codec: HandleCodec)
   if (isList(rule) !== (op === "contains")) {
     throw new ToolInputError('Use "contains" for a field that is a list, and only there.');
   }
-  const wanted = values.map((v) => toStored(v, rule, spec, codec));
+  const wanted = values.map((v) => toStored(v, rule, collection, codec));
   if (
     RANGE_OPS.includes(op) &&
     !(wanted[0] instanceof Timestamp || typeof wanted[0] === "number")
@@ -231,13 +236,17 @@ function toClauses(spec: CollectionSpec, filter: FilterSpec, codec: HandleCodec)
   return day ? wholeDay(clause, day as string) : [clause];
 }
 
-function checkFields(fields: string[] | undefined): PreparedQuery["fields"] {
+function checkFields(spec: CollectionSpec, fields: string[] | undefined): PreparedQuery["fields"] {
   if (!fields || fields.length === 0) return null;
   if (fields.includes("*")) return "*";
-  if (!fields.every((f) => /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+){0,4}$/.test(f))) {
-    throw new ToolInputError("A field name in `fields` is not valid; see describe_data.");
+  const wanted = [...new Set(fields.filter((f) => f !== "id"))];
+  if (!wanted.every((f) => typeof ruleAt(spec, f) === "object")) {
+    throw new ToolInputError(
+      "`fields` has an unknown field, or a part of a list, which only comes as a whole; see " +
+        "describe_data."
+    );
   }
-  return [...new Set(fields.filter((f) => f !== "id"))];
+  return wanted;
 }
 
 /** The blank a person fills in: one field that points at people. */
@@ -252,40 +261,37 @@ export function prepareQuery(
   codec: HandleCodec,
   blank?: FilledBlank
 ): PreparedQuery {
-  const spec = COLLECTIONS[query.collection];
-  const db = getFirestore();
+  const { collection } = query;
+  const spec = COLLECTIONS[collection];
 
   let source: Query;
   const touched: Touched[] = [];
-  if (query.collection === "visit_items") {
-    const visit = toRef(query.visit, "visit", codec);
-    source = visit.collection(spec.collection);
-    touched.push({ collection: "checkouts", ids: [visit.id] });
+  const [above, below] = collection.split("/");
+  if (below) {
+    const parent = toRef(query.parent, above as CollectionName, codec);
+    source = parent.collection(below);
+    touched.push({ collection: above, ids: [parent.id] });
   } else {
-    if (query.visit !== undefined) {
-      throw new ToolInputError("`visit` only goes with the collection visit_items.");
+    if (query.parent !== undefined) {
+      throw new ToolInputError("`parent` only goes with a collection inside another one.");
     }
-    source = db.collection(spec.collection);
+    source = getFirestore().collection(collection);
   }
 
-  const clauses = (query.filters ?? []).flatMap((f) => toClauses(spec, f, codec));
-  for (const clause of clauses) {
-    const elsewhere = (ref: unknown) =>
-      (ref as DocumentReference).parent.path !== `checkouts/${touched[0]?.ids[0]}/items`;
-    if (
-      query.collection === "visit_items" &&
-      clause.rule === "id" &&
-      clause.wanted.some(elsewhere)
-    ) {
-      throw new ToolInputError("This line belongs to another visit than `visit`.");
+  const clauses = (query.filters ?? []).flatMap((f) => toClauses(collection, f, codec));
+  if (below) {
+    const inside = `${above}/${touched[0].ids[0]}/${below}`;
+    const elsewhere = (ref: unknown) => (ref as DocumentReference).parent.path !== inside;
+    if (clauses.some((c) => c.rule === "id" && c.wanted.some(elsewhere))) {
+      throw new ToolInputError("A filter names a record of another `parent`.");
     }
   }
   if (blank) {
     const rule = blank.field === "id" ? "id" : ruleAt(spec, blank.field);
     const pointsAtPerson =
       rule === "id"
-        ? spec.handle === "person"
-        : typeof rule === "object" && rule.kind === "ref" && rule.to === "person";
+        ? collection === "users"
+        : typeof rule === "object" && rule.kind === "ref" && rule.to === "users";
     if (!rule || rule === "list" || !pointsAtPerson) {
       throw new ToolInputError("`person_field` must be a field that points at a person.");
     }
@@ -297,10 +303,10 @@ export function prepareQuery(
     });
   }
 
-  if (query.collection !== "visit_items") {
+  if (!below) {
     const byId = clauses.filter((c) => c.rule === "id" && (c.op === "==" || c.op === "in"));
     touched.push({
-      collection: spec.collection,
+      collection,
       ids:
         byId.length > 0
           ? byId.flatMap((c) => c.wanted.map((w) => (w as DocumentReference).id))
@@ -320,13 +326,13 @@ export function prepareQuery(
   }
 
   return {
-    name: query.collection,
+    name: collection,
     spec,
     source,
     clauses,
     sort,
     limit: Math.min(Math.max(1, Math.floor(query.limit ?? DEFAULT_ROWS)), MAX_ROWS),
-    fields: checkFields(query.fields),
+    fields: checkFields(spec, query.fields),
     touched,
   };
 }
@@ -334,7 +340,7 @@ export function prepareQuery(
 // --- Evaluating in memory ---------------------------------------------------
 
 /** The stored value at a dotted path that goes through maps only. */
-function storedAt(data: FieldData, path: string): unknown {
+export function storedAt(data: FieldData, path: string): unknown {
   return path
     .split(".")
     .reduce<unknown>(
@@ -425,7 +431,9 @@ function planFor(q: PreparedQuery, clauses: Clause[], withSort: boolean, nowMs: 
   let hasContains = false;
   let hasIn = false;
   // Lists multiply, and Firestore takes 30 alternatives in all.
-  const hasList = clauses.some((c) => c.op === "in" && (c.rule === "id" || c.rule.kind !== "derived"));
+  const hasList = clauses.some(
+    (c) => c.op === "in" && (c.rule === "id" || c.rule.kind !== "derived")
+  );
 
   const range = (field: string) => {
     if (rangeField !== null && rangeField !== field) return false;
@@ -614,7 +622,7 @@ export async function runQuery(q: PreparedQuery, options: RunOptions = {}): Prom
     // fields say which one to add if this turns up often.
     logger.warn("MCP query without an index", {
       code,
-      collection: q.spec.collection,
+      collection: q.name,
       fields: q.clauses.map((c) => `${c.field} ${c.op}`),
       sort: q.sort && `${q.sort.field} ${q.sort.direction}`,
     });

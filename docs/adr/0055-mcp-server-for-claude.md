@@ -115,37 +115,43 @@ open:
 Where finer roles are stored, how they are assigned and how the web apps and
 Firestore rules follow them is a later decision.
 
-**Queries show approved fields; everything else becomes a handle.** A general
-read tool covers the questions scripts answer today. The aim is that names
-and contact data never enter a chat transcript. It is not anonymity: amounts
-and dates can still point to a person. The tool is new server code, because
-the admin app reads Firestore directly (ADR-0023); the field list is its gate.
+**Queries use the Firestore schema; what must not be read is encrypted in
+place.** A general read tool covers the questions scripts answer today. The aim
+is that no name or contact data can be read in a chat transcript. It is not
+anonymity: amounts and dates can still point to a person. The tool is new server
+code, because the admin app reads Firestore directly (ADR-0023); its field map
+is the gate.
 
-- Each collection has a list of fields that may be shown as they are, such as
-  amounts, dates, statuses and bill numbers. Every other value, including
-  document ids, is replaced by an encrypted handle, written `person_7k2f…`
-  here. A new field is a handle until someone decides otherwise, and an empty
-  value stays visibly empty.
-- Handles belong to a *query session*, which has one random key. The server
-  encrypts with that key and can decrypt a handle again, so it stores the key
-  and no table of handles.
-- What is encrypted is a reference, never the hidden value itself: the id of
-  a person, bill or visit, or the record and field of any other hidden value.
-  Handles stay short, and no name reaches a transcript even encrypted.
+- Collections and fields have their Firestore names (`users`,
+  `checkouts/items`, `billRef`). A second set of names would be a second schema
+  to maintain, and names would collide or drift apart.
+- The map gives every field one of three treatments. *Plain*: amounts, dates,
+  statuses, catalog text. *Hidden*: names, contact data and free text, which
+  come back encrypted. *Left out*: never leaves the server in any form. A
+  field the map doesn't know is left out, too, and a test compares the map with
+  `firestore/schema.jsonc`, so every new field needs a decision. An empty value
+  stays visibly empty.
+- What we compute is under `_synthetic`, so it can't be mistaken for a stored
+  field: a bill's printed number and status, or whether a permission holds now.
+- Record ids are encrypted where they stand, each for itself: a document is
+  `users/7k2f…`, a line of a visit `checkouts/9x4c…/items/3b8d…`. We call such a
+  path a *handle*. A hidden value is `hidden_5m1q…`, the value itself,
+  encrypted and padded so that its length says little.
+- All of it belongs to a *query session*, which has one random key. The server
+  stores that key and no table of what it encrypted.
 - The encryption is deterministic and authenticated (AES-SIV, from a
-  maintained library). The same id gives the same handle within a session, so
-  Claude can count and group by it, and an altered or invented handle is
-  refused. Another session has another key and unrelated handles.
+  maintained library). The same id or value looks the same within a session, so
+  Claude can count and group by it, and see that two people share an address.
+  Anything altered or invented is refused. Another session has another key.
 - Follow-up queries accept a handle where an id would go ("the bills of
-  `person_7k2f…`").
-- Id handles can only be matched for equality. Claude can't sort, search
-  or filter hidden fields by a plain value; the person can, as below.
+  `users/7k2f…`"). Claude can't sort, search or filter by hidden fields; the
+  person can, as below.
 - A query session belongs to the account that started it and is separate from
   the 30-day approval. Its key is deleted 7 days after the start, or as soon
   as the connection it was started from ends: a session that outlived it
-  could no longer be ended by hand. From then on nobody can decrypt the
-  handles left in a transcript. An older chat starts a new session and
-  repeats the query.
+  could no longer be ended by hand. From then on nobody can decrypt what
+  is left in a transcript. An older chat starts a new session and repeats the
+  query.
 - Results are limited in size, to protect the transcript and the Firestore
   read budget.
 - Derived values come from shared code. "Overdue" must mean the same here as
@@ -263,13 +269,16 @@ rules goes into a Claude skill, which grants no access.
   in the subject-data map.
 - Seeing names takes a click out of the chat.
 - Handles are around 60 characters long, which makes large results bulkier.
-- Claude can't tell whether two people share a hidden value, such as an
-  address, because only the reference is encrypted.
+  Hidden values are at least as long, so they only come when asked for.
+- Names do enter transcripts, encrypted. Whoever got both a transcript and the
+  session's key, within its 7 days or from a backup, could read them.
+- A hidden value on a page is the one Claude got, unless the page's own query
+  reads it. The name of a record is always the current one.
 - Text stored in our data could try to steer Claude into proposing a wrong
   change. It can't apply one, but a person who clicks without reading can.
 - Every batch of changes takes a click outside the chat.
-- The field lists need upkeep: a harmless field shows up as a handle until
-  someone adds it.
+- The field map needs upkeep: a field is missing for Claude until someone adds
+  it, and a renamed Firestore field also changes what stored pages may ask for.
 - If Anthropic changes its client identities, sign-in stops until we follow.
 
 **Decided before production:**
@@ -324,6 +333,16 @@ rules goes into a Claude skill, which grants no access.
 - **Applying from the chat** — rejected. Claude could then apply its own
   proposal, and the only human check would be Claude's tool confirmation,
   which the person can switch off.
+- **Names of our own for collections and fields** (`people`, `visits`) — built
+  first, then replaced. They read well, but were a second schema beside the real
+  one: "status" of a bill was computed and "status" of a visit stored, and
+  nothing showed which.
+- **Encrypting only a reference to a hidden value** — built first, then
+  replaced. No name entered a transcript even encrypted, but Claude couldn't
+  tell whether two values are equal, and an unknown field showed up as a handle
+  that says it exists.
+- **Real document ids** — rejected. They would stay valid for good, in every
+  transcript, and could be matched between chats.
 - **Hashed handles** — rejected. A hash can't be turned back into a record, so
   the server would also have to store a table of every handle.
 - **One key for all sessions** — rejected. Handles would be the same in every
