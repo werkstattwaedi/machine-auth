@@ -11,7 +11,13 @@ import { getAuth } from "firebase-admin/auth";
 import { getFirestore, Timestamp, type Firestore } from "firebase-admin/firestore";
 import type { CallableRequest } from "firebase-functions/v2/https";
 import type { McpScope } from "@oww/shared";
-import { clearFirestore, setupEmulator, teardownEmulator } from "../emulator-helper";
+import {
+  clearFirestore,
+  createGoogleUser,
+  GOOGLE_TOKEN,
+  setupEmulator,
+  teardownEmulator,
+} from "../emulator-helper";
 import {
   AccessRefusedError,
   CAPABILITIES,
@@ -29,7 +35,7 @@ const TOUCHED = [{ collection: "bills", ids: "any" as const }];
 const READ: McpScope[] = ["read", "offline_access"];
 
 function page(uid: string, claims: Record<string, unknown> = {}): CallableRequest<unknown> {
-  return { data: {}, auth: { uid, token: claims } } as unknown as CallableRequest<unknown>;
+  return { data: {}, auth: { uid, token: { ...GOOGLE_TOKEN, ...claims } } } as unknown as CallableRequest<unknown>;
 }
 
 async function reasonOf(p: Promise<unknown>): Promise<string> {
@@ -37,7 +43,8 @@ async function reasonOf(p: Promise<unknown>): Promise<string> {
     await p;
   } catch (err) {
     if (err instanceof AccessRefusedError) return err.reason;
-    return (err as { code: string }).code;
+    const e = err as { code: string; details?: { reason?: string } };
+    return e.details?.reason ?? e.code;
   }
   return "allowed";
 }
@@ -63,7 +70,7 @@ describe("MCP foundation (integration)", function () {
       roles,
       created: Timestamp.now(),
     });
-    await getAuth().createUser({ uid, email: `${uid}@example.com` });
+    await createGoogleUser(uid);
   }
 
   beforeEach(async () => {
@@ -104,6 +111,20 @@ describe("MCP foundation (integration)", function () {
       expect(await reasonOf(resolveAccount("admin1"))).to.equal("account");
       await getAuth().deleteUser("admin1");
       expect(await reasonOf(resolveAccount("admin1"))).to.equal("account");
+    });
+
+    it("takes only a Google session with the account's own address on a page", async () => {
+      expect((await requirePageAccount(page("admin1"))).email).to.equal("admin1@example.com");
+      // A login code signs in with a custom token.
+      for (const sign_in_provider of ["custom", "phone", undefined]) {
+        const code = page("admin1", { firebase: { sign_in_provider } });
+        expect(await reasonOf(requirePageAccount(code))).to.equal("google-sign-in-required");
+      }
+      await db.doc("users/admin1").update({ email: "new@example.com" });
+      expect(await reasonOf(requirePageAccount(page("admin1")))).to.equal("google-email-mismatch");
+      await db.doc("users/admin1").update({ email: "admin1@example.com" });
+      await getAuth().updateUser("admin1", { providersToUnlink: ["google.com"] });
+      expect(await reasonOf(requirePageAccount(page("admin1")))).to.equal("google-email-mismatch");
     });
 
     it("refuses kiosk sessions, also of an admin", async () => {

@@ -16,7 +16,7 @@ import {
 } from "@modules/lib/firestore-helpers"
 import { useLookup, resolveRef } from "@modules/lib/lookup"
 import { PageLoading } from "@modules/components/page-loading"
-import { PageHeader } from "@/components/admin/page-header"
+import { PageHeader } from "@modules/components/page-header"
 import { ActiveFilterChip } from "@/components/admin/active-filter-chip"
 import { FilterPills } from "@/components/admin/filter-pills"
 import { formatCHF, formatDateTime } from "@modules/lib/format"

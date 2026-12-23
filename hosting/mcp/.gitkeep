@@ -1,5 +1,0 @@
-Empty on purpose: the Hosting target "mcp" sends every path to the function
-"mcp" (ADR-0055). A file in here would be served instead of it.
-
-Its rewrite in firebase.json is a regex because the glob "**" skips paths that
-start with a dot, and the discovery documents live under /.well-known/.

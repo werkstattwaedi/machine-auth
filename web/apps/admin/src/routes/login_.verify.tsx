@@ -10,7 +10,7 @@
 import { useState } from "react"
 import { createFileRoute } from "@tanstack/react-router"
 import { LoginVerifyPage, verifySearchSchema } from "@modules/components/auth"
-import { recallReturnPath } from "@/lib/return-path"
+import { recallReturnPath } from "@modules/lib/return-path"
 
 export const Route = createFileRoute("/login_/verify")({
   validateSearch: verifySearchSchema,

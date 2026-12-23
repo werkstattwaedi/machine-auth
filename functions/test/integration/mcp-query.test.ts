@@ -3,7 +3,7 @@
 
 /**
  * The MCP tools and the pages behind them (ADR-0055), called the way Claude
- * and the admin app call them: through the MCP client and the callables.
+ * and the web app call them: through the MCP client and the callables.
  */
 
 import { expect } from "chai";
@@ -15,7 +15,13 @@ import { getFirestore, Timestamp, type Firestore } from "firebase-admin/firestor
 import type { CallableRequest } from "firebase-functions/v2/https";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import type { McpQueryPage, McpScope, McpTextPart, McpView } from "@oww/shared";
-import { clearFirestore, setupEmulator, teardownEmulator } from "../emulator-helper";
+import {
+  clearFirestore,
+  createGoogleUser,
+  GOOGLE_TOKEN,
+  setupEmulator,
+  teardownEmulator,
+} from "../emulator-helper";
 import { revokeGrant } from "../../src/mcp/cleanup";
 import { mcpCollections } from "../../src/mcp/entities";
 import type { McpPrincipal } from "../../src/mcp/types";
@@ -24,7 +30,7 @@ import { mcpQueryHandlers } from "../../src/mcp/query/page_handlers";
 import { prepareQuery, runQuery, type QuerySpec } from "../../src/mcp/query/read";
 import { openOwnSession } from "../../src/mcp/query/sessions";
 
-const ADMIN_ORIGIN = "https://admin.example.test";
+const ORIGIN = "https://mcp.example.test";
 const DAY = 86_400_000;
 const daysAgo = (n: number) => Timestamp.fromMillis(Date.now() - n * DAY);
 
@@ -53,9 +59,8 @@ describe("MCP queries (integration)", function () {
       serveMcp(req, res, {
         principal,
         config: {
-          origin: "https://mcp.example.test",
-          resource: "https://mcp.example.test/mcp",
-          adminOrigin: ADMIN_ORIGIN,
+          origin: ORIGIN,
+          resource: `${ORIGIN}/mcp`,
         },
       }).catch(next);
     });
@@ -126,7 +131,7 @@ describe("MCP queries (integration)", function () {
     await account("admin2", "Otto", "Zweit", ["admin"]);
     await account("member1", "Erika", "Muster");
     await account("member2", "Hans", "Beispiel");
-    for (const uid of ["admin1", "admin2", "member1"]) await getAuth().createUser({ uid });
+    for (const uid of ["admin1", "admin2", "member1"]) await createGoogleUser(uid);
     principal = await grant("admin1", "grant1");
   });
   afterEach(async () => {
@@ -179,7 +184,7 @@ describe("MCP queries (integration)", function () {
     );
 
   function page<T>(uid: string, data: T): CallableRequest<T> {
-    return { data, auth: { uid, token: {} } } as unknown as CallableRequest<T>;
+    return { data, auth: { uid, token: GOOGLE_TOKEN } } as unknown as CallableRequest<T>;
   }
   async function refusal(p: Promise<unknown>): Promise<string> {
     try {
@@ -718,7 +723,7 @@ describe("MCP queries (integration)", function () {
     it("opens the page during the call and returns the result with handles", async () => {
       let shown: McpQueryPage | undefined;
       const client = await connect(async (link) => {
-        expect(link).to.match(new RegExp(`^${ADMIN_ORIGIN}/mcp/queries/[A-Za-z0-9]+$`));
+        expect(link).to.match(new RegExp(`^${ORIGIN}/queries/[A-Za-z0-9]+$`));
         const open = await mcpQueryHandlers.mcpGetQuery(page("admin1", { queryId: idOf(link) }));
         expect(open).to.include({ title: question.title });
         expect(open.result).to.equal(null);
@@ -768,7 +773,7 @@ describe("MCP queries (integration)", function () {
         const { data, isError } = await call("ask_for_person", question, client);
         expect(isError).to.equal(false);
         expect(data.status).to.equal("not_answered");
-        expect(data.link).to.equal(`${ADMIN_ORIGIN}/mcp/queries/${data.query}`);
+        expect(data.link).to.equal(`${ORIGIN}/queries/${data.query}`);
       }
     });
 
@@ -854,7 +859,7 @@ describe("MCP queries (integration)", function () {
           },
         ],
       });
-      expect(data.link).to.match(new RegExp(`^${ADMIN_ORIGIN}/mcp/views/[A-Za-z0-9]+$`));
+      expect(data.link).to.match(new RegExp(`^${ORIGIN}/views/[A-Za-z0-9]+$`));
       return mcpQueryHandlers.mcpGetView(page(uid, { viewId: data.link.split("/").pop() }));
     }
 

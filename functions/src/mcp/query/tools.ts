@@ -431,7 +431,7 @@ export function registerTools(server: McpServer, { principal, config }: McpToolC
     });
   }
 
-  const linkTo = (queryId: string) => `${config.adminOrigin}${MCP_PAGE_PATHS.query(queryId)}`;
+  const linkTo = (queryId: string) => `${config.origin}${MCP_PAGE_PATHS.query(queryId)}`;
 
   server.registerTool(
     "ask_for_person",
@@ -610,7 +610,7 @@ export function registerTools(server: McpServer, { principal, config }: McpToolC
         const view = checkView({ title: args.title, blocks } as StoredView, s);
         const viewId = await saveView(view, s);
         return json({
-          link: `${config.adminOrigin}${MCP_PAGE_PATHS.view(viewId)}`,
+          link: `${config.origin}${MCP_PAGE_PATHS.view(viewId)}`,
           expires: formatWorkshopDateTime(s.expiresAt.toDate(), "yyyy-MM-dd"),
           next: "Give them the link. The page shows the real names to signed-in people who may see them.",
         });

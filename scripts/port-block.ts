@@ -30,6 +30,7 @@ import {
 } from "node:fs";
 import { dirname, resolve } from "node:path";
 
+import { mcpHostingForTests } from "./port-block-hosting.ts";
 import { buildTestSecretFileContent } from "./port-block-secrets.ts";
 
 interface BlockSpec {
@@ -101,6 +102,9 @@ function applyOffsetToFirebaseConfig(
   if (!emulators.logging) {
     emulators.logging = { port: LOGGING_BASE_PORT + offset };
   }
+  raw.hosting = mcpHostingForTests(
+    JSON.parse(readFileSync(resolve(dirname(basePath), "firebase.json"), "utf-8")).hosting
+  );
   writeFileSync(outputPath, JSON.stringify(raw, null, 2) + "\n");
 }
 
@@ -125,7 +129,7 @@ function shiftedKillPorts(basePath: string, offset: number): number[] {
 /**
  * CI fallback: when the operations repo isn't available, copy committed
  * `.env.test` fixtures into the file paths the emulator / Vite expect
- * (`functions/.env.local`, `web/apps/{checkout,admin}/.env.development`).
+ * (`functions/.env.local`, `web/apps/{checkout,admin,mcp}/.env.development`).
  *
  * Existing files are backed up to a sibling `.env.test-backup` and
  * restored at cleanup so this is safe to invoke on a developer machine
@@ -145,6 +149,10 @@ function installTestFixtureEnvFiles(projectRoot: string): Array<() => void> {
     {
       src: resolve(projectRoot, "web/apps/admin/.env.test"),
       dst: resolve(projectRoot, "web/apps/admin/.env.development"),
+    },
+    {
+      src: resolve(projectRoot, "web/apps/mcp/.env.test"),
+      dst: resolve(projectRoot, "web/apps/mcp/.env.development"),
     },
   ];
 
@@ -395,7 +403,7 @@ async function main(): Promise<never> {
     EMULATOR_FIRESTORE_PORT: String(8180 + block.offset),
     EMULATOR_FUNCTIONS_PORT: String(5101 + block.offset),
     EMULATOR_STORAGE_PORT: String(9299 + block.offset),
-    // Only listening when a run adds `hosting` to --only: the MCP server's
+    // Only listening when a run adds `hosting` to --only: the MCP app's
     // address (ADR-0055), which the functions read from here.
     EMULATOR_HOSTING_PORT: String(5150 + block.offset),
     // Vite reads VITE_EMULATOR_*_PORT for connectXEmulator()

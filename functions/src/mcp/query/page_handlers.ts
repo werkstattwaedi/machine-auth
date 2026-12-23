@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * `authCall` methods of the admin pages that show real names (ADR-0055).
+ * `authCall` methods of the web app's pages that show real names (ADR-0055).
  * What they return never goes to Claude.
  */
 

@@ -23,7 +23,7 @@ import {
 } from "@modules/components/ui/dialog"
 import { Input } from "@modules/components/ui/input"
 import { Label } from "@modules/components/ui/label"
-import { ActionButton } from "@/components/admin/hint"
+import { ActionButton } from "@modules/components/hint"
 import { svgDataUrl } from "@/lib/still-svg"
 import { useGreetingContent, type StoredIllustration, type StoredRule } from "./use-greeting-content"
 import { UnsavedChangesGuard } from "./edit-guards"

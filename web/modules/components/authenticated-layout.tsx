@@ -42,6 +42,7 @@ export type AuthenticatedLayoutGate =
   | { kind: "member"; completeProfilePath: string }
 
 export interface AuthenticatedLayoutProps {
+  /** Empty: no sidebar, everything is in the header menu (the MCP app). */
   navItems: AuthenticatedLayoutNavItem[]
   gate: AuthenticatedLayoutGate
   /**
@@ -293,7 +294,7 @@ export function AuthenticatedLayout({
       <div className="flex flex-1 flex-col md:min-h-0 md:flex-row">
         {/* Desktop sidebar below the header; on mobile the menu sheet
             carries the same navigation. */}
-        {!isMobile && (
+        {!isMobile && navItems.length > 0 && (
           <nav className="w-60 shrink-0 overflow-y-auto border-r border-sidebar-border bg-sidebar px-3 py-4 text-sidebar-foreground">
             <div className="flex flex-col gap-0.5">
               {headerAction && <div className="mb-3">{headerAction}</div>}

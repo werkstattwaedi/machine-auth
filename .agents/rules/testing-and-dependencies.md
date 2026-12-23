@@ -12,7 +12,7 @@ Companion to root `AGENTS.md` (split out so each rule file stays comfortably und
 **The pre-commit hook** builds and unit-tests only the suites the staged files touch (`scripts/precommit-select.ts`; `test:hook:web` / `test:hook:functions`) — no emulators, no e2e. **CI** runs the full suite below plus the e2e matrix on every PR; run it locally when iterating on rules or integration-tested code:
 
 ```bash
-npm run test:precommit   # Builds + tests both web apps and functions
+npm run test:precommit   # Builds + tests the web apps and functions
 ```
 
 This runs: web build (TypeScript + Vite for checkout & admin) → web unit tests → web integration tests (emulator auto-started) → functions build + unit + integration tests (emulator auto-started).
@@ -83,6 +83,7 @@ New screenshot tests automatically run at both viewports — no extra configurat
 **Test locations:**
 - `web/apps/checkout/src/**/*.test.{ts,tsx}` — Checkout unit tests (Vitest)
 - `web/apps/admin/src/**/*.test.{ts,tsx}` — Admin unit tests (Vitest)
+- `web/apps/mcp/src/**/*.test.{ts,tsx}`, `web/apps/mcp/e2e/` — MCP app unit and e2e tests (ADR-0055; e2e on the built app, desktop only)
 - `web/modules/**/*.test.{ts,tsx}` — Shared module unit tests (Vitest)
 - `web/modules/**/*.integration.test.ts` — Firestore security rules tests (Vitest + emulator)
 - `web/apps/checkout/e2e/*.spec.ts` — E2E browser tests (Playwright + emulators)

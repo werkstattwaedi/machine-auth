@@ -30,7 +30,7 @@ import { useFirestoreMutation } from "@modules/hooks/use-firestore-mutation"
 import { useLookup, resolveRef } from "@modules/lib/lookup"
 import { useForm } from "react-hook-form"
 import { PageLoading } from "@modules/components/page-loading"
-import { PageHeader } from "@/components/admin/page-header"
+import { PageHeader } from "@modules/components/page-header"
 import {
   MachineStatusBadge,
   MachineStatusDot,

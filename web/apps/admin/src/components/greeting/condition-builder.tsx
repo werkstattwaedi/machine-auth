@@ -23,7 +23,7 @@ import {
 } from "@modules/components/ui/dropdown-menu"
 import { Input } from "@modules/components/ui/input"
 import { cn } from "@modules/lib/utils"
-import { WithHint } from "@/components/admin/hint"
+import { WithHint } from "@modules/components/hint"
 import {
   CONDITION_DEFAULTS,
   daysInMonth,

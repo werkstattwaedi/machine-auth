@@ -391,18 +391,22 @@ in [`data-protection.md`](data-protection.md) before switching it on.
    ```
 2. Connect the domain to that site in the Firebase console (staging can use
    the site's own `web.app` address).
-3. **Operations config:** `web.mcpOrigin`, for example
+3. Firebase console → Authentication → Settings → Authorized domains: add the
+   address (also a `<project-id>-mcp.web.app`), and to the browser API key's
+   allowed websites if it has any. Without it nobody can sign in there.
+4. **Operations config:** `web.mcpOrigin`, for example
    `https://mcp.example.org`: https, no path, no slash at the end. Also
-   `web.adminDomain`. The environment overlays inherit `config.jsonc`, so
+   `web.adminDomain`, where admins link a Google sign-in. The environment overlays inherit `config.jsonc`, so
    staging and local need their own `mcpOrigin` (or `""`). Then
    `npm run generate-env`.
-4. The `mcp-connected` mail template is published (below).
-5. After the deploy, an admin adds `<web.mcpOrigin>/mcp` in Claude as a custom
-   connector and signs in with Google.
+5. The `mcp-connected` mail template is published (below).
+6. After the deploy, an admin adds `<web.mcpOrigin>/mcp` in Claude as a custom
+   connector and signs in with Google. The account must exist, with the address
+   of the Google account; the app itself creates none.
 
-Locally, `npm run dev` serves it on the third hosting port: set
-`web.mcpOrigin` to `http://localhost:5056` and `web.adminDomain` to
-`localhost:5174` in `config.local.jsonc`.
+Locally, `npm run dev` serves the app and passes the server's paths on to the
+functions emulator: set `web.mcpOrigin` to `http://localhost:5175` and
+`web.adminDomain` to `localhost:5174` in `config.local.jsonc`.
 
 ### Wallee payment terminal (ADR-0051)
 

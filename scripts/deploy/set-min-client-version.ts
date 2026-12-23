@@ -40,9 +40,17 @@ const SITES: Record<DeployEnv, string[]> = {
   staging: ["oww-maco-staging", "oww-maco-staging-admin"],
 };
 
-async function liveVersion(site: string): Promise<string | null> {
+/** Only there where the MCP app is set up (ADR-0055), so it may be missing. */
+const MCP_SITES: Record<DeployEnv, string> = {
+  prod: "oww-maco-mcp",
+  staging: "oww-maco-staging-mcp",
+};
+
+/** null: not readable; undefined: no such site, or nothing deployed to it. */
+async function liveVersion(site: string): Promise<string | null | undefined> {
   try {
     const res = await fetch(`https://${site}.web.app/version.json`, { cache: "no-store" });
+    if (res.status === 404) return undefined;
     if (!res.ok) return null;
     const body = (await res.json()) as { version?: unknown };
     return typeof body.version === "string" ? body.version : null;
@@ -56,11 +64,15 @@ async function liveVersion(site: string): Promise<string | null> {
  * that reloads into the same old build — so it is refused unless forced.
  */
 export function sitesBelow(
-  live: ReadonlyArray<{ site: string; version: string | null }>,
+  live: ReadonlyArray<{ site: string; version: string | null | undefined; optional?: boolean }>,
   min: string
 ): string[] {
   return live
-    .filter(({ version }) => version === null || isBelowMinVersion(version, min))
+    .filter(
+      ({ version, optional }) =>
+        !(optional && version === undefined) &&
+        (version == null || isBelowMinVersion(version, min))
+    )
     .map(({ site, version }) => `${site} serves ${version ?? "(unreadable)"}`);
 }
 
@@ -92,7 +104,11 @@ async function main(): Promise<void> {
 
   if (next !== null) {
     const live = await Promise.all(
-      SITES[env].map(async (site) => ({ site, version: await liveVersion(site) }))
+      [...SITES[env], MCP_SITES[env]].map(async (site) => ({
+        site,
+        version: await liveVersion(site),
+        optional: site === MCP_SITES[env],
+      }))
     );
     const below = sitesBelow(live, next);
     if (below.length > 0 && !values.force) {

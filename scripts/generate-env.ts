@@ -72,7 +72,6 @@ const FUNCTIONS_PARAMS: VarMapping[] = [
   // MCP server for Claude (ADR-0055). Absent key → empty → the server is
   // off. The staging overlay must set its own origin: it inherits prod's.
   { envVar: "MCP_ORIGIN", jsonPath: "web.mcpOrigin" },
-  { envVar: "ADMIN_DOMAIN", jsonPath: "web.adminDomain" },
 ];
 
 const FUNCTIONS_SECRETS: VarMapping[] = [
@@ -133,6 +132,13 @@ const VITE_DEPLOYMENT: VarMapping[] = [
   // params (FUNCTIONS_PAYMENT) so UI and the close callable agree.
   { envVar: "VITE_PAYMENT_METHODS_KIOSK", jsonPath: "web.paymentMethodsKiosk" },
   { envVar: "VITE_PAYMENT_METHODS_WEB", jsonPath: "web.paymentMethodsWeb" },
+];
+
+// The MCP web app (ADR-0055) sends an account without a Google sign-in to the
+// admin app to link one.
+const VITE_MCP: VarMapping[] = [
+  ...VITE_DEPLOYMENT,
+  { envVar: "VITE_ADMIN_DOMAIN", jsonPath: "web.adminDomain" },
 ];
 
 const FUNCTIONS_PAYMENT: VarMapping[] = [
@@ -215,6 +221,7 @@ const TEST_FIXTURE_CONFIG: Record<string, unknown> = {
   },
   web: {
     checkoutDomain: "localhost:5188",
+    adminDomain: "localhost:5189",
     locale: "de-CH",
     currency: "CHF",
     organizationName: "Verein Offene Werkstatt Wädenswil (CI)",
@@ -519,6 +526,15 @@ function buildOutputFiles(opts: {
           { comment: "# Deployment", vars: VITE_DEPLOYMENT },
         ],
       },
+      {
+        path: "web/apps/mcp/.env.test",
+        source: "local",
+        header,
+        sections: [
+          { comment: "# Firebase (emulator)", vars: VITE_FIREBASE },
+          { comment: "# Deployment", vars: VITE_MCP },
+        ],
+      },
     ];
   }
 
@@ -583,6 +599,25 @@ function buildOutputFiles(opts: {
         { comment: "# Deployment", vars: VITE_DEPLOYMENT },
       ],
     },
+    // MCP app
+    {
+      path: "web/apps/mcp/.env.development",
+      source: "local",
+      header,
+      sections: [
+        { comment: "# Firebase (emulator)", vars: VITE_FIREBASE },
+        { comment: "# Deployment", vars: VITE_MCP },
+      ],
+    },
+    {
+      path: "web/apps/mcp/.env.production",
+      source: "production",
+      header,
+      sections: [
+        { comment: "# Firebase", vars: VITE_FIREBASE },
+        { comment: "# Deployment", vars: VITE_MCP },
+      ],
+    },
     {
       path: "maco_gateway/.env.local",
       source: "local",
@@ -639,6 +674,7 @@ function parseEnvName(args: string[]): string | null {
  *   - functions/.env.<projectId>   (Firebase CLI auto-loads on deploy)
  *   - web/apps/checkout/.env.<name> (built via `vite build --mode <name>`)
  *   - web/apps/admin/.env.<name>
+ *   - web/apps/mcp/.env.<name>
  *   - maco_gateway/.env.<name>     (run via `GATEWAY_ENV=<name> npm run
  *     dev:gateway`; secrets fetched from Secret Manager, see below)
  * Deliberately does NOT touch the prod `.env.production` / `.firebaserc`
@@ -704,6 +740,15 @@ function generateEnvOverlay(opts: {
       sections: [
         { comment: "# Firebase", vars: VITE_FIREBASE },
         { comment: "# Deployment", vars: VITE_DEPLOYMENT },
+      ],
+    },
+    {
+      path: `web/apps/mcp/.env.${envName}`,
+      source: "production",
+      header,
+      sections: [
+        { comment: "# Firebase", vars: VITE_FIREBASE },
+        { comment: "# Deployment", vars: VITE_MCP },
       ],
     },
   ];

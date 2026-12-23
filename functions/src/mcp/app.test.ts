@@ -12,18 +12,15 @@ import { mcpConfigFrom } from "./config";
 
 const ORIGIN = "https://mcp.example.test";
 
-function configure(origin: string, adminDomain = "admin.example.test"): void {
+function configure(origin: string): void {
   process.env.MCP_ORIGIN = origin;
-  process.env.ADMIN_DOMAIN = adminDomain;
 }
 
 describe("MCP app", () => {
-  const before = { origin: process.env.MCP_ORIGIN, admin: process.env.ADMIN_DOMAIN };
+  const before = process.env.MCP_ORIGIN;
   after(() => {
-    if (before.origin === undefined) delete process.env.MCP_ORIGIN;
-    else process.env.MCP_ORIGIN = before.origin;
-    if (before.admin === undefined) delete process.env.ADMIN_DOMAIN;
-    else process.env.ADMIN_DOMAIN = before.admin;
+    if (before === undefined) delete process.env.MCP_ORIGIN;
+    else process.env.MCP_ORIGIN = before;
   });
 
   it("is off everywhere until it is configured", async () => {
@@ -67,22 +64,18 @@ describe("MCP app", () => {
 });
 
 describe("mcpConfigFrom", () => {
-  it("derives every address from the params", () => {
-    expect(mcpConfigFrom(`${ORIGIN}/`, "admin.example.test")).to.deep.equal({
+  it("derives every address from the origin", () => {
+    expect(mcpConfigFrom(`${ORIGIN}/`)).to.deep.equal({
       origin: ORIGIN,
       resource: `${ORIGIN}/mcp`,
-      adminOrigin: "https://admin.example.test",
     });
-    expect(mcpConfigFrom("http://localhost:5056", "localhost:5174")?.origin).to.equal(
-      "http://localhost:5056"
-    );
+    expect(mcpConfigFrom("http://localhost:5056")?.origin).to.equal("http://localhost:5056");
   });
 
   it("stays off for anything but an https origin", () => {
     for (const origin of ["mcp.example.test", "http://mcp.example.test", `${ORIGIN}/mcp`]) {
-      expect(mcpConfigFrom(origin, "admin.example.test"), origin).to.equal(null);
+      expect(mcpConfigFrom(origin), origin).to.equal(null);
     }
-    expect(mcpConfigFrom(ORIGIN, "")).to.equal(null);
   });
 });
 
@@ -98,7 +91,7 @@ describe("MCP protocol", () => {
     app.all("/mcp", (req, res, next) => {
       serveMcp(req, res, {
         principal: { uid: "u1", clientId: "c1", grantId: "g1", scopes: ["read"] },
-        config: mcpConfigFrom(ORIGIN, "admin.example.test")!,
+        config: mcpConfigFrom(ORIGIN)!,
       }).catch(next);
     });
     await new Promise<void>((resolve) => {

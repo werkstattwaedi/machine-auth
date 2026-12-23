@@ -93,7 +93,7 @@ async function sendConnectedMail(
           CLIENT_NAME: client.name,
           REDIRECT_HOST: redirectHost,
           CONNECTED_AT: formatWorkshopDateTime(at, "d. MMMM yyyy, HH:mm"),
-          CONNECTIONS_LINK: `${config.adminOrigin}${MCP_PAGE_PATHS.connections}`,
+          CONNECTIONS_LINK: `${config.origin}${MCP_PAGE_PATHS.connections}`,
         },
       }),
       new Promise<never>((_resolve, reject) => {
@@ -129,9 +129,9 @@ export const mcpOauthHandlers: McpHandlers<McpOauthMethod> = {
   },
 
   mcpApproveAuthRequest: async (call) => {
-    const { uid } = await requirePageAccount(call);
+    const { uid, email } = await requirePageAccount(call);
     const config = requireConfig();
-    const email = await requireRecentGoogleSignIn(call);
+    requireRecentGoogleSignIn(call);
     const requestRef = requestRefOf(call.data?.requestId);
 
     const db = getFirestore();

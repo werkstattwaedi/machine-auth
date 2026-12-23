@@ -17,7 +17,7 @@
  * absent.
  *
  * This test runs the real generation pipeline against the operations
- * config and asserts the generated dev/prod region for both web apps
+ * config and asserts the generated dev/prod region for every web app
  * matches the deployed region declared in the committed `.env.test`
  * fixtures (which CI's freshness guard already locks to europe-west6).
  * No region literal is hard-coded here — the invariant is "generated
@@ -54,6 +54,8 @@ const GENERATED_ENV_FILES = [
   "web/apps/checkout/.env.production",
   "web/apps/admin/.env.development",
   "web/apps/admin/.env.production",
+  "web/apps/mcp/.env.development",
+  "web/apps/mcp/.env.production",
 ];
 
 function regionOf(envFileAbsPath: string): string | undefined {
@@ -71,7 +73,7 @@ describe("generate-env region consistency (issue #371)", function () {
     }
   });
 
-  it("generated dev/prod region matches the deployed (.env.test) region for both web apps", function () {
+  it("generated dev/prod region matches the deployed (.env.test) region for every web app", function () {
     this.timeout(20_000); // tsx cold-start + write
 
     const expectedRegion = regionOf(TEST_FIXTURE_ENV);

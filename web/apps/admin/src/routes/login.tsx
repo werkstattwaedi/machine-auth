@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react"
 import { createFileRoute } from "@tanstack/react-router"
 import { LoginPage } from "@modules/components/auth"
-import { recallReturnPath, rememberReturnPath, safeReturnPath } from "@/lib/return-path"
+import { recallReturnPath, rememberReturnPath, safeReturnPath } from "@modules/lib/return-path"
 
 export const Route = createFileRoute("/login")({
   validateSearch: (search: Record<string, unknown>): { redirect?: string } => ({

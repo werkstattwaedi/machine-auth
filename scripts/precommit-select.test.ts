@@ -113,7 +113,9 @@ test("a docs change alongside a web change still selects web", () => {
 
 // --- e2e target selection (issue #530) ---------------------------------
 
-test("checkout-only paths select the checkout e2e suite, not admin", () => {
+const ALL = ["admin", "checkout", "mcp"];
+
+test("checkout-only paths select the checkout e2e suite, not the others", () => {
   assert.deepEqual(
     sorted(
       selectE2eTargets([
@@ -125,73 +127,65 @@ test("checkout-only paths select the checkout e2e suite, not admin", () => {
   );
 });
 
-test("admin-only paths select the admin e2e suite, not checkout", () => {
+test("admin-only paths select the admin e2e suite, not the others", () => {
   assert.deepEqual(
     sorted(selectE2eTargets(["web/apps/admin/src/routes/users.tsx"])),
     ["admin"],
   );
 });
 
-// The under-selection guardrail: anything shared by both apps must never
+test("mcp-only paths select the mcp e2e suite, not the others", () => {
+  assert.deepEqual(sorted(selectE2eTargets(["web/apps/mcp/src/main.tsx"])), [
+    "mcp",
+  ]);
+  assert.deepEqual(sorted(selectSuites(["web/apps/mcp/src/main.tsx"])), ["web"]);
+});
+
+// The under-selection guardrail: anything shared by the apps must never
 // deselect one of them.
-test("web/modules/ (shared UI + firestore access) selects both e2e suites", () => {
+test("web/modules/ (shared UI + firestore access) selects every e2e suite", () => {
   assert.deepEqual(
     sorted(selectE2eTargets(["web/modules/lib/firestore-helpers.ts"])),
-    ["admin", "checkout"],
+    ALL,
   );
 });
 
-test("shared/ selects both e2e suites", () => {
-  assert.deepEqual(sorted(selectE2eTargets(["shared/src/catalog-import.ts"])), [
-    "admin",
-    "checkout",
-  ]);
+test("shared/ selects every e2e suite", () => {
+  assert.deepEqual(sorted(selectE2eTargets(["shared/src/catalog-import.ts"])), ALL);
 });
 
-test("scripts/ (test infra) selects both e2e suites", () => {
-  assert.deepEqual(sorted(selectE2eTargets(["scripts/port-block.ts"])), [
-    "admin",
-    "checkout",
-  ]);
+test("scripts/ (test infra) selects every e2e suite", () => {
+  assert.deepEqual(sorted(selectE2eTargets(["scripts/port-block.ts"])), ALL);
 });
 
-test("firestore/ (rules) selects both e2e suites", () => {
-  assert.deepEqual(sorted(selectE2eTargets(["firestore/firestore.rules"])), [
-    "admin",
-    "checkout",
-  ]);
+test("firestore/ (rules) selects every e2e suite", () => {
+  assert.deepEqual(sorted(selectE2eTargets(["firestore/firestore.rules"])), ALL);
 });
 
-test("emulator config / root lockfile select both e2e suites", () => {
+test("emulator config / root lockfile select every e2e suite", () => {
   for (const file of ["firebase.json", "package.json", "package-lock.json"]) {
     assert.deepEqual(
       sorted(selectE2eTargets([file])),
-      ["admin", "checkout"],
-      `${file} must select both e2e suites`,
+      ALL,
+      `${file} must select every e2e suite`,
     );
   }
 });
 
-// The e2e emulator runs the compiled functions and both apps call them, so a
+// The e2e emulator runs the compiled functions and every app calls them, so a
 // functions change can't deselect an app — even though it selects only the
 // `functions` unit suite.
-test("functions/ and proto/ select both e2e suites", () => {
+test("functions/ and proto/ select every e2e suite", () => {
   assert.deepEqual(
     sorted(selectE2eTargets(["functions/src/auth/dispatcher.ts"])),
-    ["admin", "checkout"],
+    ALL,
   );
-  assert.deepEqual(sorted(selectE2eTargets(["proto/messages.proto"])), [
-    "admin",
-    "checkout",
-  ]);
+  assert.deepEqual(sorted(selectE2eTargets(["proto/messages.proto"])), ALL);
 });
 
 // A change to the e2e job/matrix must be validated by running e2e.
-test(".github/workflows/ selects both e2e suites but no unit suite", () => {
-  assert.deepEqual(sorted(selectE2eTargets([".github/workflows/test.yml"])), [
-    "admin",
-    "checkout",
-  ]);
+test(".github/workflows/ selects every e2e suite but no unit suite", () => {
+  assert.deepEqual(sorted(selectE2eTargets([".github/workflows/test.yml"])), ALL);
   assert.deepEqual(sorted(selectSuites([".github/workflows/test.yml"])), []);
 });
 
@@ -216,7 +210,7 @@ test("empty input -> no e2e suite", () => {
   assert.deepEqual(sorted(selectE2eTargets(["", "  ", "\t"])), []);
 });
 
-test("checkout + admin changes select both e2e suites", () => {
+test("checkout + admin changes select those two", () => {
   assert.deepEqual(
     sorted(
       selectE2eTargets([
