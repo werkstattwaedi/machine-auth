@@ -15,6 +15,7 @@ import { toNodeHandler } from "@modelcontextprotocol/node";
 import { McpServer, createMcpHandler } from "@modelcontextprotocol/server";
 import * as logger from "firebase-functions/logger";
 import { BUILD_VERSION } from "../util/build_info";
+import { ICON_DATA_URL } from "./icon";
 import { INSTRUCTIONS, registerTools } from "./query/tools";
 import type { McpToolContext } from "./types";
 
@@ -32,8 +33,10 @@ export async function serveMcp(
         {
           name: "oww-werkstatt",
           version: BUILD_VERSION,
-          // Else an app may show the icon of our address's parent domain.
+          // Else an app may show the icon of our address's parent domain. The
+          // inline one is for Claude and has to be first.
           icons: [
+            { src: ICON_DATA_URL, mimeType: "image/png", sizes: ["128x128"] },
             { src: `${context.config.origin}/icon.png`, mimeType: "image/png", sizes: ["128x128"] },
           ],
         },
