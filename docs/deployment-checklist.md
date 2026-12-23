@@ -561,7 +561,13 @@ One-time per project (staging first, then prod). See
 **9a. BigQuery dataset + IAM:**
 
 ```bash
-# Dataset, tables, dedup views (idempotent; re-run after schema changes):
+# The data agent "OWW Statistik" (docs/statistics.md) needs these APIs;
+# without them setup-bigquery.ts only warns and skips the agent:
+gcloud services enable geminidataanalytics.googleapis.com \
+  cloudaicompanion.googleapis.com dataplex.googleapis.com --project=<project-id>
+
+# Dataset, tables, dedup views, descriptions, data agent (idempotent;
+# runs before every functions deploy):
 npx tsx scripts/deploy/setup-bigquery.ts --project <project-id>
 
 # Functions runtime SA needs dataset write + job run:
@@ -571,6 +577,8 @@ bq add-iam-policy-binding --member="serviceAccount:${SA}" \
 gcloud projects add-iam-policy-binding <project-id> \
   --member="serviceAccount:${SA}" --role="roles/bigquery.jobUser"
 ```
+
+Analysts get read access by hand — see [`statistics.md`](statistics.md#access).
 
 **9b. Invoice archive bucket (PDF escrow):**
 
