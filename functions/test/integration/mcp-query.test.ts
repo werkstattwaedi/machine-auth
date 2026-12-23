@@ -219,6 +219,12 @@ describe("MCP queries (integration)", function () {
         "save_page",
         "search_catalog",
       ]);
+      // Apps that know MCP Apps show the card under save_page; it needs no data.
+      const { ui } = tools.find((t) => t.name === "save_page")!._meta as {
+        ui: { resourceUri: string };
+      };
+      const [card] = (await client.readResource({ uri: ui.resourceUri })).contents;
+      expect(card.mimeType).to.equal("text/html;profile=mcp-app");
     }
   });
 
@@ -1011,7 +1017,7 @@ describe("MCP queries (integration)", function () {
         },
       });
       expect(saved.isError, saved.text).to.equal(false);
-      expect(saved.data).to.have.all.keys("session", "page", "link", "expires", "next");
+      expect(saved.data).to.have.all.keys("session", "page", "link", "selectable", "expires", "next");
       expect(saved.data.link).to.equal(`${ORIGIN}/pages/${saved.data.page}`);
 
       // Read on opening, so later changes count.
