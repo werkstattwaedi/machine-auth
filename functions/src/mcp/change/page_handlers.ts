@@ -124,7 +124,7 @@ export const mcpChangeHandlers: McpHandlers<McpChangeMethod> = {
     return answered(async () => {
       const change = await open(request.data?.changeId, access);
       const { data } = change;
-      const batch = data.status === "proposed" ? await planChange(data, skip) : null;
+      const batch = data.status === "proposed" ? await planChange(data, access.uid, skip) : null;
       return changePage(change, access, batch);
     });
   },

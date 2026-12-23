@@ -39,6 +39,12 @@ const MAX_SHOWN_CHARS = 2000;
 /** Drawings are shown as such; their source is nothing to read. */
 const unreadable = (text: string) => text.length > MAX_SHOWN_CHARS || /^\s*<svg\b/.test(text);
 
+/** Follows from another record of the same change, which is the one to show. */
+const isCopy = ({ ref, kind, fields }: RecordWrite): boolean =>
+  kind === "update" &&
+  collectionOf(ref.path) === "users" &&
+  fields.every(({ path }) => path[0] === "activeMembership");
+
 type NameOf = (path: string) => string;
 
 function oneValue(value: unknown, rule: FieldRule | undefined, nameOf: NameOf): string {
@@ -115,11 +121,13 @@ export async function itemsForPage(
         label: item.label,
         selected: item.selected ?? true,
         needs: item.needs ?? [],
-        records: item.writes.map((write) => ({
-          title: nameOf(write.ref.path),
-          kind: write.kind,
-          rows: rowsOf(write, nameOf),
-        })),
+        records: item.writes
+          .filter((write) => !isCopy(write))
+          .map((write) => ({
+            title: nameOf(write.ref.path),
+            kind: write.kind,
+            rows: rowsOf(write, nameOf),
+          })),
         effects: item.effects.map(sentence),
         problem: item.problem ? sentence(item.problem) : null,
         preview: item.preview ?? null,

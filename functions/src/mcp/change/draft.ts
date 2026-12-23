@@ -13,6 +13,7 @@ import {
   FieldValue,
   Timestamp,
   type CollectionReference,
+  type Query,
   type Transaction,
 } from "firebase-admin/firestore";
 import { hasOwn } from "../query/fields";
@@ -118,6 +119,24 @@ export class Draft {
         return data ? [[ref.id, data]] : [];
       })
     );
+  }
+
+  /**
+   * The records a query finds, as they are after the operations so far.
+   * `matches` must ask the same as the query, of one record.
+   */
+  async find(
+    collection: CollectionReference,
+    query: Query,
+    matches: (data: Data) => boolean
+  ): Promise<{ ref: DocumentReference; data: Data }[]> {
+    for (const doc of (await this.tx.get(query)).docs) {
+      if (!this.stored.has(doc.ref.path)) this.remember(doc.ref, doc.data());
+    }
+    return [...this.refs.values()].flatMap((ref) => {
+      const data = ref.parent.path === collection.path ? this.current(ref.path) : null;
+      return data && matches(data) ? [{ ref, data }] : [];
+    });
   }
 
   /** How many records a collection holds, without reading them. */

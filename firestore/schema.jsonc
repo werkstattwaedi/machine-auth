@@ -831,6 +831,7 @@
       "grantRef": "DocumentReference | null", // /mcpGrants/{grantId}; null once applied
       "sessionRef": "DocumentReference", // /mcpSessions/{sessionId}
       "title": "string",
+      "subjects": ["DocumentReference"], // /users/{userId} of everyone it is about, for erasure
       "status": "proposed | applied | undone",
       "operations": "string | null", // JSON, with real references; null once applied
       "newIds": ["string"],          // id of the record each operation may create

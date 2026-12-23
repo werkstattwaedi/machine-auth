@@ -53,7 +53,7 @@ export interface BatchResult {
   /** Same text = same result. */
   fingerprint: string;
   /** Writes it all. Nothing can be read in the transaction after it. */
-  commit(uid: string): void;
+  commit(): void;
 }
 
 /** Labels a value refers to, as `{ new: label }` at any depth. */
@@ -88,8 +88,10 @@ export async function runBatch(
   operations: readonly PlannedOperation[],
   /** One per operation, for the record it may create. */
   newIds: readonly string[],
+  uid: string,
   skip: ReadonlySet<number> = new Set()
 ): Promise<BatchResult> {
+  const now = Timestamp.now();
   const areas = await beginAreas(
     tx,
     operations.map(({ op }) => OPERATIONS[op].area)
@@ -123,6 +125,8 @@ export async function runBatch(
 
     const ctx: PlanContext = {
       draft,
+      uid,
+      now,
       async load(value, collection) {
         if (isPlainMap(value) && typeof value.$ref === "string") {
           if (collectionOf(value.$ref) !== collection) {
@@ -182,30 +186,31 @@ export async function runBatch(
       problems.length === 0 &&
       chosen.every((item) => !item.problem) &&
       chosen.some((item) => item.writes.length > 0),
-    fingerprint: fingerprintOf(chosen, problems),
-    commit(uid) {
+    fingerprint: fingerprintOf(chosen, problems, now),
+    commit() {
       draft.flush(uid);
       areas.finish();
     },
   };
 }
 
-function plain(value: unknown): unknown {
+function plain(value: unknown, now?: Timestamp): unknown {
   if (value instanceof DocumentReference) return { ref: value.path };
-  if (value instanceof Timestamp) return { ms: value.toMillis() };
-  if (Array.isArray(value)) return value.map(plain);
+  if (value instanceof Timestamp) return now?.isEqual(value) ? "now" : { ms: value.toMillis() };
+  if (Array.isArray(value)) return value.map((v) => plain(v, now));
   if (isPlainMap(value)) {
     // Firestore returns the keys of a map in its own order.
     const keys = Object.keys(value).sort();
-    return Object.fromEntries(keys.map((key) => [key, plain(value[key])]));
+    return Object.fromEntries(keys.map((key) => [key, plain(value[key], now)]));
   }
   return value;
 }
 
 /** Also the size of what a change stores, near enough. */
-export const plainJson = (value: unknown): string => JSON.stringify(plain(value));
+export const plainJson = (value: unknown, now?: Timestamp): string =>
+  JSON.stringify(plain(value, now));
 
-function fingerprintOf(items: readonly PlannedItem[], problems: Phrase[]): string {
+function fingerprintOf(items: readonly PlannedItem[], problems: Phrase[], now: Timestamp): string {
   const shown = items.map(({ index, writes, effects, problem, preview }) => ({
     index,
     writes: writes.map(({ ref, kind, fields }) => ({ ref, kind, fields })),
@@ -214,6 +219,6 @@ function fingerprintOf(items: readonly PlannedItem[], problems: Phrase[]): strin
     preview,
   }));
   return createHash("sha256")
-    .update(plainJson([shown, problems]))
+    .update(plainJson([shown, problems], now))
     .digest("hex");
 }

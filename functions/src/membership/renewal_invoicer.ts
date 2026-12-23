@@ -86,28 +86,30 @@ export interface RenewalInvoicerSummary {
   billIds: string[];
 }
 
-/**
- * Resolve the membership-fee catalog doc + the variant for a membership
- * type, returning the renewal (member-tier) unit price. Returns null when
- * the SKU isn't configured — the caller skips that membership.
- */
-async function resolveRenewalSku(
-  database: Firestore,
-  type: "single" | "family",
-): Promise<{
+/** Whether a bill for the next year goes out by itself. */
+export function isRenewing(
+  membership: Pick<MembershipEntity, "autoRenew" | "status">,
+): boolean {
+  // autoRenew defaults to true when absent (legacy docs renew until
+  // explicitly cancelled — see backfill-membership-autorenew.ts).
+  return membership.autoRenew !== false && membership.status === "active";
+}
+
+export interface RenewalSku {
   catalogRef: DocumentReference;
   catalog: CatalogEntity;
   variantId: string;
   label: string;
   pricingModel: CatalogEntity["variants"][number]["pricingModel"];
   unitPrice: number;
-} | null> {
-  const refsSnap = await database.doc("config/catalog-references").get();
-  const refs = refsSnap.data() as CatalogReferencesEntity | undefined;
-  if (!refs?.membership) return null;
-  const catalogSnap = await refs.membership.get();
-  if (!catalogSnap.exists) return null;
-  const catalog = catalogSnap.data() as CatalogEntity;
+}
+
+/** What a renewal of this type costs, or null if the item can't be sold. */
+export function renewalSkuOf(
+  catalogRef: DocumentReference,
+  catalog: CatalogEntity,
+  type: "single" | "family",
+): RenewalSku | null {
   if (!catalog.active) return null;
   const variant = catalog.variants?.find((v) => v.id === type);
   if (!variant) return null;
@@ -115,7 +117,7 @@ async function resolveRenewalSku(
   const unitPrice = priceForTier(variant.unitPrice, "member");
   if (!Number.isFinite(unitPrice) || unitPrice <= 0) return null;
   return {
-    catalogRef: refs.membership,
+    catalogRef,
     catalog,
     variantId: variant.id,
     label: variant.label
@@ -124,6 +126,23 @@ async function resolveRenewalSku(
     pricingModel: variant.pricingModel,
     unitPrice,
   };
+}
+
+/**
+ * Resolve the membership-fee catalog doc + the variant for a membership
+ * type, returning the renewal (member-tier) unit price. Returns null when
+ * the SKU isn't configured — the caller skips that membership.
+ */
+async function resolveRenewalSku(
+  database: Firestore,
+  type: "single" | "family",
+): Promise<RenewalSku | null> {
+  const refsSnap = await database.doc("config/catalog-references").get();
+  const refs = refsSnap.data() as CatalogReferencesEntity | undefined;
+  if (!refs?.membership) return null;
+  const catalogSnap = await refs.membership.get();
+  if (!catalogSnap.exists) return null;
+  return renewalSkuOf(refs.membership, catalogSnap.data() as CatalogEntity, type);
 }
 
 /**
@@ -272,8 +291,7 @@ export async function runRenewalInvoicer(
         if (!fresh.exists) return;
         const freshMembership = fresh.data() as MembershipEntity;
         if (freshMembership.pendingRenewalBill != null) return;
-        if (freshMembership.autoRenew === false) return;
-        if (freshMembership.status !== "active") return;
+        if (!isRenewing(freshMembership)) return;
 
         // allocateBill performs its own read (config/billing) before
         // writing the bill — Firestore requires all reads to precede all

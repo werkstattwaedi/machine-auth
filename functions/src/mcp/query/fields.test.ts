@@ -86,13 +86,13 @@ describe("MCP field lists", () => {
       "memberships",
       "permission",
       "price_lists",
+      "tokens",
       "usage_machine",
       "users",
     ]);
     for (const path of [
       "audit_log/x",
       "operations_log/x",
-      "tokens/x",
       "authentications/x",
       "loginCodes/x",
       "mcpSessions/x",

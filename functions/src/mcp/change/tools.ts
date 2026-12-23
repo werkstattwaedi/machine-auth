@@ -204,7 +204,7 @@ export function registerChangeTools(
         }
 
         const newIds = newIdsFor(operations);
-        const batch = await previewChange(operations, newIds);
+        const batch = await previewChange(operations, newIds, principal.uid);
         const refused = batch.items.filter((item) => item.problem);
         if (!batch.applicable) {
           const text = textFor(codec);

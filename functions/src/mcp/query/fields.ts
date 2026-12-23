@@ -20,9 +20,10 @@
  * messages) is hidden, and so are the line descriptions of a visit, which a
  * visitor can type. Catalog text is ours and fine to show.
  *
- * Never add tokens, authentications, login codes, the `mcp*` collections,
- * audit_log or operations_log: they hold credentials or copies of whole
- * documents.
+ * Never add authentications, login codes, the `mcp*` collections, audit_log
+ * or operations_log: they hold credentials or copies of whole documents. The
+ * id of a token is the badge's own number: like every id it only leaves
+ * encrypted, and our pages don't show it.
  */
 
 import { Timestamp } from "firebase-admin/firestore";
@@ -62,6 +63,7 @@ export type CollectionName =
   | "checkouts"
   | "checkouts/items"
   | "users"
+  | "tokens"
   | "memberships"
   | "usage_machine"
   | "machine"
@@ -551,9 +553,27 @@ export const COLLECTIONS: Readonly<Record<CollectionName, CollectionSpec>> = {
     readLimit: DEFAULT_READ_LIMIT,
   },
 
+  tokens: {
+    capability: "people.read",
+    description:
+      "Badges. deactivated is when one was blocked; empty = it works. Change them with " +
+      "propose_changes.",
+    label: "Badges",
+    fields: {
+      userId: ref("users", "Person"),
+      registered: date("Registriert am"),
+      deactivated: date("Gesperrt seit"),
+      label: hidden("Bezeichnung"),
+    },
+    omitted: ["firstGreetedAt", "lastSdmCounter"],
+    title: onDay("Badge vom", "registered"),
+    readLimit: DEFAULT_READ_LIMIT,
+  },
+
   memberships: {
     capability: "people.read",
-    description: "Memberships of the association. members includes the owner.",
+    description:
+      "Memberships of the association. members includes the owner. Change them with propose_changes.",
     label: "Mitgliedschaften",
     fields: {
       type: text("Art", { values: { single: "Einzel", family: "Familie" } }),

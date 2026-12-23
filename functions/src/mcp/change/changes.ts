@@ -8,10 +8,10 @@
  */
 
 import {
+  DocumentReference,
   Timestamp,
   getFirestore,
   type DocumentData,
-  type DocumentReference,
   type Transaction,
 } from "firebase-admin/firestore";
 import {
@@ -22,6 +22,7 @@ import {
   type McpChangeEntity,
 } from "../entities";
 import { ToolInputError } from "../query/errors";
+import { isPlainMap } from "../query/read";
 import { saveInSession, type QuerySession } from "../query/sessions";
 import { Draft, revert } from "./draft";
 import { OPERATIONS, isOperation } from "./operations";
@@ -95,9 +96,10 @@ const tooLarge = (items: readonly PlannedItem[]): boolean =>
 export function previewChange(
   operations: readonly PlannedOperation[],
   newIds: readonly string[],
+  uid: string,
   skip?: ReadonlySet<number>
 ): Promise<BatchResult> {
-  return getFirestore().runTransaction((tx) => runBatch(tx, operations, newIds, skip), {
+  return getFirestore().runTransaction((tx) => runBatch(tx, operations, newIds, uid, skip), {
     readOnly: true,
   });
 }
@@ -120,6 +122,7 @@ export async function saveChange(
   }
   return saveInSession(mcpCollections().changes, session, {
     title,
+    subjects: peopleIn([operations, batch.items]),
     status: "proposed",
     operations: json,
     newIds,
@@ -131,9 +134,23 @@ export async function saveChange(
   });
 }
 
-export function planChange(data: McpChangeEntity, skip: ReadonlySet<number>) {
+/** Everyone a change is about, so that an erasure finds it (ADR-0038). */
+function peopleIn(value: unknown): DocumentReference[] {
+  const paths = new Set<string>();
+  const visit = (v: unknown): void => {
+    const path = v instanceof DocumentReference ? v.path : isPlainMap(v) ? v.$ref : null;
+    if (typeof path === "string") {
+      if (/^users\/[^/]+$/.test(path)) paths.add(path);
+    } else if (Array.isArray(v)) v.forEach(visit);
+    else if (isPlainMap(v)) Object.values(v).forEach(visit);
+  };
+  visit(value);
+  return [...paths].map((path) => getFirestore().doc(path));
+}
+
+export function planChange(data: McpChangeEntity, uid: string, skip: ReadonlySet<number>) {
   operationsOf(data);
-  return previewChange(parse(data), data.newIds, skip);
+  return previewChange(parse(data), data.newIds, uid, skip);
 }
 
 async function readAgain(
@@ -193,7 +210,7 @@ export async function applyChange(
   const db = getFirestore();
   return db.runTransaction(async (tx) => {
     const data = await readAgain(tx, ref, "proposed");
-    const batch = await runBatch(tx, parse(data), data.newIds, skip);
+    const batch = await runBatch(tx, parse(data), data.newIds, uid, skip);
     if (batch.fingerprint !== shownFingerprint || !batch.applicable) {
       return { applied: false, batch };
     }
@@ -210,10 +227,11 @@ export async function applyChange(
         writes,
         effects: effects.map((parts) => ({ parts })),
       }));
-    batch.commit(uid);
+    batch.commit();
     const now = Timestamp.now();
     tx.update(ref, {
       status: "applied",
+      subjects: peopleIn(applied),
       applied,
       appliedBy: db.collection("users").doc(uid),
       appliedAt: now,
