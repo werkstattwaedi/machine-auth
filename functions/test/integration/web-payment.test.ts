@@ -455,6 +455,46 @@ describe("Wallee online payment (Integration)", () => {
       expect(await check({ checkoutId: "co1" })).to.include({ status: "pending", amount: 26, tip: 1 });
     });
 
+    it("moves material added while the page was open to a new visit, with the same people", async () => {
+      const child = { ...ADULT, name: "Kim Kind", userType: "kind" as const, usageType: "regular" as const };
+      const parent = { ...ADULT, usageType: "materialbezug" as const };
+      await seedVisit("co1", { persons: [parent, child] });
+      const persons = [
+        { ...wirePersons[0], usageType: "materialbezug" },
+        { name: child.name, email: child.email, userType: "kind", userId: null, usageType: "regular" },
+      ];
+      const pay = (id: string) =>
+        prepareWebPaymentHandler(request({ ...visitInput(id), persons } as never));
+      await pay("co1");
+      await itemsCol("co1").doc("new").set({
+        ...(await itemsCol("co1").doc("i0").get()).data(),
+        description: "Leim",
+        workshop: "metall",
+        totalPrice: 4,
+        unitPrice: 4,
+      });
+      wallee.pay(9001);
+      expect(await deliver(9001)).to.equal("settled");
+      expect((await itemsCol("co1").doc("new").get()).exists).to.equal(false);
+
+      const open = await getFirestore().collection("checkouts").where("status", "==", "open").get();
+      expect(open.size).to.equal(1);
+      const next = open.docs[0];
+      expect(next.data()).to.deep.include({
+        workshopsVisited: ["metall"],
+        created: (await checkout()).created,
+      });
+      expect(next.get("persons").map((p: CheckoutPersonEntity) => [p.name, p.usageType])).to.deep.equal([
+        [ADULT.name, "materialbezug"],
+        ["Kim Kind", "regular"],
+      ]);
+      expect((await itemsCol(next.id).doc("new").get()).data()).to.include({ description: "Leim" });
+      expect(await alerts()).to.deep.equal([]);
+      // Only the glue: the child's usage fee is paid for today.
+      await pay(next.id);
+      expect(wallee.created[1].amount).to.equal(4);
+    });
+
     it("moves machine time used while the page was open to a new visit", async () => {
       await seedVisit();
       const db = getFirestore();
@@ -511,7 +551,7 @@ describe("Wallee online payment (Integration)", () => {
       wallee.pay(9001);
       expect(await deliver(9001)).to.equal("settled");
       expect((await itemsCol("co1").doc("i0").get()).data()).to.include({ quantity: 1, totalPrice: 10 });
-      expect(await alerts()).to.deep.equal(["9001_items-unpaid"]);
+      expect(await alerts()).to.deep.equal(["9001_checkout-changed"]);
     });
 
     it("lets the person retry when Wallee can't create the payment", async () => {

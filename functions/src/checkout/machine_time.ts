@@ -2,14 +2,13 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * Putting machine time on a person's open visit, inside a transaction. Two
- * paths do it: the usage upload, and the settlement of a payment for the
+ * Machine time on a person's open visit, inside a transaction. Two paths put
+ * it there: the usage upload, and the settlement of a payment for the
  * sessions that arrived after the visit was priced.
  */
 
 import {
   Timestamp,
-  FieldValue,
   type DocumentReference,
   type QueryDocumentSnapshot,
   type Transaction,
@@ -53,51 +52,6 @@ export function billableHours(sessions: readonly QueryDocumentSnapshot[]): numbe
     hours += seconds / (60 * 60);
   }
   return Math.round(hours * 100) / 100;
-}
-
-type OwnerSwitch = ReturnType<typeof ownerSwitchForMachineTime>;
-
-/**
- * Opens the visit, or marks the open one as changed. Returns the switch off
- * Begleitung the machine time caused on an existing visit, if any.
- */
-export function openVisitForMachineTime(
-  tx: Transaction,
-  args: {
-    checkoutRef: DocumentReference;
-    /** The open visit, or null to open one. */
-    existing: CheckoutEntity | null;
-    userRef: DocumentReference;
-    ownerUsageType: UsageType;
-    workshops: string[];
-    /** Decides the business day, and with it the same-day fee (CHK-37). */
-    openedAt: Timestamp;
-  },
-): OwnerSwitch {
-  const now = Timestamp.now();
-  if (!args.existing) {
-    tx.set(args.checkoutRef, {
-      userId: args.userRef,
-      status: "open",
-      usageType: args.ownerUsageType,
-      created: args.openedAt,
-      workshopsVisited: args.workshops,
-      persons: [],
-      modifiedBy: null,
-      modifiedAt: now,
-    });
-    return null;
-  }
-  const ownerSwitch = ownerSwitchForMachineTime(args.existing, args.ownerUsageType);
-  // Written even when neither field changes: it makes the new time a
-  // change of the checkout itself, so a concurrent cancellation or close
-  // conflicts on the document and not only on its items.
-  tx.update(args.checkoutRef, {
-    workshopsVisited: FieldValue.arrayUnion(...args.workshops),
-    ...(ownerSwitch ?? {}),
-    modifiedAt: now,
-  });
-  return ownerSwitch;
 }
 
 /** Adds the time to the visit's row for this machine and links the sessions. */

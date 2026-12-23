@@ -8,6 +8,7 @@ import * as crypto from "crypto";
 import {
   getFirestore,
   Timestamp,
+  FieldValue,
   type DocumentReference,
   type Firestore,
   type QueryDocumentSnapshot,
@@ -26,7 +27,7 @@ import type {
 import {
   addMachineTime,
   billableHours,
-  openVisitForMachineTime,
+  ownerSwitchForMachineTime,
 } from "../checkout/machine_time.js";
 import { resolveVerifiedMembership } from "../membership/verified_membership.js";
 
@@ -370,14 +371,33 @@ async function accumulateForUser(
     const totalHours = billableHours(unlinkedDocs);
 
     // --- writes ---
-    const ownerSwitch = openVisitForMachineTime(tx, {
-      checkoutRef,
-      existing: existing ? (existing.data() as CheckoutEntity) : null,
-      userRef,
-      ownerUsageType,
-      workshops: [workshop],
-      openedAt: Timestamp.now(),
-    });
+    const now = Timestamp.now();
+    let ownerSwitch: ReturnType<typeof ownerSwitchForMachineTime> = null;
+    if (!existing) {
+      tx.set(checkoutRef, {
+        userId: userRef,
+        status: "open",
+        usageType: ownerUsageType,
+        created: now,
+        workshopsVisited: [workshop],
+        persons: [],
+        modifiedBy: null,
+        modifiedAt: now,
+      });
+    } else {
+      ownerSwitch = ownerSwitchForMachineTime(
+        existing.data() as CheckoutEntity,
+        ownerUsageType,
+      );
+      // Written even when neither field changes: it makes the new time a
+      // change of the checkout itself, so a concurrent cancellation or close
+      // conflicts on the document and not only on its items.
+      tx.update(checkoutRef, {
+        workshopsVisited: FieldValue.arrayUnion(workshop),
+        ...(ownerSwitch ?? {}),
+        modifiedAt: now,
+      });
+    }
     const { itemId, totalPrice } = addMachineTime(tx, {
       checkoutRef,
       existingRow: existingItem,

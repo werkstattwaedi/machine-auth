@@ -30,7 +30,7 @@ import type {
 import {
   addMachineTime,
   billableHours,
-  openVisitForMachineTime,
+  ownerSwitchForMachineTime,
   sessionsOfVisit,
 } from "../checkout/machine_time";
 import { allocateBill } from "./create_bill";
@@ -142,10 +142,10 @@ export async function settleVisit(args: {
   const receiptText = (await args.loadReceiptText?.()) ?? null;
 
   let changes: CheckoutChanges | null = null;
-  let moved: MovedMachineTime | null = null;
+  let carriedOver: CarriedOver | null = null;
   const outcome = await db.runTransaction(async (tx): Promise<SettleOutcome> => {
     changes = null;
-    moved = null;
+    carriedOver = null;
     const snap = await tx.get(checkoutRef);
     const judged = judgeCheckout(
       snap.data() as CheckoutEntity | undefined,
@@ -173,14 +173,24 @@ export async function settleVisit(args: {
       }
       late.set(id, { row, sessions: [...(late.get(id)?.sessions ?? []), session] });
     }
-    const moveLate = await planLateMachineTime(
+    // Rows with late sessions move by those; a free item needs no next visit.
+    const added = [...current].filter(
+      ([id, item]) => !(id in attempt.items) && !late.has(id) && item.totalPrice > 0,
+    );
+    const carryOver = await planCarryOver(
       tx,
       checkoutRef,
       checkout,
+      attempt,
+      added,
       // Less than the smallest billed unit stays here: it costs nothing.
       [...late.values()].filter((l) => billableHours(l.sessions) > 0),
     );
-    changes = diffAgainstAttempt(attempt, current, checkout, late, lostUsageIds);
+    // What a person has to follow up: all but what moves. A guest's added
+    // items don't move, as there is no next visit.
+    const moving = new Set(checkout.userId ? added.map(([id]) => id) : []);
+    const staying = new Map([...current].filter(([id]) => !moving.has(id)));
+    changes = diffAgainstAttempt(attempt, staying, checkout, late, lostUsageIds);
 
     const billRef = db.collection("bills").doc();
     await allocateBill(tx, db, {
@@ -206,13 +216,13 @@ export async function settleVisit(args: {
       const now = current.get(id);
       if (!now || stableKey(now) !== stableKey(item)) tx.set(itemsCol.doc(id), item);
     }
-    moved = moveLate();
+    carriedOver = carryOver();
     tx.update(checkoutRef, {
       paymentMethod: method,
       status: "closed",
       // As priced — also undoing a CHK-40 switch to Reguläre Nutzung that
       // machine time arriving during the payment caused (that time is on
-      // another visit now, see above).
+      // the next visit now).
       usageType: attempt.usageType,
       persons: attempt.persons,
       closedAt: FieldValue.serverTimestamp(),
@@ -231,22 +241,13 @@ export async function settleVisit(args: {
 
   await reportOutcome(channel, outcome, transaction.id, logFields);
   if (outcome === "settled" && changes) {
-    // Items added while a payment page was open (payable for hours) are off
-    // the bill now, though the person saw "Bezahlt": the team should hear of
-    // it the same day.
-    const { added, changed } = changes as CheckoutChanges;
-    const unpaidItems =
-      channel === "web" && (added.length > 0 || changed.some((c) => c.quantityDelta > 0));
-    await alertOnce(channel, unpaidItems ? "items-unpaid" : "checkout-changed", transaction.id, {
-      ...logFields,
-      changes,
-    });
+    await alertOnce(channel, "checkout-changed", transaction.id, { ...logFields, changes });
   }
-  if (outcome === "settled" && moved) {
-    logger.info(`${channel}_machine_time_moved`, {
-      event: `${channel}_machine_time_moved`,
+  if (outcome === "settled" && carriedOver) {
+    logger.info(`${channel}_carried_over`, {
+      event: `${channel}_carried_over`,
       ...logFields,
-      ...(moved as MovedMachineTime),
+      ...(carriedOver as CarriedOver),
     });
   }
   return outcome;
@@ -258,27 +259,32 @@ interface LateRow {
   sessions: QueryDocumentSnapshot[];
 }
 
-interface MovedMachineTime {
+/** What a settlement moved to the person's next visit, for the logs. */
+interface CarriedOver {
   toCheckoutId: string;
+  itemIds: string[];
   usageIds: string[];
 }
 
 /**
- * Machine sessions that arrived after the visit was priced are in nobody's
- * payment. They go to the person's next open visit, as if they had been
- * uploaded after the close: otherwise an old payment page, payable for hours,
- * would pay for machine time it never showed. Reads now and returns the
- * writes, as a transaction needs them.
+ * Items and machine sessions that reached the visit after it was priced are
+ * in nobody's payment. They go to the person's next open visit, as if they
+ * had come after the close: otherwise an old payment page, payable for hours,
+ * would pay for things it never showed. A new visit continues the paid one
+ * with the same people, so the same day costs them no second usage fee.
+ * Reads now and returns the writes, as a transaction needs them.
  */
-async function planLateMachineTime(
+async function planCarryOver(
   tx: Transaction,
   settledRef: DocumentReference,
   settled: CheckoutEntity,
+  attempt: TerminalAttemptEntity,
+  added: [string, CheckoutItemEntity][],
   lateRows: LateRow[],
-): Promise<() => MovedMachineTime | null> {
+): Promise<() => CarriedOver | null> {
   const userRef = settled.userId;
-  // Only a person's badge starts a machine, so there is an account.
-  if (lateRows.length === 0 || !userRef) return () => null;
+  // A guest has no next visit these could wait on.
+  if ((added.length === 0 && lateRows.length === 0) || !userRef) return () => null;
   // One row per catalog entry: two could otherwise both add to the same row
   // of the other visit, the second overwriting the first.
   const byCatalog = new Map<string, LateRow>();
@@ -294,42 +300,56 @@ async function planLateMachineTime(
   );
   // One besides this visit exists when the terminal's approval parked it.
   const existing = open.docs.find((d) => d.id !== settledRef.id) ?? null;
-  const checkoutRef = existing?.ref ?? db.collection("checkouts").doc();
+  const nextRef = existing?.ref ?? db.collection("checkouts").doc();
+  const existingRows = existing ? (await tx.get(nextRef.collection("items"))).docs : [];
   const user = (await tx.get(userRef)).data();
-  const existingRows = existing ? (await tx.get(checkoutRef.collection("items"))).docs : [];
-  const rows = late.map((l) => ({
-    ...l,
-    existingRow:
-      existingRows.find(
-        (d) =>
-          isMachineItem(d.data()) &&
-          !!l.row.catalogId &&
-          d.data().catalogId?.path === l.row.catalogId.path,
-      ) ?? null,
-  }));
   const sessions = late.flatMap((l) => l.sessions);
   // The day of the paid visit, or a later one the machine ran on: settled
   // the next night, it would otherwise cost a second usage fee (CHK-37).
-  const openedAt = Timestamp.fromMillis(
-    Math.max(
-      settled.created.toMillis(),
-      Math.min(...sessions.map((s) => (s.get("startTime") as Timestamp).toMillis())),
-    ),
+  const openedAtMs = Math.max(
+    settled.created.toMillis(),
+    ...(sessions.length > 0
+      ? [Math.min(...sessions.map((s) => (s.get("startTime") as Timestamp).toMillis()))]
+      : []),
   );
+  const next: Pick<CheckoutEntity, "userId" | "usageType" | "persons"> = existing
+    ? (existing.data() as CheckoutEntity)
+    : {
+      userId: userRef,
+      usageType: attempt.usageType,
+      persons: attempt.persons.map(({ entryFeeWaivedToday: _waived, ...person }) => person),
+    };
+  const ownerSwitch =
+    late.length > 0
+      ? ownerSwitchForMachineTime(next, defaultOwnerUsageType(usageGroupsOf(user?.usageGroups)))
+      : null;
+  const workshops = new Set([...added.map(([, i]) => i), ...late.map((l) => l.row)].map((i) => i.workshop));
 
   return () => {
-    openVisitForMachineTime(tx, {
-      checkoutRef,
-      existing: existing ? (existing.data() as CheckoutEntity) : null,
-      userRef,
-      ownerUsageType: defaultOwnerUsageType(usageGroupsOf(user?.usageGroups)),
-      workshops: [...new Set(late.map((l) => l.row.workshop))],
-      openedAt,
-    });
-    for (const { row, sessions: ofRow, existingRow } of rows) {
+    const changed = { ...ownerSwitch, modifiedAt: Timestamp.now() };
+    if (existing) {
+      tx.update(nextRef, { workshopsVisited: FieldValue.arrayUnion(...workshops), ...changed });
+    } else {
+      tx.set(nextRef, {
+        ...next,
+        status: "open",
+        created: Timestamp.fromMillis(openedAtMs),
+        workshopsVisited: [...workshops],
+        modifiedBy: null,
+        ...changed,
+      });
+    }
+    for (const [id, item] of added) tx.set(nextRef.collection("items").doc(id), item);
+    for (const { row, sessions: ofRow } of late) {
       addMachineTime(tx, {
-        checkoutRef,
-        existingRow,
+        checkoutRef: nextRef,
+        existingRow:
+          existingRows.find(
+            (d) =>
+              isMachineItem(d.data()) &&
+              !!row.catalogId &&
+              d.data().catalogId?.path === row.catalogId.path,
+          ) ?? null,
         row: {
           workshop: row.workshop,
           description: row.description,
@@ -342,7 +362,11 @@ async function planLateMachineTime(
         sessions: ofRow,
       });
     }
-    return { toCheckoutId: checkoutRef.id, usageIds: sessions.map((s) => s.id) };
+    return {
+      toCheckoutId: nextRef.id,
+      itemIds: added.map(([id]) => id),
+      usageIds: sessions.map((s) => s.id),
+    };
   };
 }
 
@@ -488,7 +512,6 @@ type AlertOutcome =
   | "unmatched"
   | "amount-mismatch"
   | "checkout-changed"
-  | "items-unpaid"
   | "test-payment"
   | "double-charge"
   | "voided";
@@ -504,8 +527,6 @@ const ALERTS: Record<AlertOutcome, { name: string; level: "warn" | "error" }> = 
   // Settled with what was paid; what changed on the visit since (items,
   // persons) is followed up by hand.
   "checkout-changed": { name: "checkout_changed", level: "warn" },
-  // Only for an online payment, whose page is open longer than a terminal.
-  "items-unpaid": { name: "items_unpaid", level: "error" },
   "test-payment": { name: "test_payment", level: "error" },
   "double-charge": { name: "double_charge", level: "error" },
   "voided": { name: "payment_voided", level: "error" },

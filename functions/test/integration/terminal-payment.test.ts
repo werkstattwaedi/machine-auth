@@ -688,7 +688,10 @@ describe("Wallee terminal payment (Integration)", () => {
         ...extra,
       });
 
-      async function settleAndExpectAsPriced(): Promise<void> {
+      const openVisits = async () =>
+        (await getFirestore().collection("checkouts").where("status", "==", "open").get()).docs;
+
+      async function settleAndExpectAsPriced(alerts = ["9001_checkout-changed"]): Promise<void> {
         expect(await settleTerminalPayment(9001, "webhook")).to.equal("settled");
         const co = await checkout("co1");
         expect(co.status).to.equal("closed");
@@ -700,7 +703,7 @@ describe("Wallee terminal payment (Integration)", () => {
         // Seen again by the reconcile: still one alert.
         expect(await settleTerminalPayment(9001, "reconcile")).to.equal("already-settled");
         const markers = await alertMarkers();
-        expect(markers.map((m) => m.id)).to.deep.equal(["9001_checkout-changed"]);
+        expect(markers.map((m) => m.id)).to.deep.equal(alerts);
       }
 
       it("books what was priced when an item was added", async () => {
@@ -708,7 +711,33 @@ describe("Wallee terminal payment (Integration)", () => {
         const { reference } = await prepare("co1");
         await itemsCol().doc("i1").set(item("Leim", 1, 4));
         wallee.pay(9001, reference, 25);
+        // The item waits on the person's next visit; nothing to follow up.
+        await settleAndExpectAsPriced([]);
+        const open = await openVisits();
+        expect(open).to.have.length(1);
+        expect((await open[0].ref.collection("items").get()).docs.map((d) => d.id)).to.deep.equal(["i1"]);
+      });
+
+      it("adds the item to the visit the person already has open", async () => {
+        await seedOpenCheckout("co1");
+        const { reference } = await prepare("co1");
+        await itemsCol().doc("i1").set(item("Leim", 1, 4));
+        await seedOpenCheckout("co2");
+        wallee.pay(9001, reference, 25);
+        await settleAndExpectAsPriced([]);
+        const open = await openVisits();
+        expect(open.map((d) => d.id)).to.deep.equal(["co2"]);
+        expect((await open[0].ref.collection("items").get()).docs.map((d) => d.id)).to.have.members(["i0", "i1"]);
+      });
+
+      it("opens no visit for what a guest added", async () => {
+        await seedOpenCheckout("co1");
+        const { reference } = await prepare("co1");
+        await itemsCol().doc("i1").set(item("Leim", 1, 4));
+        await getFirestore().doc("checkouts/co1").update({ userId: null });
+        wallee.pay(9001, reference, 25);
         await settleAndExpectAsPriced();
+        expect(await openVisits()).to.have.length(0);
       });
 
       it("books what was priced when a quantity changed", async () => {
@@ -863,12 +892,15 @@ describe("Wallee terminal payment (Integration)", () => {
           expect(await alertMarkers()).to.be.empty;
         });
 
-        it("still reports what else changed", async () => {
+        it("takes added material along, and still reports what else changed", async () => {
           await payWithLateSession();
           await itemsCol().doc("i1").set(item("Leim", 1, 5));
+          await getFirestore().doc("checkouts/co1").update({ persons: [ADULT, { ...ADULT, name: "Bob" }] });
           expect(await settleTerminalPayment(9001, "webhook")).to.equal("settled");
           expect((await itemsCol().doc("i1").get()).exists).to.equal(false);
-          expect((await rowOf("u2")).parent.parent.id).to.not.equal("co1");
+          const next = (await rowOf("u2")).parent.parent;
+          expect(next.id).to.not.equal("co1");
+          expect((await next.collection("items").doc("i1").get()).get("totalPrice")).to.equal(5);
           expect((await alertMarkers()).map((m) => m.id)).to.deep.equal(["9001_checkout-changed"]);
         });
       });
