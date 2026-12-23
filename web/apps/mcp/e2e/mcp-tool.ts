@@ -34,8 +34,9 @@ export async function connectedToken(): Promise<string> {
   return token
 }
 
-/** What the tool returned, as the text that ends up in the chat. */
-export async function callTool(token: string, name: string, args: object): Promise<string> {
+/** Sends one request to the server; returns its result. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function request(token: string, method: string, params: object): Promise<any> {
   const response = await fetch(`${APP_ORIGIN}/mcp`, {
     method: "POST",
     headers: {
@@ -47,14 +48,29 @@ export async function callTool(token: string, name: string, args: object): Promi
     body: JSON.stringify({
       jsonrpc: "2.0",
       id: 1,
-      method: "tools/call",
-      params: { name, arguments: args },
+      method,
+      params,
     }),
   })
   const body = await response.text()
   const message = JSON.parse(/^data: (.*)$/m.exec(body)?.[1] ?? body)
-  expect(message.result?.isError, body).toBeFalsy()
-  return message.result.content[0].text
+  expect(message.result, body).toBeTruthy()
+  return message.result
+}
+
+/** What the tool returned, as the text that ends up in the chat. */
+export async function callTool(token: string, name: string, args: object): Promise<string> {
+  const result = await request(token, "tools/call", { name, arguments: args })
+  expect(result.isError, JSON.stringify(result)).toBeFalsy()
+  return result.content[0].text
+}
+
+/** The HTML of the card that belongs to a tool. */
+export async function cardOf(token: string, name: string): Promise<string> {
+  const { tools } = await request(token, "tools/list", {})
+  const tool = tools.find((t: { name: string }) => t.name === name)
+  const uri = tool._meta.ui.resourceUri
+  return (await request(token, "resources/read", { uri })).contents[0].text
 }
 
 /** Saves a page the way Claude does; returns its id and link. */

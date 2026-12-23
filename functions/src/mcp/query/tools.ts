@@ -625,7 +625,8 @@ export function registerTools(server: McpServer, { principal, config }: McpToolC
   server.registerTool(
     "save_page",
     {
-      title: "Save a page with real names",
+      // The heading of its card in the chat, so for the person.
+      title: "Seite mit Namen",
       description: PAGE_DESCRIPTION,
       inputSchema: z.object({
         session,
@@ -672,8 +673,9 @@ export function registerTools(server: McpServer, { principal, config }: McpToolC
         expires: formatWorkshopDateTime(s.expiresAt.toDate(), "yyyy-MM-dd"),
         next:
           "Give them the link. The page shows current data with real names to signed-in people who " +
-          "may see it. If they should select something there, call get_selection once they say they " +
-          "have sent it.",
+          "may see it. If they should select something there, they send it with «An Claude übergeben» " +
+          "and come back here. Where the chat shows a card under this call, its button «Mit Auswahl " +
+          "weiterfahren» then tells you; else they write that they are done. Call get_selection then.",
       });
     })
   );
@@ -685,7 +687,7 @@ export function registerTools(server: McpServer, { principal, config }: McpToolC
       description:
         "Returns the handles the person last selected on a page from save_page and sent with the " +
         "button «An Claude übergeben», or says that nothing was sent yet. Call it once the person " +
-        "says they have sent it, not in a loop.",
+        "or the card's message says that it was sent, not in a loop.",
       inputSchema: z.object({
         page: z.string().max(64).describe("Page id from save_page."),
       }),
