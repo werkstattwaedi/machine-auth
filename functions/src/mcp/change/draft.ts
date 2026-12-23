@@ -77,6 +77,12 @@ export function fieldChanges(before: Data, after: Data, path: string[] = []): Fi
   });
 }
 
+/** Follows from another record of the same change, which is the one to show. */
+export const isCopy = ({ ref, kind, fields }: RecordWrite): boolean =>
+  kind === "update" &&
+  ref.parent.id === "users" &&
+  fields.every(({ path }) => path[0] === "activeMembership");
+
 function recordWrite(
   ref: DocumentReference,
   before: Data | null,
@@ -103,6 +109,12 @@ export class Draft {
       this.remember(ref, doc.data() ?? null);
     }
     return this.current(ref.path);
+  }
+
+  /** As it is in the database, without the change. */
+  async before(ref: DocumentReference): Promise<Data | null> {
+    await this.get(ref);
+    return this.stored.get(ref.path) ?? null;
   }
 
   /** Every record of a small collection, by id. */

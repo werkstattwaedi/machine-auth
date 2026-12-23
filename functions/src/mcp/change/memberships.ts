@@ -7,7 +7,12 @@ import { Timestamp, getFirestore, type DocumentReference } from "firebase-admin/
 import { addDays, format } from "date-fns";
 import { fromZonedTime } from "date-fns-tz";
 import { z } from "zod";
-import { RENEWAL_WINDOW_DAYS, isRenewing, renewalSkuOf } from "../../membership/renewal_invoicer";
+import {
+  RENEWAL_WINDOW_DAYS,
+  isRenewing,
+  renewalRunFor,
+  renewalSkuOf,
+} from "../../membership/renewal_invoicer";
 import type {
   CatalogEntity,
   CatalogReferencesEntity,
@@ -19,7 +24,6 @@ import type { Data, Draft } from "./draft";
 import { operation, recordInput, type Area } from "./operation";
 import { listed, refuse, say, type Phrase } from "./phrase";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_YEARS = 3;
 
 const memberships = () => getFirestore().collection("memberships");
@@ -31,7 +35,7 @@ const isValid = ({ status, validUntil }: MembershipEntity, nowMs: number) =>
 
 /** The membership that gives a person member prices now, whatever the pointer says. */
 export async function membershipOf(
-  draft: Draft,
+  draft: Pick<Draft, "get">,
   user: Data,
   nowMs: number
 ): Promise<{ ref: DocumentReference; data: MembershipEntity } | null> {
@@ -65,16 +69,10 @@ async function renewal(draft: Draft, data: MembershipEntity, nowMs: number): Pro
   if (!isRenewing(data)) return say`Es geht keine Verlängerungsrechnung hinaus. ${ends}`;
   const price = await renewalPrice(draft, data.type);
   if (price === null) return say`Für die Verlängerung ist kein Preis hinterlegt. ${ends}`;
-  const daysLeft = (data.validUntil.toMillis() - nowMs) / DAY_MS;
-  if (daysLeft < RENEWAL_WINDOW_DAYS - 2) {
-    return say`Für eine Verlängerungsrechnung ist es zu spät. ${ends}`;
-  }
+  const run = renewalRunFor(data.validUntil.toDate(), new Date(nowMs));
+  if (!run) return say`Für eine Verlängerungsrechnung ist es zu spät. ${ends}`;
   const amount = `CHF ${price.toFixed(2)}`;
-  const when =
-    daysLeft < RENEWAL_WINDOW_DAYS
-      ? "in der kommenden Nacht"
-      : `am ${shownDay(Timestamp.fromMillis(data.validUntil.toMillis() - RENEWAL_WINDOW_DAYS * DAY_MS))}`;
-  return say`Die nächste Rechnung über ${amount} geht ${when} an ${data.ownerUserId}.`;
+  return say`Die nächste Rechnung über ${amount} geht am ${shownDay(Timestamp.fromDate(run))} an ${data.ownerUserId}.`;
 }
 
 const people = z.array(recordInput("a person (users)")).max(20);
@@ -186,6 +184,7 @@ const setMembership = operation({
 
     const billed =
       after.type !== before?.type ||
+      after.status !== before.status ||
       after.ownerUserId.id !== before.ownerUserId.id ||
       validUntil !== before.validUntil;
     if (before?.pendingRenewalBill && billed) {
@@ -223,33 +222,39 @@ const setMembership = operation({
     }
 
     return async () => {
-      const had = before && isValid(before, nowMs) ? before.members : [];
-      const has = isValid(after, nowMs) ? members : [];
-      const without = (a: readonly DocumentReference[], b: readonly DocumentReference[]) =>
-        a.filter((x) => !b.some((y) => y.id === x.id));
-      // Someone may have moved to another membership of the same change.
-      const lose = [];
-      for (const person of without(had, has)) {
-        const user = await draft.get(person);
-        if (user && !(await membershipOf(draft, user, nowMs))) lose.push(person);
+      // The whole change, not this operation: a later one may be about it, too.
+      const [stored, final] = [await draft.before(ref), await draft.get(ref)];
+      if (!final) return { effects: [] };
+      const [old, data] = [stored && asMembership(stored), asMembership(final)];
+      const wasActive = old?.status === "active";
+      const isActive = data.status === "active";
+
+      const lose: DocumentReference[] = [];
+      const gain: DocumentReference[] = [];
+      const everyone = [...(old?.members ?? []), ...data.members];
+      for (const person of new Map(everyone.map((r) => [r.path, r])).values()) {
+        const [userBefore, user] = [await draft.before(person), await draft.get(person)];
+        const stock = { get: (r: DocumentReference) => draft.before(r) };
+        const was = !!userBefore && !!(await membershipOf(stock, userBefore, nowMs));
+        const is = !!user && !!(await membershipOf(draft, user, nowMs));
+        if (was && !is) lose.push(person);
+        if (is && !was) gain.push(person);
       }
-      const gain = without(has, had);
-      const next = active ? await renewal(draft, after, nowMs) : null;
-      const previous = before?.status === "active" ? await renewal(draft, before, nowMs) : null;
-      const bill =
-        !active && before?.status === "active" ? await unpaidRenewal(draft, before) : null;
+      const next = isActive ? await renewal(draft, data, nowMs) : null;
+      const previous = old && wasActive ? await renewal(draft, old, nowMs) : null;
+      const bill = old && wasActive && !isActive ? await unpaidRenewal(draft, old) : null;
       return {
         effects: [
           ...(gain.length > 0 ? [say`${listed(gain, 5)}: ab sofort Preise für Mitglieder.`] : []),
           ...(lose.length > 0
             ? [
-                say`${listed(lose, 5)}: ab sofort normale Preise. Was schon erfasst ist, behält den Preis.`,
+                say`${listed(lose, 5)}: ab sofort normale Preise. Schon erfasstes Material behält den Preis.`,
               ]
             : []),
-          ...(before?.status === "active" && !active && before.validUntil.toMillis() > nowMs
-            ? [say`Endet sofort und nicht erst am ${shownDay(before.validUntil)}.`]
+          ...(old && wasActive && !isActive && old.validUntil.toMillis() > nowMs
+            ? [say`Endet sofort und nicht erst am ${shownDay(old.validUntil)}.`]
             : []),
-          ...(before?.status === "cancelled" && active ? [say`Nimmt die Kündigung zurück.`] : []),
+          ...(old?.status === "cancelled" && isActive ? [say`Nimmt die Kündigung zurück.`] : []),
           ...(bill ? [say`${bill} bleibt offen; das ändert sich dadurch nicht.`] : []),
           ...(next && !samePhrase(next, previous) ? [next] : []),
         ],
@@ -287,7 +292,7 @@ export const MEMBERSHIPS_AREA: Area = {
     "them with query_data from memberships. Members pay lower prices. A person is in at most one " +
     "active membership; to move somebody, take them out first and add them in a later operation " +
     "of the same change. A bill for the next year goes out by itself " +
-    `${RENEWAL_WINDOW_DAYS} days before the end and adds the year at once, paid or not.`,
+    `about ${RENEWAL_WINDOW_DAYS} days before the end and adds the year at once, paid or not.`,
   async check(draft) {
     const problems: Phrase[] = [];
     for (const { ref } of draft.writes()) {

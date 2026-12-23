@@ -15,7 +15,7 @@ import {
 } from "../query/fields";
 import { isEmpty, isPlainMap } from "../query/read";
 import { rawText, visible, type AccessCheck } from "../query/render";
-import { wholeRecord, type Data, type RecordWrite } from "./draft";
+import { isCopy, wholeRecord, type Data, type RecordWrite } from "./draft";
 import type { Phrase } from "./phrase";
 import type { PlannedItem } from "./run";
 
@@ -38,12 +38,6 @@ const SINGLE_RECORDS: Readonly<Record<string, { title: string; labels: Record<st
 const MAX_SHOWN_CHARS = 2000;
 /** Drawings are shown as such; their source is nothing to read. */
 const unreadable = (text: string) => text.length > MAX_SHOWN_CHARS || /^\s*<svg\b/.test(text);
-
-/** Follows from another record of the same change, which is the one to show. */
-const isCopy = ({ ref, kind, fields }: RecordWrite): boolean =>
-  kind === "update" &&
-  collectionOf(ref.path) === "users" &&
-  fields.every(({ path }) => path[0] === "activeMembership");
 
 type NameOf = (path: string) => string;
 
@@ -77,7 +71,9 @@ function shownValue(value: unknown, rule: FieldRule | undefined, nameOf: NameOf)
 function rowsOf(write: RecordWrite, nameOf: NameOf): McpChangeRecord["rows"] {
   const name = collectionOf(write.ref.path);
   const labels = SINGLE_RECORDS[write.ref.path]?.labels;
+  const omitted = name ? COLLECTIONS[name].omitted : [];
   return write.fields.flatMap((change) => {
+    if (omitted.includes(change.path.join("."))) return [];
     let rule: FieldRule | undefined;
     let fields: FieldRules | undefined = name ? COLLECTIONS[name].fields : undefined;
     const path = change.path.map((key) => {

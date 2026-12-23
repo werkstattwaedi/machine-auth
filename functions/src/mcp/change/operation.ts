@@ -60,8 +60,9 @@ export interface Description {
 }
 
 /**
- * Runs once every operation is planned, so that it says nothing a later one
- * has made untrue. It reads the draft, and neither writes nor refuses.
+ * Runs once every operation is planned, and is about the whole change: compare
+ * `draft.before` with `draft.get`, so that it says nothing another operation
+ * has made untrue. It neither writes nor refuses.
  */
 export type Describe = () => Promise<Description>;
 

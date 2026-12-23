@@ -14,7 +14,7 @@
 import * as logger from "firebase-functions/logger";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { runMembershipExpiryCheck } from "./expiry_check";
-import { runRenewalInvoicer } from "./renewal_invoicer";
+import { RENEWAL_HOUR, runRenewalInvoicer } from "./renewal_invoicer";
 
 /**
  * Core orchestration, exported for tests. The steps are independent (expiry
@@ -50,7 +50,7 @@ export async function runDailyMembershipMaintenance(
 
 export const dailyMembershipMaintenance = onSchedule(
   {
-    schedule: "0 4 * * *",
+    schedule: `0 ${RENEWAL_HOUR} * * *`,
     timeZone: "Europe/Zurich",
     timeoutSeconds: 540,
   },

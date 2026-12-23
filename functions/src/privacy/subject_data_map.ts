@@ -312,7 +312,7 @@ export const SUBJECT_DATA_MAP: SubjectDataEntry[] = [
     erasure: "delete",
     notes:
       "Found by who had it prepared and by subjects[]. With it goes the possibility to undo it. Its " +
-      "audit_log entry holds only record paths.",
+      "audit_log entry holds only record paths, and neither a person's id nor a badge's.",
   },
   // Audited collections without personal data — listed so the coverage
   // test forces an explicit statement rather than an omission.

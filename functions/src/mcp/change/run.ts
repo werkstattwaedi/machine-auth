@@ -16,7 +16,7 @@ import {
 import type { McpChangePreview } from "@oww/shared";
 import { collectionOf } from "../query/fields";
 import { isPlainMap } from "../query/read";
-import { Draft, type RecordWrite } from "./draft";
+import { Draft, isCopy, type Data, type RecordWrite } from "./draft";
 import { AREAS, OPERATIONS } from "./operations";
 import { mustExist, type AreaName, type Describe, type PlanContext } from "./operation";
 import { PlanRefusal, refuse, say, type Phrase } from "./phrase";
@@ -50,6 +50,8 @@ export interface BatchResult {
   problems: Phrase[];
   /** Everything selected can be applied, and there is something. */
   applicable: boolean;
+  /** The written records as they are afterwards. */
+  records: { ref: DocumentReference; data: Data }[];
   /** Same text = same result. */
   fingerprint: string;
   /** Writes it all. Nothing can be read in the transaction after it. */
@@ -177,11 +179,18 @@ export async function runBatch(
   }
 
   const chosen = items.filter((item) => item.selected);
+  sayOnce(chosen);
   const problems = await areas.check(draft);
+  const records: BatchResult["records"] = [];
+  for (const { ref } of draft.writes()) {
+    const data = await draft.get(ref);
+    if (data) records.push({ ref, data });
+  }
   return {
     draft,
     items,
     problems,
+    records,
     applicable:
       problems.length === 0 &&
       chosen.every((item) => !item.problem) &&
@@ -192,6 +201,20 @@ export async function runBatch(
       areas.finish();
     },
   };
+}
+
+/**
+ * Effects are about the whole change, so operations on the same record say the
+ * same. The last one keeps the sentence.
+ */
+function sayOnce(items: readonly PlannedItem[]): void {
+  const said = new Set<string>();
+  for (const item of [...items].reverse()) {
+    const paths = item.writes.filter((write) => !isCopy(write)).map(({ ref }) => ref.path);
+    const keys = (effect: Phrase) => paths.map((path) => plainJson([path, effect]));
+    item.effects = item.effects.filter((effect) => !keys(effect).some((key) => said.has(key)));
+    item.effects.flatMap(keys).forEach((key) => said.add(key));
+  }
 }
 
 function plain(value: unknown, now?: Timestamp): unknown {

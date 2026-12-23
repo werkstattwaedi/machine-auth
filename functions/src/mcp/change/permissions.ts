@@ -9,7 +9,7 @@ import { heldPermissionIds, type StoredPermissions } from "@oww/shared";
 import { toGrantMap } from "../../auth/permission-grants";
 import type { Data, Draft } from "./draft";
 import { operation, recordInput, undescribed, type Area } from "./operation";
-import { listed, refuse, say, type Phrase } from "./phrase";
+import { PlanRefusal, listed, refuse, say, type Phrase } from "./phrase";
 
 const collection = (name: string) => getFirestore().collection(name);
 const permissionDoc = (id: string) => collection("permission").doc(id);
@@ -32,6 +32,30 @@ function holders(draft: Draft, permissionId: string) {
     ),
     (user) => permissionId in toGrantMap(user.permissions as StoredPermissions)
   );
+}
+
+/** Null if nothing uses it. */
+async function usesOf(draft: Draft, ref: DocumentReference): Promise<Phrase | null> {
+  const people = await holders(draft, ref.id);
+  const machines = [...(await draft.all(collection("machine")))].filter(([, m]) =>
+    requires(m, ref.id)
+  );
+  // A closed course grants nothing any more, and nobody could take it out there.
+  const courses = await draft.find(
+    collection("courses"),
+    collection("courses").where("permissions", "array-contains", ref),
+    (course) => !course.closedAt && refsOf(course.permissions).some((r) => r.id === ref.id)
+  );
+  const uses = [
+    ...(people.length > 0 ? [say`${people.length} Personen haben sie`] : []),
+    ...(machines.length > 0
+      ? [say`nötig für ${listed(machines.map(([id]) => collection("machine").doc(id)))}`]
+      : []),
+    ...(courses.length > 0 ? [say`${courses.length} Kurse vergeben sie`] : []),
+  ];
+  return uses.length > 0
+    ? say`Die Berechtigung wird noch gebraucht: ${uses.reduce((a, b) => say`${a}, ${b}`)}.`
+    : null;
 }
 
 const setPermission = operation({
@@ -73,45 +97,50 @@ const removePermission = operation({
   area: "permissions",
   capability: "machines.write",
   description:
-    "Deletes a permission. Refused while a person holds it or a machine or course uses it; " +
-    "earlier operations of the same change may take it away there.",
+    "Deletes a permission. Refused while a person holds it, a machine requires it or a course " +
+    "that isn't closed grants it. Earlier operations of the same change may take it away from " +
+    "people and machines.",
   label: () => "Berechtigung löschen",
   input: z.strictObject({ permission: recordInput("the permission") }),
   async plan({ draft, load }, { permission }) {
     const { ref } = await load(permission, "permission");
-    const people = await holders(draft, ref.id);
-    const machines = [...(await draft.all(collection("machine")))].filter(([, m]) =>
-      requires(m, ref.id)
-    );
-    const courses = await draft.find(
-      collection("courses"),
-      collection("courses").where("permissions", "array-contains", ref),
-      (course) => refsOf(course.permissions).some((r) => r.id === ref.id)
-    );
-    const uses = [
-      ...(people.length > 0 ? [say`${people.length} Personen haben sie`] : []),
-      ...(machines.length > 0
-        ? [say`nötig für ${listed(machines.map(([id]) => collection("machine").doc(id)))}`]
-        : []),
-      ...(courses.length > 0 ? [say`${courses.length} Kurse vergeben sie`] : []),
-    ];
-    if (uses.length > 0) {
-      throw refuse`Die Berechtigung wird noch gebraucht: ${uses.reduce((a, b) => say`${a}, ${b}`)}.`;
-    }
+    const uses = await usesOf(draft, ref);
+    if (uses) throw new PlanRefusal(uses);
     draft.put(ref, null);
     return undescribed;
   },
 });
 
-/** Machines a person can use only because of a permission they hold. */
-function machinesFor(user: Data, machines: ReadonlyMap<string, Data>, nowMs: number): string[] {
-  const held = new Set(heldPermissionIds(user.permissions as StoredPermissions, nowMs));
-  return [...machines]
-    .filter(([, { requiredPermission }]) => {
-      const required = refsOf(requiredPermission);
-      return required.length > 0 && required.every((r) => held.has(r.id));
-    })
-    .map(([id]) => id);
+/** Whether a person meets what a machine requires: now, and now or in a course to come. */
+function access(user: Data | null, machine: Data | null, nowMs: number) {
+  const required = refsOf(machine?.requiredPermission);
+  const stored = user?.permissions as StoredPermissions;
+  const at = (ms: number) => {
+    const held = new Set(heldPermissionIds(stored, ms));
+    return required.every((r) => held.has(r.id));
+  };
+  // Several windows overlap, if at all, from the start of one of them.
+  const starts = Object.values(toGrantMap(stored)).flatMap(({ windows }) =>
+    (windows ?? []).map(({ from }) => from.toMillis()).filter((ms) => ms > nowMs)
+  );
+  const now = !!user && at(nowMs);
+  return { now, ever: now || (!!user && starts.some(at)) };
+}
+
+/** What the whole change does to a person's access to a machine. */
+async function accessChange(
+  draft: Draft,
+  person: DocumentReference,
+  machine: DocumentReference,
+  nowMs: number
+) {
+  const before = access(await draft.before(person), await draft.before(machine), nowMs);
+  const after = access(await draft.get(person), await draft.get(machine), nowMs);
+  return {
+    gains: after.now && !before.now,
+    loses: before.ever && !after.ever,
+    keeps: after.ever,
+  };
 }
 
 const people = z.array(recordInput("a person (users)")).min(1).max(100);
@@ -149,7 +178,7 @@ const setPersonPermissions = operation({
     const both = granted.find((ref) => revoked.some((r) => r.id === ref.id));
     if (both) throw refuse`${both} kann nicht zugleich erteilt und entzogen werden.`;
 
-    const changed: { ref: DocumentReference; before: Data; after: Data }[] = [];
+    const changed: DocumentReference[] = [];
     const notes: Phrase[] = [];
     for (const value of who) {
       const { ref, data } = await ctx.load(value, "users");
@@ -177,28 +206,40 @@ const setPersonPermissions = operation({
         differs = true;
       }
       if (!differs) continue;
-      const after = { ...data, permissions: map };
-      ctx.draft.put(ref, after);
-      changed.push({ ref, before: data, after });
+      ctx.draft.put(ref, { ...data, permissions: map });
+      changed.push(ref);
     }
 
     return async () => {
-      const machines = await ctx.draft.all(collection("machine"));
-      const nowMs = ctx.now.toMillis();
+      const machines: DocumentReference[] = [];
+      for (const [id, data] of await ctx.draft.all(collection("machine"))) {
+        const ref = collection("machine").doc(id);
+        const required = refsOf(data.requiredPermission);
+        // One that requires something else afterwards says itself who can use it.
+        if (required.length > 0 && !newlyRequired(await ctx.draft.before(ref), data)) {
+          machines.push(ref);
+        }
+      }
       // People for whom the same machines change share a sentence.
       const groups = new Map<
         string,
-        { can: boolean; machines: string[]; who: DocumentReference[] }
+        { can: boolean; machines: DocumentReference[]; who: DocumentReference[] }
       >();
-      for (const { ref, before, after } of changed) {
-        const [had, has] = [before, after].map((user) => machinesFor(user, machines, nowMs));
-        for (const can of [true, false]) {
-          const ids = can
-            ? has.filter((id) => !had.includes(id))
-            : had.filter((id) => !has.includes(id));
-          if (ids.length === 0) continue;
-          const key = `${can}:${ids.join()}`;
-          const group = groups.get(key) ?? { can, machines: ids, who: [] };
+      for (const ref of changed) {
+        const gained: DocumentReference[] = [];
+        const lost: DocumentReference[] = [];
+        for (const machine of machines) {
+          const change = await accessChange(ctx.draft, ref, machine, ctx.now.toMillis());
+          if (change.gains) gained.push(machine);
+          if (change.loses) lost.push(machine);
+        }
+        for (const [can, which] of [
+          [true, gained],
+          [false, lost],
+        ] as const) {
+          if (which.length === 0) continue;
+          const key = `${can}:${which.map((r) => r.id).join()}`;
+          const group = groups.get(key) ?? { can, machines: which, who: [] };
           group.who.push(ref);
           groups.set(key, group);
         }
@@ -206,10 +247,7 @@ const setPersonPermissions = operation({
       return {
         effects: [
           ...[...groups.values()].map((group) => {
-            const which = listed(
-              group.machines.map((id) => collection("machine").doc(id)),
-              5
-            );
+            const which = listed(group.machines, 5);
             const verb = group.who.length === 1 ? "kann" : "können";
             return group.can
               ? say`${listed(group.who)} ${verb} neu benutzen: ${which}.`
@@ -224,6 +262,13 @@ const setPersonPermissions = operation({
     };
   },
 });
+
+const ids = (data: Data | null) => refsOf(data?.requiredPermission).map((r) => r.id);
+/** Whether a machine requires another set than before; the order means nothing. */
+function newlyRequired(before: Data | null, after: Data | null): boolean {
+  const [a, b] = [ids(before), ids(after)];
+  return a.length !== b.length || a.some((id) => !b.includes(id));
+}
 
 const setMachine = operation({
   name: "set_machine",
@@ -248,43 +293,43 @@ const setMachine = operation({
     if (after.size === 0 && !openToAll) {
       throw refuse`Ohne nötige Berechtigung kann jede Person mit Badge ${ref} benutzen. Das braucht openToAll.`;
     }
-    const before = refsOf(data.requiredPermission).map((r) => r.id);
-    const unchanged = before.length === after.size && before.every((id) => after.has(id));
-    // Only the order would change, and that means nothing.
-    if (!unchanged) draft.put(ref, { ...data, requiredPermission: [...after.values()] });
+    const planned = { ...data, requiredPermission: [...after.values()] };
+    if (newlyRequired(data, planned)) draft.put(ref, planned);
 
     return async () => {
-      if (after.size === 0) return { effects: [say`Alle mit einem Badge können ${ref} benutzen.`] };
-      const affected = new Map<string, Data>();
-      for (const id of new Set([...before, ...after.keys()])) {
-        for (const user of await holders(draft, id)) affected.set(user.ref.id, user.data);
+      const [before, final] = [await draft.before(ref), await draft.get(ref)];
+      if (!newlyRequired(before, final)) return { effects: [] };
+      if (ids(final).length === 0) {
+        return { effects: [say`Alle mit einem Badge können ${ref} benutzen.`] };
       }
-      const may = (required: readonly string[]) =>
-        [...affected]
-          .filter(([, user]) => {
-            const held = heldPermissionIds(user.permissions as StoredPermissions, now.toMillis());
-            return required.every((id) => held.includes(id));
-          })
-          .map(([id]) => id);
-      const can = may([...after.keys()]);
-      const refs = (ids: string[]) => ids.map((id) => collection("users").doc(id));
-      if (before.length === 0) {
+      const people = new Map<string, DocumentReference>();
+      for (const id of new Set([...ids(before), ...ids(final)])) {
+        for (const user of await holders(draft, id)) people.set(user.ref.id, user.ref);
+      }
+      // Who held one until this change is no holder in the draft any more.
+      for (const write of draft.writes()) {
+        if (write.ref.parent.id === "users") people.set(write.ref.id, write.ref);
+      }
+      const [lose, gain]: DocumentReference[][] = [[], []];
+      let left = 0;
+      for (const person of people.values()) {
+        const change = await accessChange(draft, person, ref, now.toMillis());
+        if (change.loses) lose.push(person);
+        if (change.gains) gain.push(person);
+        if (change.keeps) left++;
+      }
+      if (ids(before).length === 0) {
         return {
           effects: [
-            say`Bisher konnten alle mit einem Badge ${ref} benutzen, neu noch ${can.length} Personen.`,
+            say`Bisher konnten alle mit einem Badge ${ref} benutzen, neu noch ${left} Personen.`,
           ],
         };
       }
-      const could = may(before);
-      const lose = could.filter((id) => !can.includes(id));
-      const gain = can.filter((id) => !could.includes(id));
       return {
         effects: [
-          ...(lose.length > 0
-            ? [say`Nicht mehr benutzen können sie: ${listed(refs(lose), 5)}.`]
-            : []),
-          ...(gain.length > 0 ? [say`Neu benutzen können sie: ${listed(refs(gain), 5)}.`] : []),
-          ...(can.length === 0 ? [say`Danach kann niemand ${ref} benutzen.`] : []),
+          ...(lose.length > 0 ? [say`Nicht mehr benutzen können sie: ${listed(lose, 5)}.`] : []),
+          ...(gain.length > 0 ? [say`Neu benutzen können sie: ${listed(gain, 5)}.`] : []),
+          ...(left === 0 ? [say`Danach kann niemand ${ref} benutzen.`] : []),
         ],
       };
     };
@@ -304,4 +349,27 @@ export const PERMISSIONS_AREA: Area = {
     "use it. Read them with query_data from permission, machine (requiredPermission) and users " +
     "(permissions). A change counts from the next badge on; a session that runs goes on. A " +
     "machine can't be taken out of service here.",
+  async check(draft) {
+    const problems: Phrase[] = [];
+    for (const { ref, kind } of draft.writes()) {
+      const [before, after] = [await draft.before(ref), await draft.get(ref)];
+      if (ref.parent.id === "permission" && kind === "delete") {
+        const uses = await usesOf(draft, ref);
+        if (uses) problems.push(uses);
+      }
+      const named = (data: Data | null) => [
+        ...(ref.parent.id === "machine" ? ids(data) : []),
+        ...(ref.parent.id === "users"
+          ? Object.keys(toGrantMap(data?.permissions as StoredPermissions))
+          : []),
+      ];
+      const had = named(before);
+      for (const id of named(after)) {
+        if (!had.includes(id) && !(await draft.get(permissionDoc(id)))) {
+          problems.push(say`${ref}: Die Berechtigung dazu gibt es nicht mehr.`);
+        }
+      }
+    }
+    return problems;
+  },
 };

@@ -122,7 +122,7 @@ export async function saveChange(
   }
   return saveInSession(mcpCollections().changes, session, {
     title,
-    subjects: peopleIn([operations, batch.items]),
+    subjects: peopleIn([operations, batch.items, aboutPeople(batch)]),
     status: "proposed",
     operations: json,
     newIds,
@@ -148,6 +148,13 @@ function peopleIn(value: unknown): DocumentReference[] {
   return [...paths].map((path) => getFirestore().doc(path));
 }
 
+/**
+ * Whom a written record belongs to, though the change itself doesn't name
+ * them. What a person's own record refers to is somebody else's.
+ */
+const aboutPeople = ({ records }: BatchResult) =>
+  records.filter(({ ref }) => ref.parent.id !== "users").map(({ data }) => data);
+
 export function planChange(data: McpChangeEntity, uid: string, skip: ReadonlySet<number>) {
   operationsOf(data);
   return previewChange(parse(data), data.newIds, uid, skip);
@@ -169,7 +176,8 @@ async function readAgain(
 /**
  * The audit trigger logs every record by itself. It can't know that Claude
  * prepared the change, nor who made a deletion. Without the title: Claude
- * wrote it, and the log keeps for years what it holds.
+ * wrote it, and the log keeps for years what it holds. For the same reason
+ * without the ids of people and badges, which an erasure wouldn't find here.
  */
 function logChange(
   tx: Transaction,
@@ -190,7 +198,10 @@ function logChange(
       preparedBy: "Claude",
       preparedFor: data.userId.id,
       records: operations.flatMap(({ op, writes }) =>
-        writes.map((write) => `${op}: ${write.kind} ${write.ref.path}`)
+        writes.map(
+          ({ kind, ref: { parent, path } }) =>
+            `${op}: ${kind} ${["users", "tokens"].includes(parent.id) ? parent.id : path}`
+        )
       ),
     },
     timestamp: Timestamp.now(),
@@ -231,7 +242,7 @@ export async function applyChange(
     const now = Timestamp.now();
     tx.update(ref, {
       status: "applied",
-      subjects: peopleIn(applied),
+      subjects: peopleIn([applied, aboutPeople(batch)]),
       applied,
       appliedBy: db.collection("users").doc(uid),
       appliedAt: now,
