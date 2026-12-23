@@ -29,7 +29,14 @@ export async function serveMcp(
   const handler = createMcpHandler(
     () => {
       const server = new McpServer(
-        { name: "oww-werkstatt", version: BUILD_VERSION },
+        {
+          name: "oww-werkstatt",
+          version: BUILD_VERSION,
+          // Else an app may show the icon of our address's parent domain.
+          icons: [
+            { src: `${context.config.origin}/icon.png`, mimeType: "image/png", sizes: ["128x128"] },
+          ],
+        },
         { instructions: INSTRUCTIONS }
       );
       registerTools(server, context);
