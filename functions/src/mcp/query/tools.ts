@@ -55,7 +55,7 @@ Collections and fields have their Firestore names. What we compute is under \`_s
 
 Encrypted values: every record id is encrypted in place, as in users/7k2f…; we call such a path a handle. Names, contact data and free text about people come back as hidden_9x4c…, the encrypted value itself. Within a session the same record or value always looks the same, so you can count, group and compare. Pass a handle where a filter takes a record. Copy both whole and unchanged. In your answer, don't list them raw; save a page instead.
 
-Sessions: the first query returns a session id. Pass it as \`session\` in every later call of this chat, or nothing will match. A session ends after ${SESSION_DAYS} days or with the connection; then leave \`session\` out and repeat the query.
+Sessions: call describe_data first, alone. It returns a session id. Pass it as \`session\` in every later call of this chat: without it a call starts a session of its own, whose handles match nothing else. A session ends after ${SESSION_DAYS} days or with the connection; then leave \`session\` out and repeat the query.
 
 People: never ask for a person's name, e-mail address or phone number in the chat, and never put one into a tool call. When a question is about a certain person, use ask_for_person: the person picks who is meant on our own page. To show results with real names, or as a chart or report, use save_page and give them the link. You can't see what those pages show; when the person has selected something there and sent it, get_selection returns the handles.
 
@@ -73,7 +73,7 @@ const session = z
   .string()
   .max(64)
   .optional()
-  .describe("Session id from an earlier result in this chat. Leave out only for the first query.");
+  .describe("Session id from an earlier result in this chat. Leave out only for the first call.");
 const scalar = z.union([z.string().max(1000), z.number(), z.boolean()]);
 const queryShape = {
   collection: z
@@ -181,8 +181,11 @@ const ENDED =
   `This session does not exist or has ended (they last up to ${SESSION_DAYS} days). ` +
   "Leave `session` out and repeat the query; the old handles no longer work.";
 
-/** Rows end where the text gets too long for a chat to take in. */
-const MAX_RESULT_CHARS = 60_000;
+/**
+ * Rows end where the text gets too long for a chat to take in. Claude Code
+ * takes 25,000 tokens per result, and encrypted text has few characters each.
+ */
+const MAX_RESULT_CHARS = 30_000;
 
 function fitting(rows: unknown[][]): unknown[][] {
   let chars = 0;
@@ -313,19 +316,21 @@ export function registerTools(server: McpServer, { principal, config }: McpToolC
       title: "Describe the data",
       description:
         "Lists the collections and fields that query_data and ask_for_person can use, by their " +
-        "Firestore names. Call it before the first query. Hidden fields come back encrypted and " +
+        "Firestore names, and returns the session id for this chat. Call it first. Hidden fields come back encrypted and " +
         'can\'t be filtered or sorted by. Fields "on request" only come when named in `fields`. ' +
         "Not every stored field is offered.",
-      inputSchema: z.object({}),
+      inputSchema: z.object({ session }),
       annotations: READ_ONLY,
     },
-    guarded("describe_data", async () => {
+    guarded("describe_data", async (args: { session?: string }) => {
       const access = await requireToolAccount(principal);
+      const s = (await given(args.session)) ?? (await startSession(principal));
       const allowed = COLLECTION_NAMES.filter((name) =>
         access.capabilities.includes(COLLECTIONS[name].capability)
       );
-      return json(
-        Object.fromEntries(
+      return json({
+        session: s.id,
+        collections: Object.fromEntries(
           allowed.map((name) => {
             const { description, fields } = COLLECTIONS[name];
             return [
@@ -339,8 +344,8 @@ export function registerTools(server: McpServer, { principal, config }: McpToolC
               },
             ];
           })
-        )
-      );
+        ),
+      });
     })
   );
 
@@ -540,10 +545,12 @@ export function registerTools(server: McpServer, { principal, config }: McpToolC
           const accepted = answer.kind === "elicit" && answer.action === "accept";
           return personQueryResult(state, () =>
             accepted
-              ? failure(
-                  "Nobody has been picked on the page yet. Ask the person to finish there and to " +
-                    `tell you when they are done, then call get_person_query with query ${state}.`
-                )
+              ? // Clients may answer as soon as the page opens, so this is normal.
+                json({
+                  status: "waiting",
+                  query: state,
+                  next: "The page is open, but nobody has been picked yet. Wait until they say they are done, then call get_person_query.",
+                })
               : json({
                   status: "not_answered",
                   query: state,
@@ -619,7 +626,7 @@ export function registerTools(server: McpServer, { principal, config }: McpToolC
       title: "Save a page with real names",
       description: PAGE_DESCRIPTION,
       inputSchema: z.object({
-        session: z.string().max(64).describe("The session id of this chat."),
+        session,
         title: z
           .string()
           .min(1)
@@ -640,16 +647,21 @@ export function registerTools(server: McpServer, { principal, config }: McpToolC
       }),
       annotations: SAVES,
     },
-    guarded("save_page", async (args: { session: string } & PageInput) => {
+    guarded("save_page", async (args: { session?: string } & PageInput) => {
       await requireToolAccount(principal);
-      const s = (await given(args.session))!;
+      const existing = await given(args.session);
       const { title, html, data } = args;
-      const { page, prepared } = checkPage({ title, html, data }, s);
+      const { page, prepared } = checkPage(
+        { title, html, data },
+        existing ?? { codec: NO_HANDLES }
+      );
       for (const { spec, touched } of prepared) {
         await requireCapability(principal, spec.capability, touched);
       }
+      const s = existing ?? (await startSession(principal));
       const pageId = await savePage(page, s);
       return json({
+        session: s.id,
         page: pageId,
         link: `${config.origin}${MCP_PAGE_PATHS.page(pageId)}`,
         expires: formatWorkshopDateTime(s.expiresAt.toDate(), "yyyy-MM-dd"),

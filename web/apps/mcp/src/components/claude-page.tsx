@@ -9,7 +9,7 @@
 
 import { useCallback, useMemo, useState } from "react"
 import { Check, Loader2, RefreshCw } from "lucide-react"
-import { MCP_PAGE_LIMITS, type McpPage, type McpTextPart } from "@oww/shared"
+import { MCP_PAGE_LIMITS, type McpPage } from "@oww/shared"
 import { useFunctions } from "@modules/lib/firebase-context"
 import { useAsyncMutation } from "@modules/hooks/use-async-mutation"
 import { formatDate, formatDateTime } from "@modules/lib/format"
@@ -68,7 +68,7 @@ function Page({ page, reload }: { page: McpPage; reload: () => void }) {
   return (
     <div>
       <PageHeader
-        title={<McpText parts={titleParts(page.title, labels)} />}
+        title={<McpText parts={page.title} />}
         action={
           <Button variant="outline" size="sm" onClick={reload}>
             <RefreshCw />
@@ -127,15 +127,4 @@ function Page({ page, reload }: { page: McpPage; reload: () => void }) {
       </div>
     </div>
   )
-}
-
-/** Claude's title with the names our server knows, marked as ours. */
-function titleParts(title: string, labels: ReadonlyMap<string, string>): McpTextPart[] {
-  return title
-    .split(/(hidden_[\w-]{20,}|[a-z_]+\/(?!hidden_)[\w-]{20,}(?:\/items\/[\w-]{20,})?)/)
-    .filter(Boolean)
-    .map((part) => {
-      const label = labels.get(part)
-      return label === undefined ? { text: part } : { text: label, real: true }
-    })
 }

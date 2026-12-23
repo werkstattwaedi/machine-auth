@@ -70,7 +70,9 @@ function differences(
 }
 
 describe("MCP field lists", () => {
-  // Written out on purpose: adding a collection should stop someone here.
+  // Written out on purpose: adding a collection should stop someone here. One
+  // inside another also needs a change to the pattern in the web app's
+  // frame/runtime.js, which only knows /items/.
   it("offers exactly these collections", () => {
     expect([...COLLECTION_NAMES].sort()).to.deep.equal([
       "bills",

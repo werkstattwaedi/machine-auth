@@ -14,7 +14,7 @@ const BILL = "bills/CCCCCCCCCCCCCCCCCCCCCCCC"
 
 const PAGE: McpPage = {
   pageId: "p1",
-  title: "Offen",
+  title: [{ text: "Offen" }],
   html: '<p>x</p><template shadowrootmode="closed"></template>',
   data: {
     bills: {

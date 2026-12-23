@@ -3,10 +3,19 @@
 
 import type { DocumentReference } from "firebase-admin/firestore";
 import { isLive, mcpCollections, type McpGrantEntity } from "../entities";
-import type { AuthenticateBearer } from "../types";
+import type { McpConfig } from "../config";
+import type { McpPrincipal } from "../types";
 import { tokenHash } from "./tokens";
 
-export const authenticateBearer: AuthenticateBearer = async (header, config) => {
+/**
+ * Resolves the `Authorization` header of an MCP call; null for anything but
+ * a live access token issued for `config.resource`. Never throws for a bad
+ * token.
+ */
+export async function authenticateBearer(
+  header: string | undefined,
+  config: McpConfig
+): Promise<McpPrincipal | null> {
   const match = /^Bearer +([A-Za-z0-9_-]{20,200})$/i.exec(header ?? "");
   if (!match) return null;
   const token = (await mcpCollections().tokens.doc(tokenHash(match[1])).get()).data();
@@ -23,4 +32,4 @@ export const authenticateBearer: AuthenticateBearer = async (header, config) => 
     grantId: grantRef.id,
     scopes: grant.scopes,
   };
-};
+}

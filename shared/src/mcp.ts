@@ -140,12 +140,12 @@ export interface McpPageTable {
 /** A page Claude wrote, with the data our server read for the viewer. */
 export interface McpPage {
   pageId: string
-  /** By Claude; may contain handles, see `labels`. */
-  title: string
+  /** By Claude, with real values in place of what was encrypted. */
+  title: McpTextPart[]
   /** By Claude. Only for the sandboxed frame, never for our own document. */
   html: string
   data: Record<string, McpPageTable>
-  /** What each handle or hidden value in `html` and `title` stands for. */
+  /** What each handle or hidden value in `html` stands for. */
   labels: Record<string, string>
   /** What each query reads, in German, written by the server. */
   sources: string[]

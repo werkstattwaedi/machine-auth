@@ -224,7 +224,8 @@ describe("MCP queries (integration)", function () {
 
   describe("describe_data", () => {
     it("lists the collections with shown and hidden fields", async () => {
-      const { data } = await call("describe_data");
+      const described = await call("describe_data");
+      const data = described.data.collections;
       expect(Object.keys(data)).to.have.members(COLLECTION_NAMES);
       for (const field of ["firstName", "lastName", "email", "phone"]) {
         expect(data.users.fields[field], field).to.match(/^hidden/);
@@ -236,6 +237,14 @@ describe("MCP queries (integration)", function () {
       expect(data.users.fields.email).to.equal("hidden; on request");
       // The parts of a field come with it.
       expect(data.checkouts.fields.persons).to.contain("name (hidden)");
+
+      // Its session is the one for the whole chat, also when asked again.
+      const { session } = described.data;
+      expect((await call("describe_data", { session })).data.session).to.equal(session);
+      expect((await call("query_data", { collection: "bills", session })).data.session).to.equal(
+        session
+      );
+      expect((await mcpCollections(db).sessions.get()).size).to.equal(1);
     });
   });
 
@@ -820,7 +829,7 @@ describe("MCP queries (integration)", function () {
       expect(shown!.result!.table.columns[1]).to.deep.equal({ label: "Betrag", align: "right" });
     });
 
-    it("reports an unfinished page as an error and doesn't ask again", async () => {
+    it("waits when the client answers before anybody was picked, and doesn't ask again", async () => {
       let asked = 0;
       const client = await connect(async () => {
         asked++;
@@ -828,9 +837,11 @@ describe("MCP queries (integration)", function () {
       });
       const result = await call("ask_for_person", question, client);
       expect(asked).to.equal(1);
-      expect(result.isError).to.equal(true);
-      expect(result.text).to.contain("Nobody has been picked");
-      expect(result.text).not.to.contain("http");
+      expect(result.isError).to.equal(false);
+      expect(result.data.status).to.equal("waiting");
+      await fill(result.data.query, "member1");
+      const { data } = await call("get_person_query", { query: result.data.query });
+      expect(data.rows).to.have.length(2);
     });
 
     it("returns the link when the person declined or nobody answered", async () => {
@@ -1000,7 +1011,7 @@ describe("MCP queries (integration)", function () {
         },
       });
       expect(saved.isError, saved.text).to.equal(false);
-      expect(saved.data).to.have.all.keys("page", "link", "expires", "next");
+      expect(saved.data).to.have.all.keys("session", "page", "link", "expires", "next");
       expect(saved.data.link).to.equal(`${ORIGIN}/pages/${saved.data.page}`);
 
       // Read on opening, so later changes count.
@@ -1008,7 +1019,7 @@ describe("MCP queries (integration)", function () {
       const before = Date.now();
       const shown = await get(saved.data.page);
       expect(shown).to.include({ pageId: saved.data.page, html, canSelect: true });
-      expect(shown.title).to.equal(`Offen: ${erika}`);
+      expect(shown.title).to.deep.equal([{ text: "Offen: " }, { text: "Erika Neu", real: true }]);
       expect(shown.labels).to.deep.equal({ [erika]: "Erika Neu" });
       expect(shown.readAtMs).to.be.within(before, Date.now());
       expect(shown.expiresAtMs).to.be.greaterThan(before);

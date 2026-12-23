@@ -52,6 +52,8 @@ endpoints and the discovery documents are fixed paths on that address;
 everything else is the app.
 
 - Pages written by Claude and the admin app's session never share an origin.
+  This app's own session belongs to the same account, though: what keeps
+  Claude's HTML away from that one is the sandbox below.
 - It is Google-only from the start, checked on the server for every call and
   not only for the approval. It doesn't have to wait for the admin app.
 - It has its own dependencies and could later serve members, who have no
@@ -231,6 +233,8 @@ only stores a proposed change and returns a link. No MCP tool can apply one.
 - The audit log shows the person who applied it and that Claude prepared it.
   Deletions record no actor today; that is fixed before a proposal can
   contain one.
+- A proposal stores real references, not handles: undo has to work after the
+  session's key is gone.
 - A proposal nobody applied expires with its query session. An applied one
   keeps what undo needs for 30 days.
 

@@ -15,16 +15,6 @@ export interface McpPrincipal {
   scopes: readonly McpScope[];
 }
 
-/**
- * Resolves the `Authorization` header of an MCP call; null for anything but
- * a live access token issued for `config.resource`. Never throws for a bad
- * token.
- */
-export type AuthenticateBearer = (
-  header: string | undefined,
-  config: McpConfig
-) => Promise<McpPrincipal | null>;
-
 /** What a tool gets to work with. */
 export interface McpToolContext {
   principal: McpPrincipal;

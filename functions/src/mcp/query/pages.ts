@@ -17,6 +17,7 @@ import {
   currentLabels,
   describeQueries,
   openedIn,
+  resolveTexts,
   tablesForPage,
   visible,
   type AccessCheck,
@@ -134,14 +135,16 @@ export async function pageContent(
 
   const nowMs = Date.now();
   const results = await Promise.all(queries.map((query) => runQuery(query, { nowMs })));
-  const [tables, labels, sources] = await Promise.all([
+  const [tables, labels, [shownTitle], sources] = await Promise.all([
     tablesForPage(
       queries.map((query, i) => ({ query, docs: results[i].docs })),
       codec,
       check,
       nowMs
     ),
+    // The title only for the check of what it hides.
     currentLabels([html, title], codec, check),
+    resolveTexts([title], codec, check),
     describeQueries(
       queries.map((prepared, i) => ({ query: byName[i][1], prepared })),
       codec,
@@ -157,7 +160,7 @@ export async function pageContent(
     return [name, { ...tables[i], truncated: (more && !chosen) || incomplete }];
   });
   return {
-    title,
+    title: shownTitle,
     html,
     data: Object.fromEntries(data),
     labels,
