@@ -42,7 +42,7 @@ describe("CheckoutFinishBar", () => {
     expect(onFinish).toHaveBeenCalledOnce()
   })
 
-  it("own device, signed in: Fertig without a countdown", () => {
+  it("own device, signed in: may close the window, or open the account", () => {
     const onFinish = vi.fn()
     render(<CheckoutFinishBar kiosk={false} signedIn holdCountdown={false} onFinish={onFinish} />)
 
@@ -51,7 +51,8 @@ describe("CheckoutFinishBar", () => {
     })
     expect(onFinish).not.toHaveBeenCalled()
     expect(screen.queryByTestId("auto-action-progress")).toBeNull()
-    fireEvent.click(screen.getByRole("button", { name: "Fertig" }))
+    expect(screen.getByText("Du kannst dieses Fenster jetzt schliessen.")).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Mein Konto" }))
     expect(onFinish).toHaveBeenCalledOnce()
   })
 

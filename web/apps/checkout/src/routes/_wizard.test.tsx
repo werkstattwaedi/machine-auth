@@ -140,6 +140,7 @@ describe("online payment (ADR-0056)", () => {
       webPayment,
       webPaymentShown: !!webPayment && (webPayment as { phase: string }).phase !== "starting",
       clearWebPayment: vi.fn(),
+      forgetWebPayment: vi.fn(),
       kiosk: false,
     }
     mockContext.mockReturnValue(ctx)
@@ -181,9 +182,11 @@ describe("online payment (ADR-0056)", () => {
     const { ctx, view, Component } = renderWith({ phase: "paid" })
     pathname = "/checkout"
     view.rerender(<Component />)
-    expect(ctx.clearWebPayment).not.toHaveBeenCalled()
+    expect(ctx.forgetWebPayment).not.toHaveBeenCalled()
     pathname = "/checkin"
     view.rerender(<Component />)
-    expect(ctx.clearWebPayment).toHaveBeenCalledOnce()
+    expect(ctx.forgetWebPayment).toHaveBeenCalledOnce()
+    // Clearing navigates back to /checkout.
+    expect(ctx.clearWebPayment).not.toHaveBeenCalled()
   })
 })

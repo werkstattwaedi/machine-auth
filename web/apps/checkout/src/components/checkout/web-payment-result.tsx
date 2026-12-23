@@ -51,11 +51,13 @@ export function WebPaymentResult({ payment }: { payment: WebPaymentState }) {
         // neither charges nor closes a visit whose page was open lately.
         <Page
           footer={
-            payment.phase === "unreachable" && ctx.checkoutId === payment.checkoutId ? (
-              <BackToVisit />
-            ) : (
+            payment.phase === "pending" ? (
               <Finish />
-            )
+            ) : ctx.checkoutId === payment.checkoutId ? (
+              <BackToVisit />
+            ) : ctx.isAccountLoggedIn ? (
+              <Finish done={false} />
+            ) : undefined
           }
         >
           <Frame payment={payment}>
@@ -194,7 +196,7 @@ function BackToVisit({ disabled = false }: { disabled?: boolean }) {
   )
 }
 
-function Finish() {
+function Finish({ done = true }: { done?: boolean }) {
   const ctx = useWizardContext()
   const navigate = useNavigate()
   return (
@@ -202,6 +204,7 @@ function Finish() {
       kiosk={false}
       signedIn={ctx.isAccountLoggedIn}
       holdCountdown={false}
+      done={done}
       onFinish={() => void navigate({ to: "/account/bills" })}
     />
   )

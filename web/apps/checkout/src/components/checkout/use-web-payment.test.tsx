@@ -226,6 +226,16 @@ describe("back from Wallee's page", () => {
     expect(checkStatus).not.toHaveBeenCalledWith({ checkoutId: "old" })
   })
 
+  it("an old address doesn't hide an open visit that was never paid online", async () => {
+    writeWebPaymentNote({ uid: "u1", checkoutId: "old", seen: true })
+    const { dropReturn, phase } = setup({ returned: true, openCheckout: visit })
+    expect(phase()).toBeNull()
+    await settle()
+    expect(phase()).toBeNull()
+    expect(checkStatus).not.toHaveBeenCalled()
+    expect(dropReturn).toHaveBeenCalled()
+  })
+
   it("failed: the donation is back, and trying again leaves for Wallee", async () => {
     answers("failed", { amount: 25, tip: 4 })
     const { hook, onTipRestored, phase } = setup({ returned: true, openCheckout: paidVisit })
@@ -249,6 +259,28 @@ describe("back from Wallee's page", () => {
     act(() => hook.result.current.clear())
     expect(phase()).toBeNull()
     expect(dropReturn).toHaveBeenCalled()
+  })
+
+  it("having left the page, the address is no longer ours", async () => {
+    answers("paid")
+    const { hook, dropReturn, phase } = setup({ returned: true, openCheckout: paidVisit })
+    await settle()
+    act(() => hook.result.current.forget())
+    expect(phase()).toBeNull()
+    expect(dropReturn).not.toHaveBeenCalled()
+  })
+
+  it("having left while it was checked, the answer no longer takes the person back", async () => {
+    let answer: (value: object) => void = () => {}
+    checkStatus.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    const { hook, dropReturn, onPaid, phase } = setup({ returned: true, openCheckout: paidVisit })
+    await settle()
+    act(() => hook.result.current.forget())
+    answer({ data: { status: "paid", amount: 25 } })
+    await settle()
+    expect(phase()).toBeNull()
+    expect(onPaid).not.toHaveBeenCalled()
+    expect(dropReturn).not.toHaveBeenCalled()
   })
 
   it("undecided: calm after a while, and can be asked again", async () => {

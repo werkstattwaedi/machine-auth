@@ -87,11 +87,11 @@ test.describe("Authenticated checkout", () => {
     await expect(page.getByText("Zu bezahlen")).toBeVisible()
     await page.getByRole("button", { name: "Auf Rechnung bezahlen" }).click()
 
-    // ── Confirmation inline; signed in, "Fertig" leads to past visits ──
+    // ── Confirmation inline; signed in, "Mein Konto" leads on ──
     await expect(page.getByTestId("payment-confirmation")).toBeVisible({
       timeout: 30_000,
     })
-    await expect(page.getByRole("button", { name: "Fertig" })).toBeVisible()
+    await expect(page.getByRole("button", { name: "Mein Konto" })).toBeVisible()
 
     // ── Verify Firestore: checkout has userId as DocumentReference,
     //    and the linked bill carries the ack stamp. ──
@@ -122,6 +122,10 @@ test.describe("Authenticated checkout", () => {
     // userId should be a DocumentReference (has path property)
     const userIdRef = checkout.userId as { path: string }
     expect(userIdRef.path).toContain("users/")
+
+    await page.getByRole("button", { name: "Mein Konto" }).click()
+    await expect(page).toHaveURL(/\/account\/bills$/)
+    await expect(page.getByTestId("bills")).toBeVisible()
   })
 
   // Regression for #361 (header identity must reach the bills page) and
