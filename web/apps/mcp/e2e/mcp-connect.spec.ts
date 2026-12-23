@@ -135,6 +135,16 @@ test.describe("One address for the app and the server", () => {
     expect((await request.get("/version.json")).ok()).toBe(true)
   })
 
+  test("only the app may frame the shell for Claude's pages", async ({ request }) => {
+    const res = await request.get("/frame.html")
+    expect(res.headers()["x-frame-options"]).toBe("SAMEORIGIN")
+    expect(res.headers()["content-security-policy"]).toBe(
+      "sandbox allow-scripts; frame-ancestors 'self'",
+    )
+    // Carried by the file itself, so no header can go missing.
+    expect(await res.text()).toContain("default-src 'none'; script-src 'unsafe-inline'")
+  })
+
   test("the server's paths never answer with the app", async ({ request }) => {
     for (const path of [
       "/mcp",

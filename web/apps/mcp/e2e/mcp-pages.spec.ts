@@ -1,62 +1,15 @@
 // Copyright Offene Werkstatt Wädenswil
 // SPDX-License-Identifier: MIT
 
-// The two pages that show real names for Claude (ADR-0055). The spec plays
+// The pages that show real names for Claude (ADR-0055). The spec plays
 // Claude: it calls the MCP endpoint of the real functions with a token of its
 // own and checks that the names stay on the page.
 
-import { createHash, randomBytes } from "node:crypto"
-import { Timestamp } from "firebase-admin/firestore"
 import { test, expect } from "@playwright/test"
-import { APP_ORIGIN, clearMcp, getAdminFirestore, signInWithGoogle } from "./helpers"
-import { ADMIN_EMAIL, ADMIN_UID } from "./global-setup"
-
-/** A connected app; how one connects is mcp-journey.spec.ts. */
-async function connectedToken(): Promise<string> {
-  const db = getAdminFirestore()
-  const token = randomBytes(32).toString("base64url")
-  const userId = db.doc(`users/${ADMIN_UID}`)
-  const expiresAt = Timestamp.fromMillis(Date.now() + 3_600_000)
-  const grantRef = await db.collection("mcpGrants").add({
-    userId,
-    clientId: "https://claude.ai/oauth/mcp-oauth-client-metadata",
-    redirectHost: "claude.ai",
-    scopes: ["read"],
-    resource: `${APP_ORIGIN}/mcp`,
-    created: Timestamp.now(),
-    lastUsedAt: null,
-    revokedAt: null,
-    expiresAt,
-  })
-  await db
-    .collection("mcpTokens")
-    .doc(createHash("sha256").update(token).digest("hex"))
-    .set({ kind: "access", userId, grantRef, usedAt: null, expiresAt })
-  return token
-}
-
-/** What the tool returned, as the text that ends up in the chat. */
-async function callTool(token: string, name: string, args: object): Promise<string> {
-  const response = await fetch(`${APP_ORIGIN}/mcp`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-      Accept: "application/json, text/event-stream",
-      "MCP-Protocol-Version": "2025-11-25",
-    },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/call",
-      params: { name, arguments: args },
-    }),
-  })
-  const body = await response.text()
-  const message = JSON.parse(/^data: (.*)$/m.exec(body)?.[1] ?? body)
-  expect(message.result?.isError, body).toBeFalsy()
-  return message.result.content[0].text
-}
+import { clearMcp, getAdminFirestore, innerFrame, signInWithGoogle } from "./helpers"
+import { ADMIN_EMAIL } from "./global-setup"
+import { callTool, connectedToken, savePage } from "./mcp-tool"
+import { OVERDUE_PAGE } from "./overdue-page"
 
 test.describe("Pages with real names", () => {
   let token: string
@@ -103,44 +56,98 @@ test.describe("Pages with real names", () => {
     expect(JSON.parse(seenByClaude).person).toMatch(/^person_/)
   })
 
-  test("a view shows names and leaves Claude's text as text", async ({ page }) => {
-    const overdue = JSON.parse(await callTool(token, "overdue_bills", {}))
-    const person = overdue.columns.indexOf("userId")
-    const amount = overdue.columns.indexOf("amount")
-    const handle = overdue.rows[0][person]
-    expect(handle).toMatch(/^person_/)
-    const hostile = "<b>fett</b> ![x](https://evil.example/x) [Link](https://evil.example)"
-
-    const outside: string[] = []
-    page.on("request", (request) => {
-      if (request.url().includes("evil.example")) outside.push(request.url())
-    })
-    const { link } = JSON.parse(
-      await callTool(token, "save_view", {
-        session: overdue.session,
-        title: "Überfällige Rechnungen",
-        blocks: [
-          { kind: "heading", text: "Wer noch bezahlen muss" },
-          { kind: "paragraph", text: `Am längsten wartet ${handle} . ${hostile}` },
-          { kind: "list", items: ["Mahnung schicken", "Nachfragen"] },
-          {
-            kind: "table",
-            columns: [{ label: "Person" }, { label: "Betrag", align: "right" }],
-            rows: overdue.rows.map((row: unknown[]) => [row[person], row[amount]]),
-          },
-        ],
-      }),
-    )
-    await page.goto(link)
+  test("a page with a chart and a table, and a selection back to Claude", async ({ page }) => {
+    const saved = await savePage(token, OVERDUE_PAGE)
+    await page.goto(saved.link)
     const main = page.getByRole("main")
-    await expect(main.getByRole("table")).toContainText(/Anna Architektin|Bruno Bastler/)
-    await expect(main).not.toContainText("person_")
-    await expect(main).toContainText(hostile)
-    await expect(main.locator("a, img, b, script, iframe")).toHaveCount(0)
-    expect(outside).toEqual([])
-    await expect(main).toHaveScreenshot("mcp-view.png", {
-      mask: [page.getByText(/^Von Claude erstellt/)],
+    const claude = innerFrame(page)
+
+    await expect(claude.getByRole("table")).toContainText("Anna Architektin")
+    await expect(claude.getByRole("table")).toContainText("Bruno Bastler")
+    // The bars and the table come from the same rows.
+    await expect(claude.locator("svg text.name")).toHaveCount(3)
+    expect(await claude.locator("body").innerText()).not.toContain("person_")
+    // Around the frame it says who made it and what was read.
+    await expect(main).toContainText("Von Claude erstellt")
+    await expect(main.getByRole("list", { name: "Gelesene Daten" })).toContainText(/Rechnung/)
+
+    // Sort and filter are Claude's own code.
+    const amounts = () => claude.locator("tbody tr td:last-child").allInnerTexts()
+    await claude.getByRole("button", { name: "Betrag" }).click()
+    expect(await amounts()).toEqual(["CHF 12.50", "CHF 40.00", "CHF 210.00"])
+    await claude.getByRole("button", { name: "Betrag" }).click()
+    expect(await amounts()).toEqual(["CHF 210.00", "CHF 40.00", "CHF 12.50"])
+    await claude.getByRole("searchbox").fill("bruno")
+    await expect(claude.locator("tbody tr")).toHaveCount(2)
+
+    const handOver = main.getByRole("button", { name: "An Claude übergeben" })
+    await expect(handOver).toBeDisabled()
+    await expect(main).toHaveScreenshot("mcp-page.png", {
+      // Claude's page counts days; ours names the time.
+      mask: [main.locator("iframe"), main.getByText(/Daten vom|^Erstellt am/)],
       maxDiffPixelRatio: 0.01,
     })
+    expect(JSON.parse(await callTool(token, "get_selection", { page: saved.page })).status).toBe(
+      "waiting",
+    )
+    for (const box of await claude.getByRole("checkbox").all()) await box.check()
+    await expect(main.getByText("2 ausgewählt")).toBeVisible()
+    await handOver.click()
+    await expect(main.getByText("2 übergeben")).toBeVisible()
+    const selection = await callTool(token, "get_selection", { page: saved.page })
+    expect(JSON.parse(selection).handles).toHaveLength(2)
+    expect(selection).not.toMatch(/Anna|Bruno|Bastler/)
+  })
+
+  test("fits a phone, and shows new data after reloading", async ({ page }) => {
+    const { link } = await savePage(token, OVERDUE_PAGE)
+    await page.setViewportSize({ width: 375, height: 812 })
+    await page.goto(link)
+    await expect(innerFrame(page).getByRole("table")).toBeVisible()
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+    ).toBeLessThanOrEqual(0)
+    const frame = (await page.locator("main iframe").boundingBox())!
+    expect(frame.width).toBeGreaterThan(330)
+    expect(frame.height).toBeGreaterThan(400)
+
+    const bill = getAdminFirestore().doc("bills/e2e-bill-overdue-2")
+    await bill.update({ amount: 333 })
+    try {
+      await page.getByRole("button", { name: "Neu laden" }).click()
+      await expect(innerFrame(page).getByRole("table")).toContainText("CHF 333.00")
+    } finally {
+      await bill.update({ amount: 210 })
+    }
+  })
+
+  test("handles in the text and the title become names, never markup", async ({ page }) => {
+    const user = getAdminFirestore().doc("users/e2e-dir-bruno")
+    const hostile = '</script><img src=x onerror="document.body.dataset.hit=1">'
+    const overdue = JSON.parse(await callTool(token, "overdue_bills", {}))
+    const at = (name: string) => overdue.columns.indexOf(name)
+    const handle = overdue.rows.find((r: unknown[]) => r[at("amount")] === 210)[at("userId")]
+    await user.update({ firstName: hostile })
+    try {
+      const { link } = JSON.parse(
+        await callTool(token, "save_page", {
+          session: overdue.session,
+          title: `Offen bei ${handle}`,
+          html:
+            `<!doctype html><html><head><title>x</title></head><body><p id="a">Zuerst ${handle} anrufen.</p>` +
+            `<p id="b"></p><script>setTimeout(()=>{b.textContent="Dann ${handle}"},50)</script></body></html>`,
+          data: { overdue: { collection: "overdue_bills" } },
+        }),
+      )
+      await page.goto(link)
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(`Offen bei ${hostile} Bastler`)
+      const claude = innerFrame(page)
+      await expect(claude.locator("#a")).toHaveText(`Zuerst ${hostile} Bastler anrufen.`)
+      await expect(claude.locator("#b")).toHaveText(`Dann ${hostile} Bastler`)
+      await expect(claude.locator("img, [data-hit]")).toHaveCount(0)
+      await expect(page.getByRole("main").locator("img")).toHaveCount(0)
+    } finally {
+      await user.update({ firstName: "Bruno" })
+    }
   })
 })

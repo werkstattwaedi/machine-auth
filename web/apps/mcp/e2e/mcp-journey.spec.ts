@@ -6,9 +6,10 @@
 
 import { UnauthorizedError } from "@modelcontextprotocol/client"
 import { test, expect } from "@playwright/test"
-import { clearMcp, getAdminFirestore, signInWithGoogle, waitForAdminClaim } from "./helpers"
+import { clearMcp, getAdminFirestore, innerFrame, signInWithGoogle, waitForAdminClaim } from "./helpers"
 import { ADMIN_EMAIL, ADMIN_UID, BILL_OVERDUE_ID } from "./global-setup"
 import { awaitCallback, ClaudeCode } from "./mcp-client"
+import { OVERDUE_PAGE } from "./overdue-page"
 
 test.describe("Claude, from connecting to disconnecting", () => {
   const db = getAdminFirestore()
@@ -20,6 +21,7 @@ test.describe("Claude, from connecting to disconnecting", () => {
   test.afterAll(async () => {
     await claude.close()
     await admin.update({ roles: ["admin"] })
+    await db.doc(`bills/${BILL_OVERDUE_ID}`).update({ amount: 40 })
     await waitForAdminClaim(ADMIN_UID)
     await clearMcp()
   })
@@ -43,9 +45,10 @@ test.describe("Claude, from connecting to disconnecting", () => {
       "ask_for_person",
       "describe_data",
       "get_person_query",
+      "get_selection",
       "overdue_bills",
       "query_data",
-      "save_view",
+      "save_page",
       "search_catalog",
     ])
     const catalog = await claude.call("search_catalog", { text: "ahorn" })
@@ -89,14 +92,41 @@ test.describe("Claude, from connecting to disconnecting", () => {
     expect(filled.person).toBe(person)
     expect(JSON.stringify(filled.rows)).toContain("RE-002036")
 
-    // --- A view with real names
-    const { link: view } = await claude.call("save_view", {
+    // --- A page by Claude: names and numbers come from the server
+    const saved = await claude.call("save_page", {
       session,
-      title: "Überfällig",
-      blocks: [{ kind: "paragraph", text: `Zuerst ${person} anrufen.` }],
+      ...OVERDUE_PAGE,
+      title: `Überfällig, zuerst ${person}`,
     })
-    await page.goto(view)
-    await expect(page.getByText("Zuerst Anna Architektin anrufen.")).toBeVisible()
+    expect((await claude.call("get_selection", { page: saved.page })).status).toBe("waiting")
+    await page.goto(saved.link)
+    await expect(
+      page.getByRole("heading", { name: "Überfällig, zuerst Anna Architektin" }),
+    ).toBeVisible()
+    const rows = innerFrame(page).locator("tbody tr")
+    const annas = rows.filter({ hasText: "Anna Architektin" })
+    await expect(rows).toHaveCount(3)
+    await expect(annas).toContainText("RE-002036")
+    await expect(annas).toContainText("CHF 40.00")
+
+    // Read again each time it is opened
+    await db.doc(`bills/${BILL_OVERDUE_ID}`).update({ amount: 47.5 })
+    await page.getByRole("button", { name: "Neu laden" }).click()
+    await expect(annas).toContainText("CHF 47.50")
+
+    // --- What the person selects there reaches Claude as handles
+    await annas.getByRole("checkbox").check()
+    await page.getByRole("button", { name: "An Claude übergeben" }).click()
+    await expect(page.getByText("1 übergeben")).toBeVisible()
+    const selection = await claude.call("get_selection", { page: saved.page })
+    expect(selection).toEqual({ handles: [at(row, "id")] })
+    const chosen = await claude.call("query_data", {
+      session,
+      collection: "bills",
+      filters: [{ field: "id", op: "==", value: selection.handles[0] }],
+      fields: ["number", "amount", "userId"],
+    })
+    expect(chosen.rows).toEqual([[selection.handles[0], "RE-002036", 47.5, person]])
 
     // --- Without the admin role the next call is refused, with it allowed
     const next = { session, collection: "bills" }
@@ -117,7 +147,7 @@ test.describe("Claude, from connecting to disconnecting", () => {
     await expect(page.getByText("Keine App verbunden")).toBeVisible()
     // Refused with its access token and then with its refresh token.
     await expect(claude.callRaw("query_data", next)).rejects.toThrow(UnauthorizedError)
-    await page.goto(view)
+    await page.goto(saved.link)
     await expect(page.getByRole("heading", { name: /nicht mehr verfügbar/ })).toBeVisible()
 
     // --- And no name ever reached the transcript

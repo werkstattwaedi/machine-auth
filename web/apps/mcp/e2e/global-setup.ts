@@ -55,22 +55,29 @@ export default async function globalSetup() {
     })
   }
 
-  await db.doc(`bills/${BILL_OVERDUE_ID}`).set({
-    userId: db.doc("users/e2e-dir-anna"),
-    checkouts: [],
-    referenceNumber: 20360,
-    amount: 40,
-    currency: "CHF",
-    created: at("2026-01-15T10:00:00Z"),
-    paidAt: null,
-    paidVia: null,
-    paymentMethod: "rechnung",
-    document: "rechnung",
-    storagePath: null,
-    // Otherwise the trigger makes the PDF and sends the mail.
-    pdfGeneratedAt: at("2026-01-15T10:05:00Z"),
-    emailSentAt: at("2026-01-15T10:05:00Z"),
-  })
+  const BILLS = [
+    { id: BILL_OVERDUE_ID, user: "e2e-dir-anna", number: 20360, amount: 40, day: "2026-01-15" },
+    { id: "e2e-bill-overdue-2", user: "e2e-dir-bruno", number: 20370, amount: 210, day: "2026-03-02" },
+    { id: "e2e-bill-overdue-3", user: "e2e-dir-bruno", number: 20380, amount: 12.5, day: "2026-06-20" },
+  ]
+  for (const { id, user, number, amount, day } of BILLS) {
+    await db.doc(`bills/${id}`).set({
+      userId: db.doc(`users/${user}`),
+      checkouts: [],
+      referenceNumber: number,
+      amount,
+      currency: "CHF",
+      created: at(`${day}T10:00:00Z`),
+      paidAt: null,
+      paidVia: null,
+      paymentMethod: "rechnung",
+      document: "rechnung",
+      storagePath: null,
+      // Otherwise the trigger makes the PDF and sends the mail.
+      pdfGeneratedAt: at(`${day}T10:05:00Z`),
+      emailSentAt: at(`${day}T10:05:00Z`),
+    })
+  }
 
   await db.doc("catalog/e2e-cat-ahorn").set({
     code: "3001",
