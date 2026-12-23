@@ -426,6 +426,13 @@ service cloud.firestore {
              isCheckoutPrincipalFor(request.resource.data.userId)
            );
 
+      function touchesOnlinePayment() {
+        let changed = request.resource.data.diff(resource.data).affectedKeys();
+        return changed.hasAny(['webAttempts', 'webAttemptCount']) ||
+          (changed.hasAny(['paymentMethod']) &&
+           request.resource.data.get('paymentMethod', null) == 'wallee_web');
+      }
+
       // Update: admin, or the principal of an open checkout. The principal
       // can edit metadata (workshopsVisited, persons, usageType, notes) but
       // CANNOT change status, summary, closedAt, or billRef — those
@@ -445,19 +452,22 @@ service cloud.firestore {
       // `paymentMethod` together with the bill, and a correction
       // (ADR-0042) creates a new checkout, so no client writes it — open
       // or closed. A client-set method would contradict the bill already
-      // minted from it, and `wallee_terminal` is set only by Wallee's
-      // confirmation together with the paid bill. Closed and cancelled
+      // minted from it, and `wallee_terminal` / `wallee_web` are set only by
+      // Wallee's confirmation together with the paid bill. Closed and cancelled
       // checkouts take no client writes at all, nor does one awaiting
       // payment (#812: the terminal approved, Wallee hasn't confirmed).
-      // The terminal attempt and approval fields are server-only too.
+      // The terminal and online attempt and approval fields are server-only
+      // too. The online ones (ADR-0056) for admins as well: an attempt says
+      // which transaction may close the visit, and at what price.
       // So are the cancellation and correction fields: cancelVisit (#872)
       // checks that nothing is recorded before it sets them.
-      allow update: if isAdmin() ||
+      allow update: if (isAdmin() && !touchesOnlinePayment()) ||
         (isCheckoutPrincipalFor(resource.data.userId) &&
          resource.data.status == "open" &&
          !request.resource.data.diff(resource.data).affectedKeys().hasAny([
-           'status', 'summary', 'closedAt', 'billRef', 'firebaseUid', 'remindersSent',
-           'paymentMethod', 'terminalAttempts', 'terminalAttemptCount', 'terminalApproval', 'walleeTransactionId',
+           'status', 'summary', 'closedAt', 'billRef', 'userId', 'firebaseUid', 'remindersSent',
+           'paymentMethod', 'terminalAttempts', 'terminalAttemptCount', 'terminalApproval',
+           'webAttempts', 'webAttemptCount', 'walleeTransactionId',
            'cancelledAt', 'cancelledBy', 'cancellationReason', 'statsFlushedAt',
            'supersededByCheckoutRef', 'supersedesCheckoutRef'
          ])) ||
@@ -466,7 +476,8 @@ service cloud.firestore {
          resource.data.status == "open" &&
          !request.resource.data.diff(resource.data).affectedKeys().hasAny([
            'status', 'summary', 'closedAt', 'billRef', 'userId', 'firebaseUid', 'remindersSent',
-           'paymentMethod', 'terminalAttempts', 'terminalAttemptCount', 'terminalApproval', 'walleeTransactionId',
+           'paymentMethod', 'terminalAttempts', 'terminalAttemptCount', 'terminalApproval',
+           'webAttempts', 'webAttemptCount', 'walleeTransactionId',
            'cancelledAt', 'cancelledBy', 'cancellationReason', 'statsFlushedAt',
            'supersededByCheckoutRef', 'supersedesCheckoutRef'
          ]));

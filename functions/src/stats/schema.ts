@@ -142,7 +142,7 @@ export const STATS_TABLES: StatsTableDef[] = [
       { name: "paid_at", type: "TIMESTAMP", description: "When the bill was paid." },
       { name: "subject_key", type: "STRING", description: SUBJECT_KEY_DESCRIPTION },
       { name: "amount", type: "NUMERIC", description: "Amount paid in CHF." },
-      { name: "paid_via", type: "STRING", description: "How it was paid: raisenow (TWINT paylink), ebanking (bank transfer of a QR bill), wallee_terminal (card/TWINT terminal at the kiosk), free (nothing to pay, CHF 0). Rows before 2026-10-12 say twint for raisenow." },
+      { name: "paid_via", type: "STRING", description: "How it was paid: raisenow (TWINT paylink), ebanking (bank transfer of a QR bill), wallee_terminal (card/TWINT terminal at the kiosk), wallee_web (online on the person's own device), free (nothing to pay, CHF 0). Rows before 2026-10-12 say twint for raisenow." },
       { name: "kind", type: "STRING", description: "Legacy, always invoice in practice: a Beleg collected on the Sammelrechnung (beleg) is never paid itself, so it never reaches this table. Use document instead." },
       { name: "document", type: "STRING", description: "rechnung | sammelrechnung | beleg | quittung. NULL on rows exported before the field existed." },
       { name: "payment_method", type: "STRING", description: "Payment method the person chose at checkout. NULL for CHF 0 and on older rows." },

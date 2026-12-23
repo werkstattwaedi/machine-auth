@@ -148,7 +148,7 @@
       "billableSeconds": "number", // frozen billing basis: activeSeconds for gateway_sensing machines, else endTime-startTime. Summed by accumulation.
       "endReason": "string | null", // JSON representation of CheckOutReason proto
       "checkoutItemRef": "DocumentReference | null", // DocumentReference to /checkouts/{checkoutId}/items/{itemId}
-      "notBilledReason": "string?", // "after_verified_payment": linked to the checkout but in no row's minutes or price — it arrived after a verified payment priced the checkout (BIL-42); never billed. The row may have been deleted at settlement.
+      "notBilledReason": "string?", // "after_verified_payment": linked to the checkout but in no row's minutes or price — it arrived after a verified payment priced the checkout; never billed. Only on old records: such time now moves to the person's next visit (ADR-0056).
       "workshop": "string" // Workshop ID (e.g., "holz") — denormalized from machine
     }
   },
@@ -251,9 +251,9 @@
       // when the cash actually arrives. Ids name the integration, not the
       // brand (shared/src/payment-methods.ts, ADR-0044): "raisenow" is the
       // TWINT paylink.
-      // "wallee_terminal" is server-only: written by settleTerminalPayment
-      // when Wallee confirms the payment, never by a client (rules).
-      "paymentMethod": "rechnung | monthly | raisenow | wallee_terminal | null",
+      // "wallee_terminal" and "wallee_web" are server-only: written by the
+      // settlement when Wallee confirms the payment, never by a client (rules).
+      "paymentMethod": "rechnung | monthly | raisenow | wallee_terminal | wallee_web | null",
 
       // --- Stale-open-checkout reminder log (#531) ---
       // One timestamp appended by the daily `staleCheckoutReminders` cron
@@ -294,7 +294,7 @@
           "persons": "[CheckoutPerson]",     // the roster as it will be stored
           "summary": "CheckoutSummary",
           "items": "map<itemId, CheckoutItem>",      // the items as priced; settlement closes with these
-          "machineUsageIds": "map<itemId, [string]>", // usage_machine ids each machine row held when priced
+          "machineUsageIds": "map<itemId, [string]>", // usage_machine ids linked to the visit when priced, by row
           "checkoutPersonsKey": "string",    // digest of the checkout's persons when priced (change alert)
           "preparedBy": "string",            // principal; modifiedBy on close
           "createdAt": "timestamp"
@@ -309,6 +309,19 @@
         "reportedBy": "string",              // principal
         "alertedAt": "timestamp | null"      // last terminal_payment_unconfirmed alert
       },
+      // --- Online payment on Wallee's page (ADR-0056). Server-only. ---
+      // Attempts priced by prepareWebPayment while the checkout is open:
+      // every field of a terminal attempt (reference
+      // "{P|S}-web-{checkoutId}-{n}") plus the Wallee transaction created
+      // for it, null until Wallee answered. Deleted at close.
+      "webAttempts": {
+        "{attempt}": {
+          "...": "as terminalAttempts.{attempt}",
+          "transactionId": "number | null",
+          "openedAt": "timestamp | absent"     // sent back to this one's page later
+        }
+      },
+      "webAttemptCount": "number",           // last online attempt number handed out
       "walleeTransactionId": "number | null", // the payment that closed it
 
       "items": {
@@ -492,7 +505,7 @@
       "storagePath": "string | null",       // "invoices/{billId}.pdf"
       "created": "timestamp",
       "paidAt": "timestamp | null",
-      "paidVia": "raisenow | ebanking | free | wallee_terminal | null",
+      "paidVia": "raisenow | ebanking | free | wallee_terminal | wallee_web | null",
       "pdfGeneratedAt": "timestamp | null", // optimistic lock for PDF generation
       "emailSentAt": "timestamp | null",    // optimistic lock for email sending
       // Set once by trySendEmail when the bill has nobody to mail (no
@@ -502,32 +515,45 @@
       // admin adds an e-mail to a login-less account.
       "emailSkippedReason": "no-recipient | null",
       // The "I'll pay this" ack. Server-only, written when the bill is
-      // minted — by the close (source: "user"), a Wallee-confirmed terminal
-      // payment ("terminal", bill born paid) or the server itself ("auto":
+      // minted — by the close (source: "user"), a Wallee-confirmed payment
+      // ("terminal", "online"; bill born paid) or the server itself ("auto":
       // CHF 0, monthly Sammelrechnung, renewal, correction; before #757
       // also the overnight job). Null only on a legacy bill nobody
       // committed. The email and membership-activation triggers key off a
       // bill born committed, or off this transitioning from null to set.
       "paymentMethodConfirmationTime": "timestamp | null",
-      "paymentMethodConfirmationSource": "user | auto | terminal | null",
-      // Terminal payments only (ADR-0051), server-only: the Wallee
-      // transaction id, Wallee's cardholder receipt text (masked card
-      // number, auth code), printed on the Quittung, and what was paid
+      "paymentMethodConfirmationSource": "user | auto | terminal | online | null",
+      // Wallee payments only (ADR-0051, ADR-0056), server-only: the
+      // transaction id, a terminal payment's cardholder receipt text (masked
+      // card number, auth code), printed on the Quittung, and what was paid
       // with ("Visa", "TWINT"), named in its paid notice.
       "walleeTransactionId": "number | null",
       "walleeReceiptText": "string | null",
       "walleePaymentBrand": "string | null",
+      // Attempts to pay this open bill on Wallee's page (ADR-0056),
+      // server-only, keyed by attempt number.
+      "webAttempts": {
+        "{attempt}": {
+          "reference": "string",             // "{P|S}-bill-{billId}-{n}"
+          "amount": "number",                // CHF
+          "transactionId": "number | null",  // null until Wallee answered
+          "createdAt": "timestamp",
+          "openedAt": "timestamp | absent",  // sent back to this one's page later
+          "preparedBy": "string"             // principal
+        }
+      },
+      "webAttemptCount": "number",
       // The committed payment method (ADR-0052): null until committed and
       // for a CHF 0 bill. What the bill does follows from its
       // PAYMENT_METHOD_INFO properties — an aggregated method ("monthly")
       // makes it a Beleg for the Sammelrechnung, collected by
       // monthlyBillRun on the 1st. A Sammelrechnung itself is "rechnung".
-      "paymentMethod": "rechnung | monthly | raisenow | wallee_terminal | null",
+      "paymentMethod": "rechnung | monthly | raisenow | wallee_terminal | wallee_web | null",
       // What the customer holds (ADR-0052): prefix (BL- for a Beleg, else
       // RE-), title and file name. Set at mint, fixed at commit. A Beleg
       // asks for no payment itself — for the Sammelrechnung, paid during
       // the checkout on the customer's word (RaiseNow TWINT) or CHF 0; a
-      // Quittung confirms a verified payment (Wallee terminal) — and is
+      // Quittung confirms a verified payment (Wallee) — and is
       // what a RaiseNow bill issued before #763 stays (BIL-46). Never key
       // the Sammelrechnung on "beleg".
       "document": "rechnung | sammelrechnung | beleg | quittung",
@@ -682,6 +708,11 @@
     // EMULATOR ONLY: the e2e tests' edoobox (functions/src/courses/edoobox_fake.ts).
     "state": {}
   },
+  "testing_wallee": {
+    // EMULATOR ONLY: Wallee's side of an online payment, one doc per
+    // transaction (functions/src/payments/wallee_fake.ts).
+    "{transactionId}": {}
+  },
   "tokens": {
     "{tokenId}": { // NTag UID (e.g., "04c339aa1e1890")
       "userId": "DocumentReference", // DocumentReference to /users/{userId}
@@ -795,14 +826,14 @@
   },
   "terminalPaymentAlerts": {
     // Server-only (Admin SDK; no client rules). One marker per Wallee
-    // transaction and alert outcome (ADR-0051), so the webhook's retries and
+    // transaction and alert outcome (ADR-0051, ADR-0056), so the webhook's retries and
     // the nightly reconcile — which sees each payment for three days —
-    // raise an alert like terminal_double_charge once, not every night.
+    // raise an alert like terminal_double_charge or web_double_charge once, not every night.
     // Auto-deleted via the `expiresAt` TTL policy.
     "{transactionId}_{outcome}": {
       "transactionId": "number",   // Wallee transaction id
-      "outcome": "unmatched | amount-mismatch | checkout-changed | double-charge | voided",
-      "reference": "string | null", // the transaction's merchantReference ({P|S}-{checkoutId}-{n} for ours)
+      "outcome": "unmatched | amount-mismatch | checkout-changed | test-payment | double-charge | voided",
+      "reference": "string | null", // the transaction's merchantReference (ours: {P|S}-{checkoutId}-{n}, {P|S}-web-…, {P|S}-bill-…)
       "createdAt": "timestamp",
       "expiresAt": "timestamp"     // created + 7 days (past the reconcile window); Firestore TTL field
     }

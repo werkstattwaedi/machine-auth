@@ -20,6 +20,19 @@ describe("paymentSlots (#833, BIL-51)", () => {
     ])
   })
 
+  it("a person's own device pays online", () => {
+    expect(paymentSlots(["wallee_web", "rechnung"])).toEqual(["rechnung", "wallee_web"])
+    expect(paymentSlots(["wallee_web", "rechnung", "monthly"])).toEqual(["monthly", "wallee_web"])
+  })
+
+  it("RaiseNow stays beside online payment while both are configured", () => {
+    expect(paymentSlots(["rechnung", "raisenow", "wallee_web"])).toEqual([
+      "rechnung",
+      "raisenow",
+      "wallee_web",
+    ])
+  })
+
   it("puts the invoice first, whatever the configured order", () => {
     expect(paymentSlots(["raisenow", "monthly"])).toEqual(["monthly", "raisenow"])
   })

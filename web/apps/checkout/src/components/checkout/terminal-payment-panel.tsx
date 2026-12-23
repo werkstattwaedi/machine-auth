@@ -97,7 +97,7 @@ export function TerminalPaymentPanel({ terminal, onRetry }: TerminalPaymentPanel
   }
 }
 
-function Status({
+export function Status({
   icon,
   testId,
   children,
@@ -131,10 +131,10 @@ function WaitDot() {
   )
 }
 
-function Spinner() {
+export function Spinner() {
   return <Loader2 className="h-6 w-6 shrink-0 animate-spin text-cog-teal-dark" aria-hidden />
 }
 
-function Cross() {
+export function Cross() {
   return <CircleX className="h-7 w-7 shrink-0 text-red-600" strokeWidth={1.8} aria-hidden />
 }

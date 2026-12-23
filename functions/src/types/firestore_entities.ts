@@ -177,8 +177,9 @@ export interface UsageMachineEntity {
   endTime: Timestamp;
   endReason?: string; // JSON of CheckOutReason
   checkoutItemRef?: DocumentReference; // Reference to /checkouts/{checkoutId}/items/{itemId} when billed
-  // Set when linked but never billed: "after_verified_payment" = reached the
-  // checkout after a verified payment priced it (BIL-42).
+  // Only on old records: linked but never billed, because it reached the
+  // checkout after a verified payment priced it. Since ADR-0056 such time
+  // moves to the person's next visit instead.
   notBilledReason?: "after_verified_payment";
   workshop?: string | null; // Denormalized from machine
 }
@@ -394,6 +395,13 @@ export interface CheckoutEntity {
   // The kiosk's report that the terminal approved an attempt, which moved
   // the checkout to "awaiting_payment" (#812). Deleted at close.
   terminalApproval?: TerminalApprovalEntity;
+  // --- Online payment on Wallee's page (ADR-0056). Server-only, admins
+  // included. ---
+  // Attempts `prepareWebPayment` priced, keyed by attempt number; settleable
+  // until the checkout closes, like the terminal's. Deleted at close.
+  webAttempts?: Record<string, WebAttemptEntity>;
+  // Last online attempt number handed out; only ever grows.
+  webAttemptCount?: number;
   // The Wallee transaction whose payment closed this checkout.
   walleeTransactionId?: number | null;
 }
@@ -433,6 +441,29 @@ export interface TerminalAttemptEntity {
   preparedBy: string;
   createdAt: Timestamp;
 }
+
+/**
+ * One attempt to pay online, on a visit or an open bill (ADR-0056). We
+ * created its Wallee transaction ourselves, and only that one settles it.
+ */
+export interface StoredWebAttempt {
+  reference: string;
+  /** CHF, the amount of the transaction. */
+  amount: number;
+  /**
+   * Null between storing the attempt and Wallee's answer, and for good when
+   * creating the transaction failed; nobody ever got a payment page then.
+   */
+  transactionId: number | null;
+  createdAt: Timestamp;
+  /** When the person was last sent back to this attempt's page, if ever. */
+  openedAt?: Timestamp;
+  /** The principal that prepared it. */
+  preparedBy: string;
+}
+
+/** A visit's online attempt: priced like one at the terminal. */
+export interface WebAttemptEntity extends TerminalAttemptEntity, StoredWebAttempt {}
 
 
 export type ItemOrigin = "nfc" | "manual" | "qr";

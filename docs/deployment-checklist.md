@@ -242,7 +242,7 @@ firebase functions:secrets:set GATEWAY_API_KEY
 firebase functions:secrets:set KIOSK_BEARER_KEY
 firebase functions:secrets:set RESEND_API_KEY
 firebase functions:secrets:set TERMINAL_KEY
-# Wallee application user's auth key (ADR-0051), shared by staging and prod
+# Wallee application user's auth key (ADR-0051, ADR-0056)
 # (one Wallee space). A placeholder is fine until the terminal is enabled
 # (see "Wallee payment terminal" below).
 firebase functions:secrets:set WALLEE_AUTH_KEY
@@ -418,7 +418,7 @@ next to the kiosk needs, in this order:
    the terminal prints), `wallee.referencePrefix` (`P` for prod, `S` for
    staging — they share the space and must differ), and the kiosk's
    `kiosk.terminal.{host,port,posId}`. Run `npm run generate-env`.
-   Any empty `wallee.*` value keeps the terminal switched off.
+   Any empty value keeps the terminal switched off.
 2. **The `WALLEE_AUTH_KEY` secret** with the real key (§1), then deploy
    functions.
 3. **Webhook registration** (idempotent; also re-activates a listener
@@ -436,6 +436,31 @@ Smoke test on staging with the test acquirer: CHF 3.00 approves, CHF 1.00
 declines (`docs/plans/wallee-terminal.md`). The checkout must close within
 seconds of the tap and the Quittung PDF must say "Bezahlt mit <brand>"
 (Visa, Mastercard, TWINT) with the terminal receipt on its own last page.
+
+### Online payment with Wallee (ADR-0056)
+
+Optional — "Online bezahlen" (TWINT or card) on a person's own device. It
+needs, in this order:
+
+1. **In Wallee's portal:** the payment methods active in the space for the
+   payment page.
+2. **Operations config:** `wallee.spaceId`, `wallee.userId` and
+   `wallee.referencePrefix` as above (shared with the terminal;
+   `wallee.terminalId` can stay empty), and `web.checkoutDomain`, where the
+   person comes back to. **Only production gets the prefix `P`:** it takes
+   real money only, every other prefix simulated money only.
+3. **The `WALLEE_AUTH_KEY` secret** and the **webhook registration**, as for
+   the terminal (steps 2 and 3 above). Run the registration script even
+   when the terminal is already in use: it adds the states only an online
+   payment has.
+4. **Offer it:** add `wallee_web` to `web.paymentMethodsWeb`,
+   `npm run generate-env`, deploy functions and hosting. The kiosk list
+   refuses it.
+
+Open bills become payable online once a bank statement has been imported
+(admin → Rechnungen → Import), and then only those older than its end. Bills
+with the method `raisenow`, or with none stored, stay excluded: a bank statement doesn't show
+whether they were paid.
 
 ### Transactional mail templates (ADR-0046)
 

@@ -107,6 +107,7 @@ import {
   useTerminalPayment,
   type TerminalPaymentState,
 } from "./use-terminal-payment"
+import { useWebPayment, type WebPaymentState } from "./use-web-payment"
 
 /**
  * `closeCheckoutAndGetPayment` throws `failed-precondition` with a
@@ -326,6 +327,26 @@ export interface WizardContextValue {
   startTerminalPayment: () => Promise<void>
   /** Stops a terminal still waiting for a card and forgets the attempt. */
   abortTerminalPayment: () => Promise<void>
+  // ----- online payment (ADR-0056) -----
+  /** The online payment on its way out or back; null when there is none. */
+  webPayment: WebPaymentState | null
+  /** The payment's own screen replaces the visit. */
+  webPaymentShown: boolean
+  /** The person's own browser, where Wallee's page can open: the server
+   * refuses it for a badge session (ADR-0056). */
+  ownDevice: boolean
+  /**
+   * The visit, its persons and items are loaded, so it can be priced: paying
+   * right after a load would else start with nothing, or charge more than the
+   * page shows.
+   */
+  webPaymentReady: boolean
+  /** Prices an attempt and leaves for Wallee's page. */
+  startWebPayment: () => Promise<void>
+  /** Asks again how the payment stands. */
+  recheckWebPayment: () => void
+  /** Leaves the payment's result for the visit. */
+  clearWebPayment: () => void
   submitError: string | null
   // ----- item callbacks (shared with picker sub-routes) -----
   addItem: (item: CheckoutItemLocal) => Promise<void>
@@ -355,6 +376,8 @@ interface WizardProviderProps {
   picc?: string
   cmac?: string
   kiosk: boolean
+  /** Back from Wallee's payment page (`?payment=return`, ADR-0056). */
+  paymentReturned?: boolean
   children: ReactNode
   /** Pricing config is loaded by the layout; provider only renders once it
    * resolves so child components don't need null-check it. */
@@ -406,6 +429,7 @@ export function WizardProvider({
   picc: addressPicc,
   cmac: addressCmac,
   kiosk,
+  paymentReturned = false,
   pricingConfig,
   children,
 }: WizardProviderProps) {
@@ -416,6 +440,8 @@ export function WizardProvider({
   const {
     user,
     userDoc,
+    loading: authLoading,
+    userDocLoading,
     signOut,
     signInAnonymouslyIfNeeded,
     isKioskElevated,
@@ -1365,6 +1391,28 @@ export function WizardProvider({
     submit,
   ])
 
+  const ownDevice = !kiosk && !bridge.available && !isTagAuth
+  const webPayment = useWebPayment({
+    enabled: ownDevice,
+    returned: paymentReturned,
+    uid: user?.uid ?? null,
+    authLoading: authLoading || userDocLoading,
+    openCheckout,
+    openCheckoutLoading,
+    buildClosePayload,
+    saveEdits: roster.saveNow,
+    onTipRestored: setTip,
+    onPaid: () => {
+      if (paymentReturned && window.location.pathname.startsWith("/checkout")) return
+      // With the return in the address, a reload shows it again.
+      void navigate({ to: "/checkout", search: { payment: "return" }, replace: true })
+    },
+    dropReturn: async () => {
+      if (!paymentReturned) return
+      await navigate({ to: "/checkout", search: {}, replace: true })
+    },
+  })
+
   const value: WizardContextValue = {
     isAccountLoggedIn,
     isTagIdentified,
@@ -1427,6 +1475,14 @@ export function WizardProvider({
     terminal: terminalPayment.terminal,
     startTerminalPayment: terminalPayment.start,
     abortTerminalPayment: terminalPayment.abort,
+    webPayment: webPayment.webPayment,
+    webPaymentShown: webPayment.webPaymentShown,
+    ownDevice,
+    webPaymentReady: roster.inStep(checkoutId) && !checkoutCreateInFlight &&
+      !itemsSubscriptionLoading,
+    startWebPayment: webPayment.start,
+    recheckWebPayment: webPayment.recheck,
+    clearWebPayment: webPayment.clear,
     submitError: submit.error?.message ?? null,
     addItem,
     updateItem,

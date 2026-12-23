@@ -34,6 +34,7 @@ import type {
   ItemType,
   PaymentMethod,
   UsageType,
+  StoredWebAttempt,
 } from "../types/firestore_entities";
 import {
   PAYMENT_METHOD_INFO,
@@ -53,12 +54,14 @@ import {
   USAGE_TYPE_LABELS,
   usageDiscount,
   usageGroupsOf,
+  type ClosePersonInput,
   type UsageGroup,
   type UsagePerson,
 } from "@oww/shared";
 import type { BillEntity } from "./types";
 import { buildPaymentData, type PaymentData } from "./get_payment_qr_data";
 import { allocateBill } from "./create_bill";
+import { askWalleeAbout, type AskedAttempts } from "./web_settlement";
 import {
   assertPaymentMethodAllowed,
   billCommitFields,
@@ -364,7 +367,8 @@ export function recomputeSummary(
     usageType,
     items,
     standardEntryFee: (userType) => standardEntryFeeFor(userType, configFees),
-    tip: clientTip,
+    // Unvalidated input: anything but a number would make the total NaN.
+    tip: Number.isFinite(clientTip) ? clientTip : 0,
   });
 }
 
@@ -712,29 +716,7 @@ interface NewCheckoutInput {
   items: NewCheckoutItemInput[];
 }
 
-/**
- * Wire shape of one roster entry. Identity travels as a plain `userId`
- * string — a DocumentReference does not survive callable serialization.
- */
-export interface ClosePersonInput {
-  name: string;
-  email?: string;
-  userType: string;
-  billingAddress?: {
-    company?: string;
-    street?: string;
-    zip?: string;
-    city?: string;
-  } | null;
-  /** users/{id} the person was pre-filled from (owner, family roster). */
-  userId?: string | null;
-  /** The person's own usage type (issue #605); required on every line. */
-  usageType?: string | null;
-  /** users/{owner}/savedPersons/{id} the line was added from (issue #605). */
-  savedPersonId?: string | null;
-}
-
-function isClosePersonInput(p: unknown): p is ClosePersonInput {
+export function isClosePersonInput(p: unknown): p is ClosePersonInput {
   if (!p || typeof p !== "object") return false;
   const x = p as Record<string, unknown>;
   return (
@@ -959,6 +941,8 @@ export interface ResolvedExistingClose {
   membershipCatalogId: string | null;
   memberBillingAddress:
     { company?: string; street?: string; zip?: string; city?: string } | null;
+  /** Online payments started for the visit (ADR-0056), as just read. */
+  webAttempts: CheckoutEntity["webAttempts"];
 }
 
 export async function resolveExistingClose(
@@ -1055,6 +1039,7 @@ export async function resolveExistingClose(
     configFees,
     membershipCatalogId,
     memberBillingAddress,
+    webAttempts: stored?.webAttempts,
   };
 }
 
@@ -1064,11 +1049,11 @@ export async function resolveExistingClose(
  * 1. Registered user / kiosk tag-tap: `checkout.userId` is set and
  *    must match `callerUid` (real login uid, or actsAs target for a
  *    tag-tap session).
- * 2. Eager-anon flow (issue #151): `checkout.userId` is null. The
- *    Firestore rules permit any anon-auth session to read/update a
- *    null-userId open checkout, so we add a server-side scoping that
- *    mirrors the wizard's `modifiedBy == anonUid` query: only the
- *    anon session that opened the cart may close it. The
+ * 2. Eager-anon flow (issue #151): `checkout.userId` is null. Only the
+ *    anon session that opened the cart may close it: `firebaseUid`, which
+ *    the rules pin to the creating session, as for its reads. Not
+ *    `modifiedBy`: the client stamps it from React state, which is still
+ *    null when a guest's first press signs in and creates the cart. The
  *    sign-in-provider gate keeps real-user spoofing out — a real
  *    user cannot accidentally (or deliberately) submit a stranger's
  *    null-userId cart even if they know its id.
@@ -1086,7 +1071,7 @@ export function assertCheckoutPrincipal(
     if (!isAnonymous) {
       throw new HttpsError("permission-denied", "Not the checkout owner");
     }
-    if (checkout.modifiedBy !== callerUid) {
+    if ((checkout.firebaseUid ?? checkout.modifiedBy) !== callerUid) {
       throw new HttpsError("permission-denied", "Not the checkout owner");
     }
   }
@@ -1151,6 +1136,58 @@ export async function priceOpenCheckout(
   return { summary, itemDocs: itemsSnap.docs, billingAddressToSave };
 }
 
+/**
+ * Covers the usual 30 minutes to pay and the way back. A payment begun late
+ * may take Wallee longer; it then ends in the double-charge alert.
+ */
+export const JUST_PAID_WINDOW_MS = 60 * 60 * 1000;
+
+/** Whether a person may be paying, or have paid, without us knowing yet. */
+export function mayJustBePaid({ transactionId, openedAt, createdAt }: StoredWebAttempt): boolean {
+  if (transactionId === null) return false;
+  return Date.now() - (openedAt ?? createdAt).toMillis() < JUST_PAID_WINDOW_MS;
+}
+
+/**
+ * Before a visit is closed with another method or paid at the terminal, books
+ * an online payment Wallee already has (ADR-0056): the person may come back
+ * to our page, or to the kiosk, without the return address. The caller then
+ * finds the visit closed. An unfinished payment stops nothing: if its money
+ * arrives later, that is alerted as a double charge. While Wallee can't be
+ * asked, only a payment page opened lately stops the close: its person may
+ * just have paid.
+ */
+export async function settleOnlinePaymentsBeforeClose(
+  attempts: CheckoutEntity["webAttempts"],
+  checkoutId: string,
+): Promise<void> {
+  if (!attempts || Object.keys(attempts).length === 0) return;
+  let asked: AskedAttempts;
+  try {
+    asked = await askWalleeAbout(attempts);
+  } catch (err) {
+    logger.warn("web_payment_check_failed", {
+      event: "web_payment_check_failed",
+      checkoutId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    if (Object.values(attempts).some(mayJustBePaid)) {
+      throw new HttpsError(
+        "failed-precondition",
+        "Deine Online-Zahlung kann gerade nicht geprüft werden. Bitte versuche es etwas später nochmals.",
+      );
+    }
+    return;
+  }
+  // Approved, booked within seconds: closing now would charge twice.
+  if ([...asked.values()].includes("authorized")) {
+    throw new HttpsError(
+      "failed-precondition",
+      "Deine Online-Zahlung wird gerade bestätigt. Bitte versuche es in einem Moment nochmals.",
+    );
+  }
+}
+
 async function closeExistingCheckout(
   callerUid: string | null,
   isAnonymous: boolean,
@@ -1167,8 +1204,8 @@ async function closeExistingCheckout(
       "Sign-in required to close an existing checkout",
     );
   }
-  // A terminal payment closes only on Wallee's confirmation
-  // (settleTerminalPayment), never on the client's word.
+  // A terminal or online payment closes only on Wallee's confirmation
+  // (settleVisit), never on the client's word.
   if (args.paymentMethod && PAYMENT_METHOD_INFO[args.paymentMethod].confirmsPayment) {
     throw new HttpsError(
       "invalid-argument",
@@ -1191,6 +1228,8 @@ async function closeExistingCheckout(
       resolved.ownerId ? db.collection("users").doc(resolved.ownerId) : null,
     );
   }
+
+  await settleOnlinePaymentsBeforeClose(resolved.webAttempts, args.checkoutId);
 
   const result = await db.runTransaction(async (tx) => {
     const checkoutDoc = await tx.get(checkoutRef);
@@ -1270,9 +1309,10 @@ async function closeExistingCheckout(
       modifiedBy: callerUid,
       modifiedAt: FieldValue.serverTimestamp(),
       billRef,
-      // Terminal attempts die with the close: money that still arrives for
-      // one is a double charge (settleTerminalPayment alerts on it).
+      // Terminal and online attempts die with the close: money that still
+      // arrives for one is a double charge (the settlement alerts on it).
       terminalAttempts: FieldValue.delete(),
+      webAttempts: FieldValue.delete(),
     });
     if (billingAddressToSave && checkout.userId) {
       tx.update(checkout.userId, { billingAddress: billingAddressToSave });

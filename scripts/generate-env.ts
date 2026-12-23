@@ -152,10 +152,11 @@ const FUNCTIONS_PAYMENT: VarMapping[] = [
   { envVar: "RAISENOW_PAYLINK_SOLUTION_ID", jsonPath: "web.raisenowPaylinkSolutionId" },
   { envVar: "PAYMENT_METHODS_KIOSK", jsonPath: "web.paymentMethodsKiosk" },
   { envVar: "PAYMENT_METHODS_WEB", jsonPath: "web.paymentMethodsWeb" },
-  // Wallee terminal (ADR-0051). Space, user and terminal are shared by
-  // staging and prod; the reference prefix ("P"/"S") tells their payments
-  // apart. Any empty value switches the integration off. The auth key is
-  // the WALLEE_AUTH_KEY secret.
+  // Wallee (ADR-0051, ADR-0056). Environments may share a space; the
+  // reference prefix ("P"/"S") tells their payments apart, and "P" makes the
+  // server refuse simulated online payments. An empty terminal id switches
+  // off the terminal only, any other empty value Wallee altogether. The
+  // auth key is the WALLEE_AUTH_KEY secret.
   { envVar: "WALLEE_SPACE_ID", jsonPath: "wallee.spaceId" },
   { envVar: "WALLEE_USER_ID", jsonPath: "wallee.userId" },
   { envVar: "WALLEE_TERMINAL_ID", jsonPath: "wallee.terminalId" },
@@ -274,6 +275,10 @@ const TEST_FIXTURE_OVERRIDES: Record<string, string> = {
   WALLEE_AUTH_KEY: "ci-test-wallee-key",
   EDOOBOX_API_KEY: "ci-test-edoobox-key",
   EDOOBOX_API_SECRET: "ci-test-edoobox-secret",
+  // Online payment is off by default, so the apps are tested without it. The
+  // server accepts it for online-payment.spec.ts, which switches it on in the
+  // page (Wallee is faked, payments/wallee_fake.ts).
+  PAYMENT_METHODS_WEB: "rechnung,monthly,raisenow,wallee_web",
   // The emulator serves edoobox from Firestore (courses/edoobox_fake.ts).
   EDOOBOX_API_BASE_URL: "emulator-fake",
 };
@@ -359,9 +364,11 @@ function generateEnvContent(
     for (const { envVar, jsonPath } of section.vars) {
       const value =
         envVar in overrides ? overrides[envVar] : resolveValue(config, jsonPath);
-      // A typo in a payment-method list must fail here, before a deploy,
-      // not hide a payment tab (web) or reject every ack (functions).
-      if (envVar.includes("PAYMENT_METHODS_")) parsePaymentMethodList(value);
+      // A mistake in a payment-method list must fail here, before a deploy,
+      // not hide a payment button (web) or refuse every close (functions).
+      if (envVar.includes("PAYMENT_METHODS_")) {
+        parsePaymentMethodList(value, envVar.endsWith("_KIOSK") ? "kiosk" : "web");
+      }
       lines.push(`${envVar}=${value}`);
     }
     lines.push("");

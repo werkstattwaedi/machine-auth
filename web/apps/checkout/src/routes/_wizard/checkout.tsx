@@ -8,6 +8,7 @@ import {
   useNavigate,
 } from "@tanstack/react-router"
 import {
+  PAYMENT_METHOD_INFO,
   PAYMENT_TERMINAL_FEATURE,
   enabledPaymentMethods,
   type PaymentMethod,
@@ -18,6 +19,7 @@ import { StepCheckout } from "@/components/checkout/step-checkout"
 import { useWizardContext } from "@/components/checkout/wizard-context"
 import { PaymentConfirmation } from "@/components/checkout/payment-confirmation"
 import { AmberBox } from "@/components/checkout/terminal-payment-panel"
+import { WebPaymentResult } from "@/components/checkout/web-payment-result"
 import { CheckoutFinishBar } from "@/components/checkout/checkout-finish-bar"
 import { useIsPhone } from "@/components/checkout/use-is-phone"
 import { useShownEmail } from "@/components/checkout/use-shown-email"
@@ -43,6 +45,9 @@ function CheckoutRoute() {
   // Bezahlen names where the document goes; a badge session without a code
   // sees that address masked (ACC-10, #668).
   const shownEmail = useShownEmail()
+  if (ctx.webPayment && ctx.webPaymentShown) {
+    return <WebPaymentResult payment={ctx.webPayment} />
+  }
   if (ctx.terminal?.phase === "approved") {
     return (
       <TerminalDone
@@ -112,8 +117,12 @@ function CheckoutOpen() {
   // would arm nothing.
   const hasTerminal =
     bridge.features.includes(PAYMENT_TERMINAL_FEATURE) && !!bridge.terminalPay
-  const offered = configured.filter((m) => m !== "wallee_terminal" || hasTerminal)
-  // The footer has room for two: the invoice and paying now (#833).
+  const offered = configured.filter(
+    (m) =>
+      (m !== "wallee_terminal" || hasTerminal) &&
+      (!PAYMENT_METHOD_INFO[m].ownDeviceOnly || ctx.ownDevice),
+  )
+  // The footer: the invoice, and paying now (#833).
   const methods: PaymentMethod[] = offered.length > 0 ? paymentSlots(offered) : ["rechnung"]
 
   const commit = async (choice: PaymentChoice) => {
@@ -173,6 +182,9 @@ function CheckoutOpen() {
       terminal={ctx.terminal}
       onStartTerminal={() => void ctx.startTerminalPayment()}
       onAbortTerminal={ctx.abortTerminalPayment}
+      onStartOnline={() => void ctx.startWebPayment()}
+      startingOnline={ctx.webPayment?.phase === "starting"}
+      onlineReady={ctx.webPaymentReady}
       onBack={() =>
         navigate({ to: "/visit", search: ctx.kiosk ? { kiosk: "" } : {} })
       }

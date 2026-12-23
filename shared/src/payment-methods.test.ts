@@ -26,6 +26,7 @@ describe("isPaidDuringCheckout", () => {
   it("is true for the methods paid on the spot", () => {
     expect(isPaidDuringCheckout("raisenow")).toBe(true)
     expect(isPaidDuringCheckout("wallee_terminal")).toBe(true)
+    expect(isPaidDuringCheckout("wallee_web")).toBe(true)
     expect(isPaidDuringCheckout("rechnung")).toBe(false)
     expect(isPaidDuringCheckout("monthly")).toBe(false)
     expect(isPaidDuringCheckout(null)).toBe(false)
@@ -34,21 +35,33 @@ describe("isPaidDuringCheckout", () => {
 
 describe("parsePaymentMethodList", () => {
   it("falls back to the defaults when unset or empty", () => {
-    expect(parsePaymentMethodList(undefined)).toEqual(["rechnung", "monthly", "raisenow"])
-    expect(parsePaymentMethodList("")).toEqual(["rechnung", "monthly", "raisenow"])
-    expect(parsePaymentMethodList(" , ")).toEqual(["rechnung", "monthly", "raisenow"])
+    expect(parsePaymentMethodList(undefined, "web")).toEqual(["rechnung", "monthly", "raisenow"])
+    expect(parsePaymentMethodList("", "kiosk")).toEqual(["rechnung", "monthly", "raisenow"])
+    expect(parsePaymentMethodList(" , ", "web")).toEqual(["rechnung", "monthly", "raisenow"])
   })
 
   it("keeps the configured order and drops duplicates", () => {
-    expect(parsePaymentMethodList(" raisenow, rechnung ,raisenow")).toEqual([
+    expect(parsePaymentMethodList(" raisenow, rechnung ,raisenow", "web")).toEqual([
       "raisenow",
       "rechnung",
     ])
   })
 
   it("throws on unknown ids, including the legacy twint", () => {
-    expect(() => parsePaymentMethodList("rechnung,bitcoin")).toThrow(/bitcoin/)
-    expect(() => parsePaymentMethodList("twint")).toThrow(/twint/)
+    expect(() => parsePaymentMethodList("rechnung,bitcoin", "web")).toThrow(/bitcoin/)
+    expect(() => parsePaymentMethodList("twint", "web")).toThrow(/twint/)
+  })
+
+  it("never lets the kiosk offer online payment", () => {
+    expect(parsePaymentMethodList("wallee_web,rechnung", "web")).toEqual([
+      "wallee_web",
+      "rechnung",
+    ])
+    expect(() => parsePaymentMethodList("wallee_web,rechnung", "kiosk")).toThrow(/kiosk/)
+  })
+
+  it("leaves online payment off until it is configured", () => {
+    expect(parsePaymentMethodList("", "web")).not.toContain("wallee_web")
   })
 })
 

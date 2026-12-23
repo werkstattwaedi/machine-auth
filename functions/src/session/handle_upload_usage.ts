@@ -15,20 +15,20 @@ import {
 } from "firebase-admin/firestore";
 import {
   defaultOwnerUsageType,
-  deriveVisitUsageType,
-  machineUsageBlocked,
-  personUsageType,
   usageGroupsOf,
-  type UsageType,
 } from "@oww/shared";
 import type {
   MachineEntity,
   CatalogEntity,
   CheckoutEntity,
-  CheckoutPersonEntity,
   UserEntity,
   DiscountLevel,
 } from "../types/firestore_entities.js";
+import {
+  addMachineTime,
+  billableHours,
+  ownerSwitchForMachineTime,
+} from "../checkout/machine_time.js";
 import { resolveVerifiedMembership } from "../membership/verified_membership.js";
 
 /**
@@ -368,24 +368,7 @@ async function accumulateForUser(
     // along; opening a checkout for no time would bill a visit fee.
     if (unlinkedDocs.length === 0) return null;
 
-    let totalHours = 0;
-    for (const usageDoc of unlinkedDocs) {
-      const data = usageDoc.data();
-      // Prefer the frozen billableSeconds (in-use time for activity-tracked
-      // machines). Legacy docs predate the field → fall back to wall-clock.
-      let billableSeconds: number;
-      if (typeof data.billableSeconds === "number") {
-        billableSeconds = data.billableSeconds;
-      } else {
-        const startTime = (data.startTime as Timestamp).toMillis();
-        const endTime = (data.endTime as Timestamp).toMillis();
-        billableSeconds = (endTime - startTime) / 1000;
-      }
-      totalHours += billableSeconds / (60 * 60);
-    }
-    // Round to 2 decimal places
-    totalHours = Math.round(totalHours * 100) / 100;
-    const totalPrice = Math.round(totalHours * unitPrice * 100) / 100;
+    const totalHours = billableHours(unlinkedDocs);
 
     // --- writes ---
     const now = Timestamp.now();
@@ -415,41 +398,25 @@ async function accumulateForUser(
         modifiedAt: now,
       });
     }
-
-    const itemRef = existingItem?.ref ?? checkoutRef.collection("items").doc();
-    if (existingItem) {
-      // Add previously linked hours to the new unlinked hours
-      const existingHours = existingItem.data().quantity ?? 0;
-      const combinedHours = Math.round((existingHours + totalHours) * 100) / 100;
-      tx.update(itemRef, {
-        quantity: combinedHours,
-        totalPrice: Math.round(combinedHours * unitPrice * 100) / 100,
-      });
-    } else {
-      tx.set(itemRef, {
+    const { itemId, totalPrice } = addMachineTime(tx, {
+      checkoutRef,
+      existingRow: existingItem,
+      row: {
         workshop,
         description: catalogData.name,
-        origin: "nfc",
-        // NFC usage is always machine usage (issue #105).
-        type: "machine",
         catalogId: catalogRef,
         variantId,
         pricingModel,
-        created: now,
-        quantity: totalHours,
         unitPrice,
-        totalPrice,
-      });
-    }
-
-    for (const usageDoc of unlinkedDocs) {
-      tx.update(usageDoc.ref, { checkoutItemRef: itemRef });
-    }
+      },
+      hours: totalHours,
+      sessions: unlinkedDocs,
+    });
     return {
       checkoutId: checkoutRef.id,
       createdCheckout: !existing,
       switchedTo: ownerSwitch?.usageType ?? null,
-      itemId: itemRef.id,
+      itemId,
       totalHours,
       totalPrice,
     };
@@ -466,40 +433,4 @@ async function accumulateForUser(
     });
   }
   logger.info("Accumulated usage into checkout", { userId, ...result });
-}
-
-/**
- * Machine time on a visit where nobody else works in the workshop means the
- * owner did (CHK-40, ADR-0050): when every person is on Begleitung / nur
- * Materialbezug, the owner line moves to `ownerUsageType` — Reguläre
- * Nutzung, for a volunteer Freiwilligengruppe (ADR-0053) — and the stored
- * visit type follows (which also ends a purchase-only checkout, CHK-9). With
- * anyone on another type the owner keeps Begleitung — a parent whose badge
- * runs the machines for their kid (#799); machine time is billed in full
- * either way, since that person makes the visit regular. Owner-only types
- * (volunteering/intern) and other persons stay as they are. Returns the
- * update, or null when nothing changes. Persons without their own type
- * (pre-#605) get the one they read as today, so moving the checkout's type
- * doesn't silently move theirs. Pure.
- */
-export function ownerSwitchForMachineTime(
-  checkout: Pick<CheckoutEntity, "userId" | "persons" | "usageType">,
-  ownerUsageType: UsageType = "regular",
-): { persons: CheckoutPersonEntity[]; usageType: UsageType } | null {
-  const ownerId = checkout.userId?.id ?? null;
-  if (!ownerId) return null;
-  const fallback = (checkout.usageType ?? "regular") as UsageType;
-  const persons = checkout.persons ?? [];
-  const isOwner = (p: CheckoutPersonEntity) => p.userRef?.id === ownerId;
-  const owner = persons.find(isOwner);
-  if (!owner || !machineUsageBlocked(persons, true, fallback)) return null;
-
-  const next = persons.map((p) => ({
-    ...p,
-    usageType: isOwner(p) ? ownerUsageType : personUsageType(p, fallback),
-  }));
-  const usageType = deriveVisitUsageType(
-    next.map((p) => ({ usageType: p.usageType, isOwner: isOwner(p) })),
-  );
-  return { persons: next, usageType };
 }

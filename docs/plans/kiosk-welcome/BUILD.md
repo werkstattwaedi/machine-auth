@@ -16,7 +16,7 @@ built-in texts) plus this table. Change it only together with everyone using it.
 | What | Contract |
 |---|---|
 | `verifyTagCheckout` answer | gains `greeting: KioskGreeting \| null`, present only when the tap lands on the greeting screen |
-| `billingCall` `cancelVisit` | `{ checkoutId }` → `{ cancelled: true }`; refusals `failed-precondition` with `details.reason`: `not-open`, `has-costs`, `machine-running`, `payment-pending` |
+| `billingCall` `cancelVisit` | `{ checkoutId }` → `{ cancelled: true }`; refusals `failed-precondition` with `details.reason`: `not-open`, `has-costs`, `machine-running`, `payment-pending`, `online-payment-pending` |
 | `catalogCall` `saveGreetingRule` | `{ id?: string, rule: GreetingRule }` → `{ id }` |
 | `catalogCall` `deleteGreetingRule` | `{ id }` → `{ id }` |
 | `catalogCall` `saveGreetingIllustration` | `{ id?: string, name: string, svg?: string, tint?: string }` (no `svg` = rename) → `{ id }`; refusals `invalid-argument` with a German message that names the reason |

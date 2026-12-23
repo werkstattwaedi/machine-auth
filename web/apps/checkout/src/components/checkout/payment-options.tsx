@@ -74,20 +74,35 @@ interface PaymentFooterButtonsProps {
   choices: PaymentChoice[]
   onChoose: (choice: PaymentChoice) => void
   disabled?: boolean
+  /** The one that is on its way, shown with a spinner. */
+  busyChoice?: PaymentChoice | null
+  /** One that can't be chosen yet while the others can. */
+  waitingChoice?: PaymentChoice | null
 }
 
 /**
  * Step 3's payment buttons, in the sticky footer so the next step is always
  * in view (#833): one per slot (`paymentSlots`), or "Abschliessen" for a
- * CHF 0 visit. They only lead to step 4; nothing is committed here. All one
- * height, the pay buttons one width; stacked full width on a phone.
+ * CHF 0 visit. They only lead to step 4 — or, paying online, to Wallee's
+ * page; nothing is committed here. All one height, the pay buttons one width;
+ * stacked full width on a phone.
  */
-export function PaymentFooterButtons({ choices, onChoose, disabled }: PaymentFooterButtonsProps) {
+export function PaymentFooterButtons({
+  choices,
+  onChoose,
+  disabled,
+  busyChoice = null,
+  waitingChoice = null,
+}: PaymentFooterButtonsProps) {
   return (
     <div
       role="group"
       aria-label="Bezahlen"
-      className="flex flex-col sm:flex-row gap-2 sm:gap-3 min-w-0 flex-1 sm:flex-none"
+      className={cn(
+        "flex flex-col sm:flex-row gap-2 sm:gap-3 min-w-0 flex-1",
+        // Three don't fit in one row on a tablet.
+        choices.length > 2 ? "sm:flex-wrap sm:justify-end" : "sm:flex-none",
+      )}
     >
       {choices.map((choice) => {
         const ui = PAYMENT_CHOICE_UI[choice]
@@ -97,7 +112,8 @@ export function PaymentFooterButtons({ choices, onChoose, disabled }: PaymentFoo
           <button
             key={choice}
             type="button"
-            disabled={disabled}
+            disabled={disabled || choice === waitingChoice}
+            aria-busy={choice === busyChoice || undefined}
             onClick={() => onChoose(choice)}
             data-testid={`payment-option-${choice}`}
             className={cn(
@@ -108,7 +124,9 @@ export function PaymentFooterButtons({ choices, onChoose, disabled }: PaymentFoo
                 : "bg-cog-teal hover:bg-cog-teal-dark",
             )}
           >
-            {twint ? (
+            {choice === busyChoice ? (
+              <Loader2 className="h-5 w-5 shrink-0 animate-spin" />
+            ) : twint ? (
               <img src={TWINT_LOGO_URL} alt="" className="h-[26px] w-auto shrink-0" />
             ) : (
               choice !== "free" && <span className="shrink-0 [&_svg]:h-5 [&_svg]:w-5">{ui.icon}</span>
@@ -136,7 +154,8 @@ export function PaymentFrame({
   footer,
   children,
 }: {
-  amount: number
+  /** Null while it isn't known yet (back from Wallee's page). */
+  amount: number | null
   free: boolean
   /** A row below the content, right-aligned (the confirmation's PDF). */
   footer?: ReactNode
@@ -153,9 +172,11 @@ export function PaymentFrame({
         </span>
         <div className="text-right">
           <span className="font-heading font-bold text-2xl tabular-nums">
-            {formatCHF(amount)}
+            {amount !== null && formatCHF(amount)}
           </span>
-          <span className="block text-xs text-muted-foreground">keine MWST.</span>
+          {amount !== null && (
+            <span className="block text-xs text-muted-foreground">keine MWST.</span>
+          )}
         </div>
       </div>
       <div className="px-5 sm:px-6 py-5 sm:py-6">{children}</div>

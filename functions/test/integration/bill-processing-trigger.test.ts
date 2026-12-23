@@ -1709,6 +1709,12 @@ describe("bill processing triggers (Integration)", () => {
       };
       expect(isCommittedAtClose(base), "unconfirmed").to.equal(false);
       expect(isCommittedAtClose(acked), "user-acked at close").to.equal(true);
+      for (const source of ["terminal", "online"] as const) {
+        expect(
+          isCommittedAtClose({ ...acked, paymentMethodConfirmationSource: source }),
+          `confirmed by Wallee (${source})`,
+        ).to.equal(true);
+      }
       expect(isCommittedAtClose({ ...base, kind: "beleg" }), "Beleg at close").to.equal(true);
       expect(
         isCommittedAtClose({ ...base, kind: "beleg", aggregatedIntoBillRef: db.doc("bills/agg") }),

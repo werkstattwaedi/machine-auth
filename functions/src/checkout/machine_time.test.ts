@@ -7,7 +7,7 @@
 
 import { expect } from "chai";
 import { DocumentReference } from "firebase-admin/firestore";
-import { ownerSwitchForMachineTime } from "./handle_upload_usage";
+import { ownerSwitchForMachineTime } from "./machine_time";
 import type { CheckoutPersonEntity } from "../types/firestore_entities";
 
 function ref(id: string): DocumentReference {

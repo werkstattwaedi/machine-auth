@@ -217,6 +217,32 @@ describe("cleanupAbandonedCheckouts (Integration)", () => {
     expect(await authUserExists("anon-expired")).to.be.false;
   });
 
+  it("keeps a guest's cart and session while an online payment may still arrive", async () => {
+    await seedAnonUser("anon-paying", ANON_USER_RETENTION_HOURS + 1);
+    await seedCheckout("co-paying", {
+      status: "open",
+      ageHours: ANON_USER_RETENTION_HOURS + 0.1,
+      userId: null,
+      firebaseUid: "anon-paying",
+    });
+    const attempt = (ageHours: number) => ({
+      "webAttempts.1": {
+        transactionId: 1,
+        createdAt: Timestamp.fromMillis(Date.now() - ageHours * HOUR_MS),
+      },
+    });
+    const ref = getFirestore().doc("checkouts/co-paying");
+    await ref.update(attempt(1));
+    const kept = await runCleanupAbandonedCheckouts();
+    expect(kept).to.include({ deletedUsers: 0, deletedCheckoutCount: 0 });
+    expect(await checkoutExists("co-paying")).to.be.true;
+    expect(await authUserExists("anon-paying")).to.be.true;
+
+    // Long over at Wallee: the cart holds personal data and goes.
+    await ref.update(attempt(8 * 24));
+    expect(await runCleanupAbandonedCheckouts()).to.include({ deletedUsers: 1, deletedCheckoutCount: 1 });
+  });
+
   it("does NOT delete authenticated checkouts regardless of age", async () => {
     // The exact bug surfaced by issue #318: the old time-based reaper
     // nuked a signed-in user's open cart after 24h, losing their work.

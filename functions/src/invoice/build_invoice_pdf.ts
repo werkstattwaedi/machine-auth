@@ -72,17 +72,21 @@ const PAID_VIA_LABELS: Record<PaidVia, string> = {
   ebanking: " via E-Banking",
   free: "",
   wallee_terminal: "",
+  wallee_web: "",
 };
 
 /**
- * The paid notice's heading. A terminal payment names what the person paid
+ * The paid notice's heading. A Wallee payment names what the person paid
  * with ("Bezahlt mit Visa"), as Wallee reports it; "Karte/TWINT" would leave
  * them guessing which.
  */
 function paidHeading(data: InvoiceData, paidDate: string): string {
-  if (data.paidVia === "wallee_terminal") {
-    return data.terminalPaymentBrand
-      ? `Bezahlt mit ${data.terminalPaymentBrand} am ${paidDate}`
+  if (data.paidVia === "wallee_terminal" || data.paidVia === "wallee_web") {
+    if (data.terminalPaymentBrand) {
+      return `Bezahlt mit ${data.terminalPaymentBrand} am ${paidDate}`;
+    }
+    return data.paidVia === "wallee_web"
+      ? `Online bezahlt am ${paidDate}`
       : `Am Zahlterminal bezahlt am ${paidDate}`;
   }
   const viaLabel = data.paidVia ? PAID_VIA_LABELS[data.paidVia] ?? "" : "";

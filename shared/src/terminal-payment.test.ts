@@ -44,11 +44,11 @@ describe("chfToRappen", () => {
   })
 })
 
-describe("wallee_terminal", () => {
-  it("is the only method that confirms its payment", () => {
+describe("confirmsPayment", () => {
+  it("holds for the Wallee methods only", () => {
     const confirming = Object.entries(PAYMENT_METHOD_INFO)
       .filter(([, info]) => info.confirmsPayment)
       .map(([id]) => id)
-    expect(confirming).toEqual(["wallee_terminal"])
+    expect(confirming).toEqual(["wallee_terminal", "wallee_web"])
   })
 })

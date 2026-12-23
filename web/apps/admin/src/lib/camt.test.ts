@@ -248,6 +248,23 @@ describe("matchStatement", () => {
     expect(result.alreadyPaid).toHaveLength(1)
     expect(result.alreadyPaid[0].bill.id).toBe("b2")
   })
+
+  it("calls a bill paid twice only when Wallee confirmed the other payment", () => {
+    const { entries } = parseCamt053(CAMT)
+    const match = (paidVia: MatchableBill["paidVia"]) => {
+      const bill = { id: "b1", referenceNumber: 100042, amount: 84, paid: true, paidVia }
+      const { alreadyPaid, paidTwice, matched } = matchStatement(entries, [bill])
+      expect(matched).toHaveLength(0)
+      return [alreadyPaid.length, paidTwice.length]
+    }
+    expect(match("wallee_web")).toEqual([0, 1])
+    expect(match("wallee_terminal")).toEqual([0, 1])
+    // Admins pick these by hand, so a difference may be a wrong pick.
+    expect(match("ebanking")).toEqual([1, 0])
+    expect(match("raisenow")).toEqual([1, 0])
+    // From before the channel was stored.
+    expect(match(null)).toEqual([1, 0])
+  })
 })
 
 // Valid SCOR ref for payload "000000007" (functions pad to 9 digits).

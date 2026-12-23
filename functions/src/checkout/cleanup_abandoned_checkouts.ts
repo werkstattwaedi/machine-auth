@@ -34,6 +34,11 @@
  *     principal created it — bills point at it and the 3-year retention
  *     (ADR-0038) owns its lifecycle.
  *
+ * A cart its guest started to pay online within the last days (ADR-0056)
+ * keeps both itself and its principal until a later run: its money may
+ * still arrive, and with the principal gone nothing would find the cart
+ * again.
+ *
  * Incident 2026-09: the job matched kiosk sessions as anonymous and
  * deleted every checkout they created, including closed, billed ones
  * (37 of the 75 checkouts referenced by prod bills). Both invariants
@@ -48,6 +53,8 @@ import * as logger from "firebase-functions/logger";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { getFirestore } from "firebase-admin/firestore";
 import { getAuth, UserRecord } from "firebase-admin/auth";
+import { recentWebAttempts } from "../invoice/web_settlement";
+import type { StoredWebAttempt } from "../types/firestore_entities";
 
 /**
  * Throwaway auth principals idle for longer than this expire and have
@@ -99,31 +106,38 @@ function lastSignInMs(user: UserRecord): number | null {
   return Number.isFinite(ms) ? ms : null;
 }
 
+/** True iff the guest may still be paying for the cart online. */
+export function hasRecentOnlinePayment(
+  data: FirebaseFirestore.DocumentData,
+  now: Date,
+): boolean {
+  const attempts = data.webAttempts as Record<string, StoredWebAttempt> | undefined;
+  return Object.keys(recentWebAttempts(attempts, now.getTime())).length > 0;
+}
+
 /**
  * Delete the abandoned carts stamped with the supplied Firebase Auth
  * UID. Returns the deleted checkout doc IDs plus the number of records
  * that were stamped by the same principal but kept (closed, billed or
- * user-owned) — surfaced in the run log so a regression is visible.
+ * user-owned) — surfaced in the run log so a regression is visible. Null,
+ * and nothing deleted, while one of the carts may still be paid online.
  */
 async function deleteAbandonedCartsForFirebaseUid(
   uid: string,
-): Promise<{ deletedIds: string[]; keptCount: number }> {
+  now: Date,
+): Promise<{ deletedIds: string[]; keptCount: number } | null> {
   const db = getFirestore();
   const snap = await db
     .collection("checkouts")
     .where("firebaseUid", "==", uid)
     .get();
-  const deletedIds: string[] = [];
-  let keptCount = 0;
-  for (const doc of snap.docs) {
-    if (!isAbandonedCart(doc.data())) {
-      keptCount += 1;
-      continue;
-    }
-    await db.recursiveDelete(doc.ref);
-    deletedIds.push(doc.id);
-  }
-  return { deletedIds, keptCount };
+  const carts = snap.docs.filter((doc) => isAbandonedCart(doc.data()));
+  if (carts.some((doc) => hasRecentOnlinePayment(doc.data(), now))) return null;
+  for (const doc of carts) await db.recursiveDelete(doc.ref);
+  return {
+    deletedIds: carts.map((doc) => doc.id),
+    keptCount: snap.size - carts.length,
+  };
 }
 
 /**
@@ -171,8 +185,9 @@ export async function runCleanupAbandonedCheckouts(
       // unreferenced) auth user around for the next run — which will
       // re-discover it and retry. The opposite ordering would orphan
       // carts with no principal to ever re-discover them.
-      const { deletedIds, keptCount } =
-        await deleteAbandonedCartsForFirebaseUid(user.uid);
+      const reaped = await deleteAbandonedCartsForFirebaseUid(user.uid, now);
+      if (!reaped) continue;
+      const { deletedIds, keptCount } = reaped;
       deletedCheckoutIds.push(...deletedIds);
       keptCheckoutCount += keptCount;
 

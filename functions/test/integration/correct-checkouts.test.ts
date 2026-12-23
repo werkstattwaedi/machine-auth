@@ -330,6 +330,23 @@ describe("correctCheckouts (Integration, ADR-0042)", () => {
         /Sammelrechnung .* bereits bezahlt/,
       );
     });
+
+    it("waits while the bill or its Sammelrechnung may be being paid online", async () => {
+      await seedSammelrechnung();
+      const openPage = (createdAt: Timestamp) => ({
+        webAttempts: {
+          "1": { reference: "r", amount: 25, transactionId: 1, createdAt, preparedBy: "u-member" },
+        },
+      });
+      const cancel = () =>
+        correctCheckoutsHandler(request({ reason: "Falsch", corrections: [{ checkoutId: "co-a" }] }));
+      await getFirestore().doc("bills/sammel").update(openPage(Timestamp.now()));
+      await expectFailedPrecondition(cancel(), /gerade online bezahlt/);
+      await getFirestore()
+        .doc("bills/sammel")
+        .update(openPage(Timestamp.fromMillis(Date.now() - 2 * 60 * 60 * 1000)));
+      await cancel();
+    });
   });
 
   describe("pure cancellation", () => {

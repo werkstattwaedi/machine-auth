@@ -4,7 +4,7 @@
 /**
  * @fileoverview The Wallee terminal path (ADR-0051) against the Firestore
  * emulator: `prepareTerminalPayment` prices an attempt on the open
- * checkout, `settleTerminalPayment` closes it from Wallee's confirmation,
+ * checkout, `settleTransaction` closes it from Wallee's confirmation,
  * the webhook and the nightly reconcile feed it. Wallee itself is a fake
  * (`setWalleeApiForTest`); the shapes come from the A35 spike.
  */
@@ -48,7 +48,7 @@ import {
   alertUnconfirmedApprovals,
   prepareTerminalPaymentHandler,
   reportTerminalApprovalHandler,
-  settleTerminalPayment,
+  settleTransaction,
   type PrepareTerminalPaymentResponse,
 } from "../../src/invoice/terminal_payment";
 import { closeCheckoutAndGetPaymentHandler } from "../../src/invoice/close_checkout_and_get_payment";
@@ -103,6 +103,15 @@ class FakeWallee implements WalleeApi {
       ["AUTHORIZED", "COMPLETED", "FULFILL"].includes(t.state),
     );
   }
+  async searchPaidWebTransactions(): Promise<WalleeTransaction[]> {
+    return [];
+  }
+  async createWebTransaction(): Promise<WalleeTransaction> {
+    throw new Error("not a web payment test");
+  }
+  async getPaymentPageUrl(): Promise<string> {
+    throw new Error("not a web payment test");
+  }
   async getCustomerReceiptText(): Promise<string | null> {
     this.receiptCalls++;
     if (this.receiptFails) throw new Error("receipt unavailable");
@@ -125,6 +134,7 @@ class FakeWallee implements WalleeApi {
       merchantReference: reference,
       userInterfaceType: "TERMINAL",
       terminalId: 300,
+      authorizationEnvironment: "PRODUCTION",
       paymentBrand: "Mastercard",
       ...extra,
     });
@@ -214,6 +224,15 @@ async function prepare(checkoutId: string, tip = 0): Promise<PrepareTerminalPaym
 
 async function report(checkoutId: string, attempt: number, uid: string | null = OWNER) {
   return reportTerminalApprovalHandler(request({ checkoutId, attempt }, uid) as never);
+}
+
+/** As the webhook does it: read the transaction, then settle it. */
+async function settleTerminalPayment(id: number, source: "webhook" | "reconcile") {
+  return settleTransaction(
+    await wallee.getTransaction(id),
+    source,
+    walleeModule.walleeConfig()!,
+  );
 }
 
 async function checkout(id: string): Promise<CheckoutEntity> {
@@ -669,7 +688,10 @@ describe("Wallee terminal payment (Integration)", () => {
         ...extra,
       });
 
-      async function settleAndExpectAsPriced(): Promise<void> {
+      const openVisits = async () =>
+        (await getFirestore().collection("checkouts").where("status", "==", "open").get()).docs;
+
+      async function settleAndExpectAsPriced(alerts = ["9001_checkout-changed"]): Promise<void> {
         expect(await settleTerminalPayment(9001, "webhook")).to.equal("settled");
         const co = await checkout("co1");
         expect(co.status).to.equal("closed");
@@ -681,7 +703,7 @@ describe("Wallee terminal payment (Integration)", () => {
         // Seen again by the reconcile: still one alert.
         expect(await settleTerminalPayment(9001, "reconcile")).to.equal("already-settled");
         const markers = await alertMarkers();
-        expect(markers.map((m) => m.id)).to.deep.equal(["9001_checkout-changed"]);
+        expect(markers.map((m) => m.id)).to.deep.equal(alerts);
       }
 
       it("books what was priced when an item was added", async () => {
@@ -689,7 +711,33 @@ describe("Wallee terminal payment (Integration)", () => {
         const { reference } = await prepare("co1");
         await itemsCol().doc("i1").set(item("Leim", 1, 4));
         wallee.pay(9001, reference, 25);
+        // The item waits on the person's next visit; nothing to follow up.
+        await settleAndExpectAsPriced([]);
+        const open = await openVisits();
+        expect(open).to.have.length(1);
+        expect((await open[0].ref.collection("items").get()).docs.map((d) => d.id)).to.deep.equal(["i1"]);
+      });
+
+      it("adds the item to the visit the person already has open", async () => {
+        await seedOpenCheckout("co1");
+        const { reference } = await prepare("co1");
+        await itemsCol().doc("i1").set(item("Leim", 1, 4));
+        await seedOpenCheckout("co2");
+        wallee.pay(9001, reference, 25);
+        await settleAndExpectAsPriced([]);
+        const open = await openVisits();
+        expect(open.map((d) => d.id)).to.deep.equal(["co2"]);
+        expect((await open[0].ref.collection("items").get()).docs.map((d) => d.id)).to.have.members(["i0", "i1"]);
+      });
+
+      it("opens no visit for what a guest added", async () => {
+        await seedOpenCheckout("co1");
+        const { reference } = await prepare("co1");
+        await itemsCol().doc("i1").set(item("Leim", 1, 4));
+        await getFirestore().doc("checkouts/co1").update({ userId: null });
+        wallee.pay(9001, reference, 25);
         await settleAndExpectAsPriced();
+        expect(await openVisits()).to.have.length(0);
       });
 
       it("books what was priced when a quantity changed", async () => {
@@ -719,54 +767,142 @@ describe("Wallee terminal payment (Integration)", () => {
         expect((await checkout("co1")).persons).to.have.length(1);
       });
 
-      it("leaves machine time that arrived later unbilled and reports it", async () => {
-        const db = getFirestore();
-        await seedOpenCheckout("co1");
-        // Replace the material line by a machine row holding one session
-        // (0.5 h at CHF 20 = CHF 10, so the total stays 25).
-        await itemsCol().doc("i0").set(
-          item("Brett", 1, 10, { type: "machine", origin: "nfc", quantity: 0.5, unitPrice: 20 }),
-        );
-        const rowRef = itemsCol().doc("i0");
-        const usage = (id: string) =>
-          db.collection("usage_machine").doc(id).set({
-            userId: db.collection("users").doc(OWNER),
-            machine: db.collection("machine").doc("m1"),
-            checkoutItemRef: rowRef,
-            workshop: "holz",
-          });
-        await usage("u1");
-        const { reference } = await prepare("co1");
-        expect((await checkout("co1")).terminalAttempts?.["1"]?.machineUsageIds).to.deep.equal({
-          i0: ["u1"],
+      describe("machine time that arrived later", () => {
+        const HOUR_MS = 60 * 60 * 1000;
+        const catalogRef = () => getFirestore().doc("catalog/fraese");
+        const machineRow = (quantity: number) => ({
+          ...item("Fräse", quantity, 20, { type: "machine", origin: "nfc" }),
+          catalogId: catalogRef(),
         });
-        // A session uploaded during the payment accumulates onto the row.
-        await usage("u2");
-        await rowRef.update({ quantity: 1, totalPrice: 20 });
-        wallee.pay(9001, reference, 25);
+        const usage = (id: string, minutes = 30) =>
+          getFirestore().doc(`usage_machine/${id}`).set({
+            userId: getFirestore().collection("users").doc(OWNER),
+            machine: getFirestore().doc("machine/m1"),
+            checkoutItemRef: itemsCol().doc("i0"),
+            workshop: "holz",
+            startTime: Timestamp.fromMillis(Date.now() - HOUR_MS),
+            endTime: Timestamp.now(),
+            billableSeconds: minutes * 60,
+          });
+        const rowOf = async (id: string) =>
+          (await getFirestore().doc(`usage_machine/${id}`).get()).get("checkoutItemRef");
 
-        // The CJS module object: the namespace import of it can't be spied on.
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const logger = require("firebase-functions/logger") as { warn: (...a: unknown[]) => void };
-        const warn = sinon.spy(logger, "warn");
-        try {
-          expect(await settleTerminalPayment(9001, "webhook")).to.equal("settled");
-          const alert = warn.getCalls().find((c) => c.args[0] === "terminal_checkout_changed");
-          const fields = alert?.args[1] as { changes?: { lostUsageIds?: string[] } } | undefined;
-          expect(fields?.changes?.lostUsageIds).to.deep.equal(["u2"]);
-        } finally {
-          warn.restore();
+        /** A visit priced with u1 (CHF 25); u2 arrives during the payment. */
+        async function payWithLateSession(created = Timestamp.now(), minutes = 30) {
+          await seedOpenCheckout("co1", { created });
+          await itemsCol().doc("i0").set(machineRow(0.5));
+          await usage("u1");
+          const { reference } = await prepare("co1");
+          await usage("u2", minutes);
+          await itemsCol().doc("i0").set(machineRow(0.5 + minutes / 60));
+          wallee.pay(9001, reference, 25);
         }
-        expect((await rowRef.get()).data()).to.include({ quantity: 0.5, totalPrice: 10 });
-        // Both stay linked: the late session is never picked up again by a
-        // later upload, so it can't be billed on another visit.
-        const u1 = (await db.collection("usage_machine").doc("u1").get()).data();
-        const u2 = (await db.collection("usage_machine").doc("u2").get()).data();
-        expect(u1?.checkoutItemRef?.path).to.equal(rowRef.path);
-        expect(u2?.checkoutItemRef?.path).to.equal(rowRef.path);
-        expect(u1?.notBilledReason).to.equal(undefined);
-        expect(u2?.notBilledReason).to.equal("after_verified_payment");
-        expect((await alertMarkers()).map((m) => m.id)).to.deep.equal(["9001_checkout-changed"]);
+
+        it("moves to a new visit of the same day, without a second usage fee", async () => {
+          const created = Timestamp.now();
+          await payWithLateSession(created);
+          expect(await settleTerminalPayment(9001, "webhook")).to.equal("settled");
+
+          expect((await checkout("co1")).status).to.equal("closed");
+          expect((await itemsCol().doc("i0").get()).data()).to.include({
+            quantity: 0.5,
+            totalPrice: 10,
+          });
+          expect((await rowOf("u1")).path).to.equal(itemsCol().doc("i0").path);
+
+          const row = await rowOf("u2");
+          const next = row.parent.parent;
+          expect(next.id).to.not.equal("co1");
+          expect((await row.get()).data()).to.include({
+            quantity: 0.5,
+            unitPrice: 20,
+            totalPrice: 10,
+            type: "machine",
+            origin: "nfc",
+          });
+          const visit = await checkout(next.id);
+          expect(visit.status).to.equal("open");
+          expect(visit.userId?.id).to.equal(OWNER);
+          expect(visit.workshopsVisited).to.deep.equal(["holz"]);
+          expect(visit.created.toMillis()).to.equal(created.toMillis());
+          // Nothing for a person to follow up.
+          expect(await alertMarkers()).to.be.empty;
+
+          await prepare(next.id);
+          expect((await checkout(next.id)).terminalAttempts?.["1"]?.amount).to.equal(10);
+
+          // Settling again moves nothing twice.
+          expect(await settleTerminalPayment(9001, "reconcile")).to.equal("already-settled");
+          expect((await getFirestore().collection("checkouts").get()).size).to.equal(2);
+        });
+
+        it("joins the visit already open after a terminal approval", async () => {
+          await payWithLateSession();
+          await getFirestore().doc("checkouts/co1").update({ status: "awaiting_payment" });
+          await seedOpenCheckout("co2", { workshopsVisited: ["metall"] });
+          const rows = getFirestore().collection("checkouts/co2/items");
+          await rows.doc("m").set(machineRow(1));
+          expect(await settleTerminalPayment(9001, "webhook")).to.equal("settled");
+
+          expect((await rowOf("u2")).path).to.equal(rows.doc("m").path);
+          expect((await rows.doc("m").get()).data()).to.include({ quantity: 1.5, totalPrice: 30 });
+          expect((await rows.get()).size).to.equal(2);
+          expect((await checkout("co2")).workshopsVisited).to.deep.equal(["metall", "holz"]);
+        });
+
+        it("adds up two rows of the same machine", async () => {
+          await payWithLateSession();
+          const second = itemsCol().doc("i2");
+          await second.set(machineRow(1));
+          await usage("u3", 60);
+          await getFirestore().doc("usage_machine/u3").update({ checkoutItemRef: second });
+          await getFirestore().doc("checkouts/co1").update({ status: "awaiting_payment" });
+          await seedOpenCheckout("co2");
+          const row = getFirestore().doc("checkouts/co2/items/m");
+          await row.set(machineRow(1));
+          expect(await settleTerminalPayment(9001, "webhook")).to.equal("settled");
+          expect((await row.get()).data()).to.include({ quantity: 2.5, totalPrice: 50 });
+        });
+
+        it("reports a session whose row was deleted", async () => {
+          await payWithLateSession();
+          await itemsCol().doc("i0").set(machineRow(0.5));
+          await getFirestore().doc("usage_machine/u2").update({
+            checkoutItemRef: itemsCol().doc("gone"),
+          });
+          // The CJS module object: the namespace import of it can't be spied on.
+          // eslint-disable-next-line @typescript-eslint/no-require-imports
+          const logger = require("firebase-functions/logger") as { warn: (...a: unknown[]) => void };
+          const warn = sinon.spy(logger, "warn");
+          try {
+            expect(await settleTerminalPayment(9001, "webhook")).to.equal("settled");
+            const alert = warn.getCalls().find((c) => c.args[0] === "terminal_checkout_changed");
+            const fields = alert?.args[1] as { changes?: { lostUsageIds?: string[] } } | undefined;
+            expect(fields?.changes?.lostUsageIds).to.deep.equal(["u2"]);
+          } finally {
+            warn.restore();
+          }
+        });
+
+        it("opens no visit for a session too short to cost anything", async () => {
+          await payWithLateSession(Timestamp.now(), 0.1);
+          expect(await settleTerminalPayment(9001, "webhook")).to.equal("settled");
+          expect((await rowOf("u2")).path).to.equal(itemsCol().doc("i0").path);
+          expect((await getFirestore().collection("checkouts").get()).size).to.equal(1);
+          expect(await alertMarkers()).to.be.empty;
+        });
+
+        it("takes added material along, and still reports what else changed", async () => {
+          await payWithLateSession();
+          await itemsCol().doc("i1").set(item("Leim", 1, 5));
+          await getFirestore().doc("checkouts/co1").update({ persons: [ADULT, { ...ADULT, name: "Bob" }] });
+          expect(await settleTerminalPayment(9001, "webhook")).to.equal("settled");
+          expect((await itemsCol().doc("i1").get()).exists).to.equal(false);
+          const next = (await rowOf("u2")).parent.parent;
+          expect(next.id).to.not.equal("co1");
+          expect((await next.collection("items").doc("i1").get()).get("totalPrice")).to.equal(5);
+          expect((await alertMarkers()).map((m) => m.id)).to.deep.equal(["9001_checkout-changed"]);
+        });
       });
     });
 
@@ -878,6 +1014,21 @@ describe("Wallee terminal payment (Integration)", () => {
     it("asks Wallee to retry on a transient failure", async () => {
       wallee.failReads = true;
       expect((await deliver(body(9001))).status).to.equal(500);
+    });
+
+    it("asks Wallee to retry, without an alert, on a key it can't fetch", async () => {
+      const verdict = sinon
+        .stub(wallee, "isSignatureValid")
+        .rejects(new walleeModule.WalleeKeyUnavailableError("made up"));
+      const logger = require("firebase-functions/logger") as { error: (...a: unknown[]) => void };
+      const error = sinon.stub(logger, "error");
+      try {
+        expect(await deliver(body(9001))).to.deep.equal({ status: 503, body: "retry" });
+        expect(error.called).to.equal(false);
+      } finally {
+        error.restore();
+        verdict.restore();
+      }
     });
 
     it("asks Wallee to retry when the SDK can't be set up", async () => {

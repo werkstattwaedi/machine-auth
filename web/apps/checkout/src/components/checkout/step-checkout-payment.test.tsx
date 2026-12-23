@@ -53,8 +53,16 @@ function Harness({
   onCommit = async () => {},
   onBack = () => {},
   onChoice = () => {},
+  onStartOnline,
+  startingOnline,
+  onlineReady,
+  initialTip = 0,
   shownEmail,
 }: {
+  onStartOnline?: () => void
+  startingOnline?: boolean
+  onlineReady?: boolean
+  initialTip?: number
   shownEmail?: (email: string) => string
   fee?: number
   methods?: PaymentMethod[]
@@ -62,7 +70,7 @@ function Harness({
   onBack?: () => void
   onChoice?: (choice: PaymentChoice | null) => void
 }) {
-  const [tip, setTip] = useState(0)
+  const [tip, setTip] = useState(initialTip)
   const [choice, setChoice] = useState<PaymentChoice | null>(null)
   return (
     <StepCheckout
@@ -78,6 +86,9 @@ function Harness({
       }}
       onCommit={onCommit}
       onBack={onBack}
+      onStartOnline={onStartOnline}
+      startingOnline={startingOnline}
+      onlineReady={onlineReady}
       submitting={false}
       submitError={null}
       items={[] as CheckoutItemLocal[]}
@@ -135,6 +146,46 @@ describe("StepCheckout — payment choice (#750, #833)", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Mit TWINT bezahlen/ }))
     expect(onCommit).toHaveBeenCalledWith("raisenow")
+  })
+
+  it("paying online leaves from step 3, with no step 4 and no close (ADR-0056)", () => {
+    const onStartOnline = vi.fn()
+    const onChoice = vi.fn()
+    const onCommit = vi.fn(async () => {})
+    render(
+      <Harness
+        methods={["rechnung", "wallee_web"]}
+        onStartOnline={onStartOnline}
+        onChoice={onChoice}
+        onCommit={onCommit}
+      />,
+    )
+    fireEvent.click(screen.getByTestId("payment-option-wallee_web"))
+    expect(onStartOnline).toHaveBeenCalledOnce()
+    expect(onChoice).not.toHaveBeenCalled()
+    expect(onCommit).not.toHaveBeenCalled()
+  })
+
+  it("on the way to Wallee's page nothing else can be chosen", () => {
+    render(<Harness methods={["rechnung", "wallee_web"]} startingOnline />)
+    for (const name of ["rechnung", "wallee_web"]) {
+      expect(screen.getByTestId<HTMLButtonElement>(`payment-option-${name}`).disabled).toBe(true)
+    }
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Zurück" }).disabled).toBe(true)
+  })
+
+  it("paying online waits for the visit to load, the others don't", () => {
+    render(<Harness methods={["rechnung", "wallee_web"]} onlineReady={false} />)
+    const disabled = (id: string) =>
+      screen.getByTestId<HTMLButtonElement>(`payment-option-${id}`).disabled
+    expect(disabled("wallee_web")).toBe(true)
+    expect(disabled("rechnung")).toBe(false)
+  })
+
+  it("starts from the donation a failed payment brought back", () => {
+    render(<Harness initialTip={5} />)
+    expect(screen.getByLabelText<HTMLInputElement>("Trinkgeld/Spende").value).toContain("5")
+    expect(screen.getByTestId("checkout-total").textContent).toContain("20.00")
   })
 
   it("Zurück on step 4 returns to an editable step 3 that kept the donation", () => {

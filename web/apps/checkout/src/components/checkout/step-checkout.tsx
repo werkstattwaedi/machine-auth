@@ -250,6 +250,12 @@ interface StepCheckoutProps {
   terminal?: TerminalPaymentState | null
   onStartTerminal?: () => void
   onAbortTerminal?: () => Promise<void>
+  /** Leaves for Wallee's payment page (ADR-0056). */
+  onStartOnline?: () => void
+  /** On the way there: nothing else can be chosen meanwhile. */
+  startingOnline?: boolean
+  /** The visit is loaded: paying online charges at once what is shown. */
+  onlineReady?: boolean
   submitting: boolean
   /** Inline alert after a failed submit (ADR-0025). */
   submitError?: string | null
@@ -453,6 +459,9 @@ export function StepCheckout({
   terminal = null,
   onStartTerminal,
   onAbortTerminal,
+  onStartOnline,
+  startingOnline = false,
+  onlineReady = true,
   submitting,
   submitError,
   items,
@@ -537,7 +546,9 @@ export function StepCheckout({
     personFeesNet + machineCostNet + materialCostNet + membershipCost + badgeCost
 
   // Tip is split: manual entry + optional round-up to a chosen target.
-  const [manualTip, setManualTip] = useState(0)
+  // Coming back to this page starts from the donation as it was (from Wallee's
+  // page or from another step), whichever of the two it came from.
+  const [manualTip, setManualTip] = useState(tip)
   const [roundUpEnabled, setRoundUpEnabled] = useState(false)
   const [roundUpTarget, setRoundUpTarget] = useState<number | null>(null)
 
@@ -768,6 +779,11 @@ export function StepCheckout({
         setOpenSections((prev) => new Set(prev).add("mitgliedschaft"))
         return
       }
+    }
+    // Wallee's page is the next step, there is nothing to show here first.
+    if (choice === "wallee_web") {
+      onStartOnline?.()
+      return
     }
     onPaymentChoiceChange(choice)
     // The free action is the commit itself: nothing to choose on a
@@ -1142,7 +1158,7 @@ export function StepCheckout({
               "shrink-0 gap-2 px-3.5 sm:px-4 text-sm font-bold text-cog-teal border border-cog-teal bg-white hover:bg-cog-teal-light transition-colors disabled:opacity-50",
             )}
             onClick={paymentChoice ? () => void leaveStepFour() : onBack}
-            disabled={submitting}
+            disabled={submitting || startingOnline}
           >
             <ArrowLeft className="h-4 w-4" />
             {/* On a phone the arrow alone, so the pay buttons get the width. */}
@@ -1155,7 +1171,9 @@ export function StepCheckout({
           <PaymentFooterButtons
             choices={choices}
             onChoose={handleChoose}
-            disabled={submitting || total < 0 || machinesBlocked}
+            disabled={submitting || startingOnline || total < 0 || machinesBlocked}
+            busyChoice={startingOnline ? "wallee_web" : null}
+            waitingChoice={onlineReady ? null : "wallee_web"}
           />
         )}
       </div>

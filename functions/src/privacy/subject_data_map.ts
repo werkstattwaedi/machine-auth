@@ -100,7 +100,7 @@ export const SUBJECT_DATA_MAP: SubjectDataEntry[] = [
   },
   {
     collection: "checkouts",
-    piiFields: ["persons[].name", "persons[].email", "persons[].billingAddress", "notes", "firebaseUid", "cancellationReason", "cancelledBy", "terminalAttempts.*.persons[] (open checkouts only)", "walleeTransactionId (processor reference)"],
+    piiFields: ["persons[].name", "persons[].email", "persons[].billingAddress", "notes", "firebaseUid", "cancellationReason", "cancelledBy", "terminalAttempts.*.persons[] (open checkouts only)", "webAttempts.*.persons[] (open checkouts only)", "walleeTransactionId (processor reference)"],
     legalBasis: "Contract (billing); DSG Art. 31(2)(e) for derived statistics",
     retention: `${RETENTION_YEARS} years after closedAt (cancelled by the person while open: created)`,
     trim: {
@@ -123,7 +123,7 @@ export const SUBJECT_DATA_MAP: SubjectDataEntry[] = [
   },
   {
     collection: "bills",
-    piiFields: ["userId", "referenceNumber (person-linkable)", "storagePath", "cancellationReason", "correctionReason", "walleeTransactionId (processor reference)", "walleeReceiptText (masked card number)"],
+    piiFields: ["userId", "referenceNumber (person-linkable)", "storagePath", "cancellationReason", "correctionReason", "walleeTransactionId (processor reference)", "walleeReceiptText (masked card number)", "webAttempts.*.preparedBy", "webAttempts.*.transactionId (processor reference)"],
 
     legalBasis: "Contract (billing); OR Art. 958f for the PDF archive",
     retention: `${RETENTION_YEARS} years after paidAt (unpaid: created); PDF 10 years escrowed`,

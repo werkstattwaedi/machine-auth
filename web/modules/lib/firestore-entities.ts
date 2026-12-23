@@ -235,7 +235,7 @@ export interface UsageMachineDoc extends AuditFields {
   /** Billed time, frozen at upload; absent on legacy records. Read via `billedSecondsOf`. */
   billableSeconds?: number
   checkoutItemRef?: DocumentReference<CheckoutItemDoc> | null
-  /** Linked but never billed (BIL-42): arrived after a verified payment priced the checkout. */
+  /** Old records only: never billed, as it arrived after a verified payment priced the checkout. */
   notBilledReason?: "after_verified_payment"
   workshop?: string
 }
@@ -389,6 +389,22 @@ export interface CheckoutDoc extends AuditFields {
       persons?: CheckoutDoc["persons"]
     }
   > | null
+  /**
+   * Priced online attempts by number (ADR-0056), function-written. How a
+   * payment stands is `checkWebPayment`'s answer; from here only the amount
+   * is read, to show it until that answer is in.
+   */
+  webAttempts?: Record<
+    string,
+    {
+      amount: number
+      reference: string
+      transactionId: number | null
+      createdAt: Timestamp
+      openedAt?: Timestamp
+    }
+  >
+  webAttemptCount?: number
   cancelledAt?: Timestamp | null
   cancelledBy?: string | null
   cancellationReason?: string | null
@@ -478,7 +494,7 @@ export interface BillDoc extends AuditFields {
   pdfGeneratedAt?: Timestamp | null
   emailSentAt?: Timestamp | null
   paymentMethodConfirmationTime?: Timestamp | null
-  paymentMethodConfirmationSource?: "user" | "auto" | "terminal" | null
+  paymentMethodConfirmationSource?: "user" | "auto" | "terminal" | "online" | null
   walleeTransactionId?: number | null
   walleeReceiptText?: string | null
   // The committed payment method and the document (ADR-0052). Missing on
@@ -688,6 +704,15 @@ export interface GreetingRuleDoc extends GreetingRule, AuditFields {}
 
 /** Doc at `greeting_illustrations/{id}` (#872), written like the rules. */
 export interface GreetingIllustrationDoc extends GreetingIllustration, AuditFields {}
+
+/**
+ * Doc at `config/paymentImport`, function-written: up to when bank
+ * statements are imported. Only older bills can be paid online
+ * (`billOnlinePayability`). Absent before the first import.
+ */
+export interface PaymentImportDoc {
+  reconciledUntil?: Timestamp
+}
 
 export type ConfigDoc =
   | PricingConfigDoc

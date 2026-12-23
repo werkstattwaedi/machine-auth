@@ -6,7 +6,7 @@
  * `PaymentMethod` from `@oww/shared` with its button in the step 3 footer,
  * its instruction and commit button on step 4, and its confirmation.
  * Which methods a customer is offered is decided by `enabledPaymentMethods`
- * (client type + membership) and narrowed to the footer's two slots by
+ * (client type + membership) and narrowed to the footer's slots by
  * `paymentSlots` — adding an integration means one shared table entry, one
  * entry below and its place in a slot.
  */
@@ -172,6 +172,23 @@ export const PAYMENT_CHOICE_UI: Record<PaymentChoice, PaymentChoiceUi> = {
         </>
       ) : null,
   },
+  // Paid on Wallee's page (ADR-0056), straight from step 3: there is no
+  // step 4 to commit on. Only the server's word makes it "Bezahlt"; like at
+  // the terminal, the settlement mails the Quittung.
+  wallee_web: {
+    icon: <CreditCard className="h-5 w-5" strokeWidth={1.6} />,
+    title: PAYMENT_METHOD_INFO.wallee_web.label,
+    actionLabel: "Online bezahlen",
+    instruction: () => null,
+    commitLabel: "Online bezahlen",
+    doneStatus: "Bezahlt",
+    doneBox: ({ email }) =>
+      email ? (
+        <>
+          Die Quittung kommt per E-Mail an <strong>{email}</strong>.
+        </>
+      ) : null,
+  },
   // Not the check mark: the status line next to it already shows one.
   free: {
     icon: <PartyPopper className="h-5 w-5" strokeWidth={1.6} />,
@@ -198,16 +215,24 @@ export const PAYMENT_CHOICE_UI: Record<PaymentChoice, PaymentChoiceUi> = {
 }
 
 /**
- * The footer's two slots (#833), in screen order: the invoice — the
+ * The footer's slots (#833), in screen order: the invoice — the
  * Sammelrechnung where it is offered (members, BIL-4), so a member no longer
- * gets a single QR-Rechnung — and paying now — the terminal where the kiosk
- * drives one, the RaiseNow paylink otherwise. Either slot is left out when
- * none of its methods is offered.
+ * gets a single QR-Rechnung — and paying now: the terminal where the kiosk
+ * drives one, online payment on a person's own device. A slot is left out
+ * when none of its methods is offered.
+ *
+ * RaiseNow stays next to online payment for as long as both are configured:
+ * Wallee's page may take cards before it takes TWINT, and then RaiseNow is
+ * the only way to pay by TWINT (ADR-0056). Not next to the terminal, which
+ * takes both.
  */
 export function paymentSlots(offered: readonly PaymentMethod[]): PaymentMethod[] {
   const pick = (...candidates: PaymentMethod[]) =>
     candidates.find((m) => offered.includes(m))
-  return [pick("monthly", "rechnung"), pick("wallee_terminal", "raisenow")].filter(
+  const payNow = pick("wallee_terminal")
+    ? [pick("wallee_terminal")]
+    : [pick("raisenow"), pick("wallee_web")]
+  return [pick("monthly", "rechnung"), ...payNow].filter(
     (m): m is PaymentMethod => m !== undefined,
   )
 }

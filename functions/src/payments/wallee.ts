@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * Wallee integration for the payment terminal at the kiosk (payment method
- * "wallee_terminal", ADR-0051).
+ * Wallee integration: the payment terminal at the kiosk ("wallee_terminal",
+ * ADR-0051) and Wallee's payment page on a person's own device
+ * ("wallee_web", ADR-0056).
  *
- * The kiosk drives the A35 over LTI and never reports a result to us; the
- * Wallee backend is the source of truth. Everything here reads it: the
- * webhook and the nightly reconcile re-read a transaction, check it and
- * hand it to `settleTerminalPayment`.
+ * The Wallee backend is the source of truth for both: the terminal's own
+ * result and the return from the payment page prove nothing. The settlement
+ * re-reads a transaction here before it books anything. Terminal
+ * transactions come into being at the terminal; online ones we create.
  *
  * The official `wallee` SDK is ~15 MB and loads every service on
  * `require`, so it is imported lazily inside the Wallee code paths — other
@@ -18,13 +19,15 @@
 
 import * as logger from "firebase-functions/logger";
 import { defineSecret, defineString } from "firebase-functions/params";
-import type { TerminalReferenceEnv } from "@oww/shared";
+import { parseWebPaymentReference, type TerminalReferenceEnv } from "@oww/shared";
+import type { TransactionCreate } from "wallee";
+import { firestoreFakeWallee, isWalleeFakeActive } from "./wallee_fake";
 
 /** Application user's authentication key (base64), per project. */
 export const walleeAuthKey = defineSecret("WALLEE_AUTH_KEY");
 
-// The space, user and terminal are shared by staging and prod (one A35);
-// empty values switch the integration off (`isWalleeConfigured`).
+// Staging and prod may share them (one A35). An empty space or user switches
+// the whole integration off, an empty terminal only the terminal.
 const walleeSpaceId = defineString("WALLEE_SPACE_ID", { default: "" });
 const walleeUserId = defineString("WALLEE_USER_ID", { default: "" });
 /**
@@ -32,7 +35,7 @@ const walleeUserId = defineString("WALLEE_USER_ID", { default: "" });
  * EP2 terminal id the terminal reports over LTI.
  */
 const walleeTerminalId = defineString("WALLEE_TERMINAL_ID", { default: "" });
-/** "P" or "S": this environment's letter in terminal references. */
+/** "P" or "S": this environment's letter in payment references. */
 const walleeReferencePrefix = defineString("WALLEE_REFERENCE_PREFIX", { default: "" });
 
 /** Webhook listener entity id of `Transaction` in Wallee's API. */
@@ -50,6 +53,21 @@ export const WALLEE_PAID_STATES: ReadonlySet<string> = new Set([
   "FULFILL",
 ]);
 
+/**
+ * States in which an online payment counts as paid: the money is captured.
+ * AUTHORIZED isn't enough here, unlike at the terminal — we ask for
+ * immediate completion, so it lasts only seconds, and until then Wallee may
+ * still void it.
+ */
+export const WALLEE_WEB_PAID_STATES: ReadonlySet<string> = new Set(["COMPLETED", "FULFILL"]);
+
+/** Final states without money: a new attempt needs a new transaction. */
+export const WALLEE_UNPAID_FINAL_STATES: ReadonlySet<string> = new Set([
+  "FAILED",
+  "VOIDED",
+  "DECLINE",
+]);
+
 /** The fields of a Wallee transaction the settlement reads. */
 export interface WalleeTransaction {
   id: number;
@@ -61,8 +79,26 @@ export interface WalleeTransaction {
   merchantReference: string | null;
   userInterfaceType: string | null;
   terminalId: number | null;
+  /**
+   * "PRODUCTION" or "TEST" (simulated money); null until authorized.
+   * Wallee's `environment` field says LIVE for simulated payments too, so
+   * it is left out on purpose.
+   */
+  authorizationEnvironment: string | null;
   /** What the person paid with ("Visa", "Mastercard", "TWINT"), if Wallee says. */
   paymentBrand: string | null;
+}
+
+/** An online payment to create on Wallee's side. */
+export interface NewWebTransaction {
+  /** `formatWebPaymentReference`; its letter decides test or real money. */
+  reference: string;
+  /** CHF. */
+  amount: number;
+  /** The one line shown on the payment page: no name, no list of purchases. */
+  lineItemName: string;
+  /** Absolute address for success and failure alike; the page asks us. */
+  returnUrl: string;
 }
 
 export interface WalleeListener {
@@ -76,9 +112,18 @@ export interface WalleeApi {
   getTransaction(id: number): Promise<WalleeTransaction>;
   /** Terminal transactions authorized since `since` that are in a paid state. */
   searchPaidTerminalTransactions(since: Date): Promise<WalleeTransaction[]>;
+  /** Payment page transactions authorized since `since` that are paid. */
+  searchPaidWebTransactions(since: Date): Promise<WalleeTransaction[]>;
+  /** Creates an online payment; nobody can pay it before its page is opened. */
+  createWebTransaction(transaction: NewWebTransaction): Promise<WalleeTransaction>;
+  /** Address of the payment page; an unfinished payment continues there. */
+  getPaymentPageUrl(transactionId: number): Promise<string>;
   /** The "Kunde" receipt text (40 columns, LF line ends), or null if none. */
   getCustomerReceiptText(transactionId: number): Promise<string | null>;
-  /** Checks a webhook's `x-signature` header over the raw body. */
+  /**
+   * Checks a webhook's `x-signature` header over the raw body. Rejects with
+   * `WalleeKeyUnavailableError` when the key it names can't be fetched.
+   */
   isSignatureValid(signatureHeader: string, rawBody: string): Promise<boolean>;
   listWebhookListeners(): Promise<WalleeListener[]>;
 }
@@ -86,20 +131,22 @@ export interface WalleeApi {
 export interface WalleeConfig {
   spaceId: number;
   userId: number;
-  terminalId: number;
+  /** Null: no terminal here, only online payment. */
+  terminalId: number | null;
   referenceEnv: TerminalReferenceEnv;
 }
 
 /**
- * Null while any part of the configuration is missing — the terminal is
- * then offered nowhere and the webhook acknowledges without acting.
+ * Null while a part every Wallee payment needs is missing — nothing is then
+ * offered and the webhook acknowledges without acting. The terminal
+ * additionally needs `terminalId`.
  */
 export function walleeConfig(): WalleeConfig | null {
   const spaceId = Number(walleeSpaceId.value());
   const userId = Number(walleeUserId.value());
-  const terminalId = Number(walleeTerminalId.value());
+  const terminalId = Number(walleeTerminalId.value()) || null;
   const prefix = walleeReferencePrefix.value().trim();
-  if (!spaceId || !userId || !terminalId) return null;
+  if (!spaceId || !userId) return null;
   if (prefix !== "P" && prefix !== "S") {
     if (prefix) logger.error(`WALLEE_REFERENCE_PREFIX must be "P" or "S", got "${prefix}"`);
     return null;
@@ -124,6 +171,8 @@ let sdkApi: { key: string; api: WalleeApi } | null = null;
 /** The API for the current configuration. Throws when it's incomplete. */
 export async function walleeApi(): Promise<WalleeApi> {
   if (testApi) return testApi;
+  // Nothing an emulator does may reach the real Wallee, whatever its config.
+  if (isWalleeFakeActive()) return firestoreFakeWallee();
   const config = walleeConfig();
   if (!config) throw new Error("Wallee is not configured");
   const authKey = walleeAuthKey.value();
@@ -145,6 +194,31 @@ async function createSdkApi(config: WalleeConfig, authKey: string): Promise<Wall
   const space = config.spaceId;
   const expand = new Set(TRANSACTION_EXPAND);
 
+  /** Paid transactions since `since`, oldest first. */
+  async function searchPaid(
+    userInterfaceType: "TERMINAL" | "PAYMENT_PAGE",
+    paidStates: ReadonlySet<string>,
+    since: Date,
+  ): Promise<WalleeTransaction[]> {
+    const query = paidTransactionsQuery(userInterfaceType, paidStates, since);
+    const found: WalleeTransaction[] = [];
+    // The window is a few days of one workshop: a handful of pages at most.
+    for (let offset = 0; offset < 2000; offset += 100) {
+      const page = await transactions.getPaymentTransactionsSearch({
+        space,
+        query,
+        limit: 100,
+        offset,
+        order: "authorizedOn:ASC",
+        expand,
+      });
+      const data = page.data ?? [];
+      found.push(...data.map(toWalleeTransaction));
+      if (data.length < 100) break;
+    }
+    return found;
+  }
+
   return {
     async getTransaction(id) {
       return toWalleeTransaction(
@@ -152,25 +226,22 @@ async function createSdkApi(config: WalleeConfig, authKey: string): Promise<Wall
       );
     },
     async searchPaidTerminalTransactions(since) {
-      const states = [...WALLEE_PAID_STATES].map((s) => `state:${s}`).join(" OR ");
-      const query =
-        `userInterfaceType:TERMINAL authorizedOn:>="${since.toISOString()}" (${states})`;
-      const found: WalleeTransaction[] = [];
-      // The window is a few days of one kiosk: a handful of pages at most.
-      for (let offset = 0; offset < 2000; offset += 100) {
-        const page = await transactions.getPaymentTransactionsSearch({
+      return searchPaid("TERMINAL", WALLEE_PAID_STATES, since);
+    },
+    async searchPaidWebTransactions(since) {
+      return searchPaid("PAYMENT_PAGE", WALLEE_WEB_PAID_STATES, since);
+    },
+    async createWebTransaction(transaction) {
+      return toWalleeTransaction(
+        await transactions.postPaymentTransactions({
           space,
-          query,
-          limit: 100,
-          offset,
-          order: "authorizedOn:ASC",
+          transactionCreate: webTransactionCreate(transaction, config.referenceEnv),
           expand,
-        });
-        const data = page.data ?? [];
-        found.push(...data.map(toWalleeTransaction));
-        if (data.length < 100) break;
-      }
-      return found;
+        }),
+      );
+    },
+    async getPaymentPageUrl(transactionId) {
+      return transactions.getPaymentTransactionsIdPaymentPageUrl({ id: transactionId, space });
     },
     async getCustomerReceiptText(transactionId) {
       const res = await transactions.getPaymentTransactionsIdTerminalReceipts({
@@ -182,7 +253,11 @@ async function createSdkApi(config: WalleeConfig, authKey: string): Promise<Wall
       return customerReceiptText(res.data ?? []);
     },
     async isSignatureValid(signatureHeader, rawBody) {
-      return keys.isContentValid(signatureHeader, rawBody);
+      try {
+        return await keys.isContentValid(signatureHeader, rawBody);
+      } catch (err) {
+        return judgeSignatureError(err);
+      }
     },
     async listWebhookListeners() {
       const res = await listeners.getWebhooksListenersSearch({ space, limit: 100 });
@@ -192,6 +267,83 @@ async function createSdkApi(config: WalleeConfig, authKey: string): Promise<Wall
         state: (l.state as string | undefined) ?? null,
       }));
     },
+  };
+}
+
+/**
+ * The key a webhook's signature names can't be fetched: made up, Wallee is
+ * down, or it refuses our own auth key. The SDK doesn't tell these apart, so
+ * it is no alert; a bad auth key fails the nightly reconcile, which is.
+ */
+export class WalleeKeyUnavailableError extends Error {}
+
+/** `SdkExceptionErrorCodes` that say the signature itself is no good. */
+const BAD_SIGNATURE_CODES: ReadonlySet<unknown> = new Set([
+  "invalid_webhook_header",
+  "invalid_content_signature",
+  "signature_verification_failure",
+]);
+
+/**
+ * The SDK throws for a signature it can't read, which the sender alone
+ * decides: that is an invalid one, not a failure of ours. Exported for unit
+ * tests.
+ */
+export function judgeSignatureError(err: unknown): false {
+  const code = (err as { code?: unknown } | null)?.code;
+  if (BAD_SIGNATURE_CODES.has(code)) return false;
+  if (code === "unknown_public_key") throw new WalleeKeyUnavailableError((err as Error).message);
+  throw err;
+}
+
+/** Wallee's search syntax. Exported for unit tests. */
+export function paidTransactionsQuery(
+  userInterfaceType: "TERMINAL" | "PAYMENT_PAGE",
+  paidStates: ReadonlySet<string>,
+  since: Date,
+): string {
+  const states = [...paidStates].map((s) => `state:${s}`).join(" OR ");
+  return (
+    `userInterfaceType:${userInterfaceType} ` +
+    `authorizedOn:>="${since.toISOString()}" (${states})`
+  );
+}
+
+/**
+ * The request that creates an online payment. Only production may take real
+ * money and it must never take simulated money, so the strategy is forced
+ * either way instead of left to the space's configuration. Refuses a
+ * reference of another environment. Exported for unit tests.
+ */
+export function webTransactionCreate(
+  { reference, amount, lineItemName, returnUrl }: NewWebTransaction,
+  env: TerminalReferenceEnv,
+): TransactionCreate {
+  if (parseWebPaymentReference(reference)?.env !== env) {
+    throw new Error(`not a web payment reference of this environment: ${reference}`);
+  }
+  return {
+    currency: "CHF",
+    language: "de-CH",
+    merchantReference: reference,
+    // One line, because the lines must add up to the amount to the Rappen
+    // and Wallee needs to know nothing about the visit.
+    lineItems: [
+      {
+        uniqueId: "1",
+        name: lineItemName,
+        quantity: 1,
+        amountIncludingTax: amount,
+        type: "PRODUCT",
+      },
+    ],
+    successUrl: returnUrl,
+    failedUrl: returnUrl,
+    completionBehavior: "COMPLETE_IMMEDIATELY",
+    // We mail the Quittung ourselves.
+    emailsDisabled: true,
+    environmentSelectionStrategy:
+      env === "P" ? "FORCE_PRODUCTION_ENVIRONMENT" : "FORCE_TEST_ENVIRONMENT",
   };
 }
 
@@ -272,6 +424,7 @@ export function toWalleeTransaction(raw: unknown): WalleeTransaction {
     merchantReference?: string;
     userInterfaceType?: string;
     terminal?: { id?: number };
+    authorizationEnvironment?: string;
     paymentConnectorConfiguration?: {
       connector?: { paymentMethodBrand?: { name?: Record<string, string> } };
       paymentMethodConfiguration?: { name?: string };
@@ -288,6 +441,7 @@ export function toWalleeTransaction(raw: unknown): WalleeTransaction {
     merchantReference: t.merchantReference ?? null,
     userInterfaceType: t.userInterfaceType ?? null,
     terminalId: typeof t.terminal?.id === "number" ? t.terminal.id : null,
+    authorizationEnvironment: t.authorizationEnvironment ?? null,
     paymentBrand:
       localized(connectorConfig?.connector?.paymentMethodBrand?.name) ??
       methodName(connectorConfig?.paymentMethodConfiguration?.name),

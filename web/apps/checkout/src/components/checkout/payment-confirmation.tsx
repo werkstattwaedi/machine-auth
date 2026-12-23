@@ -44,12 +44,14 @@ const NO_RECIPIENT_STATUS = "Abgeschlossen"
 interface PaymentConfirmationProps {
   choice: PaymentChoice
   /** The frame's total; CHF 0 heads it "Total" instead of "Zu bezahlen". */
-  amount: number
+  amount: number | null
   /**
-   * The close's answer. Null after a terminal payment: this screen never
-   * closed anything — Wallee's confirmation does (ADR-0051).
+   * The close's answer. Null after a payment Wallee confirms, at the terminal
+   * or online: this screen never closed anything (ADR-0051, ADR-0056).
    */
   paymentData: PaymentData | null
+  /** The bill for the PDF when there is no `paymentData`. */
+  billId?: string | null
   copy: ChoiceCopyContext
   /** The person's own device: offers the PDF (BIL-15). */
   ownDevice: boolean
@@ -65,6 +67,7 @@ export function PaymentConfirmation({
   choice,
   amount,
   paymentData,
+  billId = paymentData?.billId ?? null,
   copy,
   ownDevice,
   isPhone,
@@ -85,8 +88,8 @@ export function PaymentConfirmation({
       amount={amount}
       free={amount === 0}
       footer={
-        ownDevice && paymentData ? (
-          <PdfDownloadLink choice={choice} billId={paymentData.billId} sleep={sleep} />
+        ownDevice && billId ? (
+          <PdfDownloadLink choice={choice} billId={billId} sleep={sleep} />
         ) : null
       }
     >
@@ -106,7 +109,7 @@ export function PaymentConfirmation({
         </div>
 
         {box && (
-          <div className="rounded-md border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 leading-relaxed">
+          <div className="rounded-md border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 leading-relaxed break-words">
             {box}
           </div>
         )}

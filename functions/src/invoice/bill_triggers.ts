@@ -607,12 +607,12 @@ export async function trySendEmail(billId: string): Promise<boolean> {
         AMOUNT: bill.amount.toFixed(2),
         CURRENCY: bill.currency,
         KASSE_EMAIL: kasseEmail.value(),
-        // A terminal payment names what was paid with ("Visa"), like the
-        // Quittung does (BIL-11), and only the terminal when Wallee didn't
-        // say — the Quittung's "Am Zahlterminal bezahlt".
+        // A Wallee payment names what was paid with ("Visa"), like the
+        // Quittung does (BIL-11), and only the place when Wallee didn't say.
         PAYMENT_LABEL:
           bill.walleeTransactionId != null
-            ? bill.walleePaymentBrand || "Zahlterminal"
+            ? bill.walleePaymentBrand ||
+              (bill.paidVia === "wallee_web" ? "Karte/TWINT" : "Zahlterminal")
             : paymentMethod ? PAYMENT_METHOD_INFO[paymentMethod].label : "",
         ...correctionVariables,
       }),
@@ -856,11 +856,13 @@ export function isCommittedAtClose(bill: BillEntity): boolean {
   if (source === "membership-renewal") return !!bill.paymentMethodConfirmationTime;
   if (source !== "checkout") return false;
   if (isCollectedBeleg(bill)) return !bill.aggregatedIntoBillRef;
-  // "terminal": the webhook closed the checkout on a Wallee-confirmed
-  // payment and minted the bill paid and committed in one go (ADR-0051).
+  // "terminal", "online": the settlement closed the checkout on a payment
+  // Wallee confirmed and minted the bill paid and committed in one go
+  // (ADR-0051, ADR-0056).
   return (
     bill.paymentMethodConfirmationSource === "user" ||
-    bill.paymentMethodConfirmationSource === "terminal"
+    bill.paymentMethodConfirmationSource === "terminal" ||
+    bill.paymentMethodConfirmationSource === "online"
   );
 }
 

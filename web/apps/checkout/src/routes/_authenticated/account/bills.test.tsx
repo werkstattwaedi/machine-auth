@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: MIT
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
-import { render, screen, waitFor, cleanup } from "@testing-library/react"
+import { act, render, screen, waitFor, cleanup } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { type ReactNode } from "react"
 import { FirebaseProvider, type FirebaseServices } from "@modules/lib/firebase-context"
 import { FakeFirestore } from "@modules/test/fake-firestore"
+import { Timestamp } from "firebase/firestore"
+import { paymentPage } from "@/lib/online-payment"
 
 // ── Mocks ──────────────────────────────────────────────────────────────
 
@@ -17,7 +19,16 @@ let CapturedComponent: (() => React.JSX.Element) | null = null
 vi.mock("@tanstack/react-router", () => ({
   createFileRoute: () => (opts: { component: () => React.JSX.Element }) => {
     CapturedComponent = opts.component
-    return opts
+    return { ...opts, useSearch: () => ({ paid: returnedBill }) }
+  },
+  useNavigate: () => mockNavigate,
+}))
+let returnedBill: string | undefined
+const mockNavigate = vi.fn()
+let webMethods = ["rechnung"]
+vi.mock("@/lib/payment-config", () => ({
+  get paymentMethodConfig() {
+    return { kiosk: ["rechnung"], web: webMethods }
   },
 }))
 
@@ -125,6 +136,7 @@ vi.mock("firebase/functions", () => ({
 }))
 vi.mock("@modules/lib/rpc", () => ({
   rpcCallable: () => mockCallable,
+  reportRpcError: vi.fn(),
 }))
 
 // Mock sonner
@@ -154,6 +166,148 @@ function renderBillsPage() {
 
 // ── Tests ──────────────────────────────────────────────────────────────
 
+describe("paying an open bill online (ADR-0056)", () => {
+  const openPage = vi.spyOn(paymentPage, "open").mockImplementation(() => {})
+  const openBill = (id: string, created: string, more: object = {}) =>
+    fakeDb.setDoc(fakeDb.doc("bills", id), {
+      userId: fakeDb.doc("users", "user1"),
+      checkouts: [],
+      referenceNumber: 420,
+      amount: 30,
+      currency: "CHF",
+      storagePath: null,
+      created: Timestamp.fromDate(new Date(created)),
+      paidAt: null,
+      paidVia: null,
+      paymentMethod: "rechnung",
+      ...more,
+    })
+  const answers = (status: string) => mockCallable.mockResolvedValue({ data: { status } })
+  const payButton = () => screen.findByRole("button", { name: /online bezahlen/ })
+
+  beforeEach(() => {
+    fakeDb = new FakeFirestore()
+    mockCallable.mockReset()
+    mockToastError.mockReset()
+    mockNavigate.mockReset()
+    openPage.mockClear()
+    returnedBill = undefined
+    webMethods = ["rechnung", "wallee_web"]
+    mockAuthReturn = {
+      user: { uid: "user1" },
+      userDoc: mockUserDoc,
+      userDocLoading: false,
+      loading: false,
+      sessionKind: "real",
+    }
+    fakeDb.setDoc(fakeDb.doc("config", "paymentImport"), {
+      reconciledUntil: Timestamp.fromDate(new Date("2026-12-10")),
+    })
+  })
+  afterEach(cleanup)
+
+  it("leaves for Wallee's page, once", async () => {
+    openBill("b1", "2026-12-01")
+    mockCallable.mockResolvedValue({
+      data: { status: "redirect", paymentUrl: "https://pay.example/1" },
+    })
+    renderBillsPage()
+    await userEvent.dblClick(await payButton())
+    await waitFor(() => expect(openPage).toHaveBeenCalledWith("https://pay.example/1"))
+    expect(mockCallable).toHaveBeenCalledExactlyOnceWith({ billId: "b1" })
+
+    // The browser's Back brings the page out of its cache as it was left.
+    answers("pending")
+    act(() => {
+      window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }))
+    })
+    expect(await payButton()).toBeEnabled()
+  })
+
+  it.each([
+    ["newer than the last import", "2026-12-15", "rechnung"],
+    ["maybe already paid through RaiseNow", "2026-12-01", "raisenow"],
+  ])("a bill %s can't be paid, and says why on a tap", async (_name, created, paymentMethod) => {
+    openBill("b1", created, { paymentMethod })
+    renderBillsPage()
+    const button = await payButton()
+    expect(button).toHaveAttribute("aria-disabled", "true")
+    expect(button).toHaveAccessibleDescription()
+    await userEvent.click(button)
+    expect(await screen.findByRole("tooltip")).toBeInTheDocument()
+    expect(mockCallable).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["the method is switched off", () => (webMethods = ["rechnung"])],
+    ["at the kiosk", () => (mockAuthReturn.sessionKind = "tag")],
+  ])("%s: only the status", async (_name, arrange) => {
+    arrange()
+    openBill("b1", "2026-12-01")
+    renderBillsPage()
+    expect(await screen.findByTestId("bills")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /online bezahlen/ })).toBeNull()
+  })
+
+  it("nothing to pay on paid, cancelled and collected bills", async () => {
+    openBill("paid", "2026-12-01", { paidAt: new Date(), paidVia: "wallee_web" })
+    openBill("cancelled", "2026-12-01", { cancelledAt: new Date() })
+    openBill("beleg", "2026-12-01", { paymentMethod: "monthly", document: "beleg" })
+    renderBillsPage()
+    expect(await screen.findByTestId("bills")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /online bezahlen/ })).toBeNull()
+  })
+
+  it("on return the row waits for the server, then says it is paid", async () => {
+    openBill("b1", "2026-12-01")
+    returnedBill = "b1"
+    let answer: (value: object) => void = () => {}
+    mockCallable.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    renderBillsPage()
+    expect(await screen.findByRole("status")).toBeInTheDocument()
+    expect(screen.queryByText("Bezahlt (Online)")).toBeNull()
+    expect(mockCallable).toHaveBeenCalledWith({ billId: "b1" })
+    await act(async () => answer({ data: { status: "paid" } }))
+    expect(await screen.findByText("Bezahlt (Online)")).toBeInTheDocument()
+  })
+
+  it("a failed payment can be tried again", async () => {
+    openBill("b1", "2026-12-01")
+    returnedBill = "b1"
+    answers("failed")
+    renderBillsPage()
+    // The result is said, so a reload needn't ask for it again.
+    await waitFor(() =>
+      expect(mockNavigate).toHaveBeenCalledWith({
+        to: "/account/bills",
+        search: {},
+        replace: true,
+      }),
+    )
+    expect(await payButton()).toBeEnabled()
+    expect(screen.getByRole("status")).toBeInTheDocument()
+  })
+
+  it("somebody else's bill in the address asks nothing", async () => {
+    openBill("b1", "2026-12-01")
+    returnedBill = "other"
+    renderBillsPage()
+    expect(await payButton()).toBeEnabled()
+    expect(mockCallable).not.toHaveBeenCalled()
+  })
+
+  it("a refusal is told, and the bill can be paid again", async () => {
+    openBill("b1", "2026-12-01")
+    mockCallable.mockRejectedValue(
+      Object.assign(new Error("Grund"), { code: "functions/failed-precondition" }),
+    )
+    renderBillsPage()
+    await userEvent.click(await payButton())
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("Grund"))
+    expect(await payButton()).toBeEnabled()
+  })
+})
+
 describe("Bills page", () => {
   beforeEach(() => {
     fakeDb = new FakeFirestore()
@@ -161,6 +315,9 @@ describe("Bills page", () => {
     mockToastError.mockReset()
     errorPaths.clear()
     sessionStorage.clear()
+    returnedBill = undefined
+    webMethods = ["rechnung"]
+    mockNavigate.mockReset()
     mockAuthReturn = {
       user: { uid: "user1" },
       userDoc: mockUserDoc,

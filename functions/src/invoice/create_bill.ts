@@ -49,8 +49,8 @@ export interface BillAck {
 }
 
 /**
- * A payment the provider confirmed before the bill exists (the Wallee
- * terminal, ADR-0051): the bill is born paid.
+ * A payment the provider confirmed before the bill exists (Wallee,
+ * ADR-0051 and ADR-0056): the bill is born paid.
  */
 export interface BillPaid {
   paidAt: Timestamp;
