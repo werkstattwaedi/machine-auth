@@ -57,9 +57,10 @@ one and add the person to that family" works in one go.
 | end date in the past | refused: use the status, or it would change by itself overnight |
 | person removed from a family | allowed: pays the normal price from now on |
 
-- Claude gets the rules in words from `describe_data`, and for each proposal the
-  refusals and consequences, without names. So it can correct itself and explain
-  the change before anyone opens the page.
+- `describe_data` tells Claude which fields can be changed, taken from the same
+  definition the check uses. The rules it learns by proposing: it gets the
+  refusals and consequences back at once, without names, and can correct itself
+  before anyone opens the page.
 - The person sees the same sentences on our page, with names, above the fields.
   They are ours; Claude's own explanation is shown as Claude's.
 - They are computed again on *Anwenden*. If they differ from what was shown, the
