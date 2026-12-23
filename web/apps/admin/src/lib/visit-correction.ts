@@ -142,6 +142,19 @@ function knownUsageType(t: unknown): UsageType | null {
   return USAGE_TYPES.includes(t as UsageType) ? (t as UsageType) : null
 }
 
+/**
+ * A resin print is stored as quantity 1 at the price per litre, while its total
+ * is resin plus layers. A correction bills quantity × price, so such a line gets
+ * the price that gives its stored total.
+ */
+function draftUnitPrice(
+  item: Pick<CheckoutItemDoc, "quantity" | "unitPrice" | "totalPrice">,
+): number {
+  return item.quantity > 0 && rowTotal(item) !== roundCents(item.totalPrice)
+    ? item.totalPrice / item.quantity
+    : item.unitPrice
+}
+
 export function draftFromCheckout(
   checkout: Pick<CheckoutDoc, "usageType" | "persons" | "summary"> &
     Partial<Pick<CheckoutDoc, "userId">>,
@@ -190,7 +203,7 @@ export function draftFromCheckout(
       variantId: i.variantId ?? null,
       origin: i.origin,
       quantity: i.quantity,
-      unitPrice: i.unitPrice,
+      unitPrice: draftUnitPrice(i),
     })),
     tip: checkout.summary?.tip ?? 0,
   }

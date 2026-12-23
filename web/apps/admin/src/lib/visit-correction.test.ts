@@ -78,6 +78,13 @@ describe("draftFromCheckout", () => {
     expect(d.tip).toBe(0)
   })
 
+  it("keeps the total of a resin print, which isn't quantity × price per litre", () => {
+    const print = { ...items[0], id: "sla", type: undefined, quantity: 1, unitPrice: 250, totalPrice: 6.09 }
+    const d = draftFromCheckout({ usageType: "regular", persons: [], summary: undefined }, [print])
+    expect(d.items[0].unitPrice).toBe(6.09)
+    expect(rowTotal(d.items[0])).toBe(6.09)
+  })
+
   it("falls back to regular for an unknown usage type", () => {
     const d = draftFromCheckout(
       { usageType: "membership", persons: [{ name: "A", email: "", userType: "erwachsen" }], summary: undefined },
