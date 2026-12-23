@@ -269,11 +269,14 @@ rules goes into a Claude skill, which grants no access.
   in the subject-data map.
 - Seeing names takes a click out of the chat.
 - Handles are around 60 characters long, which makes large results bulkier.
-  Hidden values are at least as long, so they only come when asked for.
+  Hidden values are at least as long, so a hidden field only comes when asked
+  for. Hidden parts of a shown field come with it.
 - Names do enter transcripts, encrypted. Whoever got both a transcript and the
   session's key, within its 7 days or from a backup, could read them.
 - A hidden value on a page is the one Claude got, unless the page's own query
-  reads it. The name of a record is always the current one.
+  reads it. The name of a record is always the current one. So after an erasure
+  such a page still shows the value until its session ends, at most 7 days. We
+  accept that: without decrypting every page, nobody can tell whose value it is.
 - Text stored in our data could try to steer Claude into proposing a wrong
   change. It can't apply one, but a person who clicks without reading can.
 - Every batch of changes takes a click outside the chat.

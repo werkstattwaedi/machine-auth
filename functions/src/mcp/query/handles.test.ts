@@ -115,6 +115,8 @@ describe("MCP handles", () => {
     ];
     expect(findSealed(`Von ${all.join(", (")}).`).map((f) => f.sealed)).to.deep.equal(all);
     expect(findSealed(`Von ${all[0]}`)[0].index).to.equal(4);
+    expect(findSealed(all.join("/")).map((f) => f.sealed)).to.deep.equal(all);
+    expect(findSealed(`PLZ/${all[3]}`).map((f) => f.sealed)).to.deep.equal([all[3]]);
     expect(findSealed(`users/kurz x${all[0]} img/${all[0]} fonts/${"A".repeat(30)}`)).to.deep.equal(
       []
     );

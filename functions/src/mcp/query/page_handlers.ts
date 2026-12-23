@@ -17,6 +17,7 @@ import {
   type AccountAccess,
 } from "../capabilities";
 import type { McpHandlers, McpQueryMethod } from "../types";
+import { ToolInputError } from "./errors";
 import { PageQueryError, openPage, pageContent } from "./pages";
 import { loadPersonQuery, preparePersonQuery, type PersonQuery } from "./person_query";
 import { runQuery } from "./read";
@@ -27,6 +28,14 @@ function expired(): HttpsError {
   return pageError("not-found", "Dieser Link ist abgelaufen oder ungültig.", "expired");
 }
 
+/** A deploy has changed the fields since. */
+function outdated(what: string): HttpsError {
+  return new HttpsError(
+    "failed-precondition",
+    `Diese ${what} passt nicht mehr zu den Daten. Lass Claude sie neu erstellen.`
+  );
+}
+
 function checkFor(access: AccountAccess): AccessCheck {
   return (capability, touched) => requirePageCapability(access, capability, touched);
 }
@@ -34,7 +43,12 @@ function checkFor(access: AccountAccess): AccessCheck {
 async function queryPage(query: PersonQuery, access: AccountAccess): Promise<McpQueryPage> {
   const check = checkFor(access);
   const person = query.filledWith ?? undefined;
-  const prepared = preparePersonQuery(query, query.session, person);
+  let prepared;
+  try {
+    prepared = preparePersonQuery(query, query.session, person);
+  } catch (err) {
+    throw err instanceof ToolInputError ? outdated("Abfrage") : err;
+  }
   check(prepared.spec.capability, prepared.touched);
   // The page also shows whom one can pick.
   check("people.read", [{ collection: "users", ids: person ? [person.id] : "any" }]);
@@ -114,11 +128,7 @@ export const mcpQueryHandlers: McpHandlers<McpQueryMethod> = {
     try {
       content = await pageContent(page, check);
     } catch (err) {
-      if (!(err instanceof PageQueryError)) throw err;
-      throw new HttpsError(
-        "failed-precondition",
-        "Diese Seite passt nicht mehr zu den Daten. Lass Claude sie neu erstellen."
-      );
+      throw err instanceof PageQueryError ? outdated("Seite") : err;
     }
     return {
       pageId: page.id,

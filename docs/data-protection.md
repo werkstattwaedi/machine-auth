@@ -64,15 +64,18 @@ erasure**. So:
   other deleted document (see Residuals).
 - Real names appear only on pages of our own web app at the MCP address, to an
   admin signed in with Google.
-- A page Claude wrote stores its text and its queries, not the data: that is
-  read with the viewer's rights each time it is opened. The page runs in a
+- A page Claude wrote stores its text and its queries. The rows are not stored:
+  they are read with the viewer's rights each time it is opened. The exception
+  is a hidden value Claude copied into the text itself; it is stored there
+  encrypted and shown as it was. The page runs in a
   sandbox that blocks network access as far as a browser can. The admin can send
   Claude a selection from it, which holds handles only. ADR-0055 names the gaps
   that a script written for them could still use.
 - An erasure request deletes the connections of the person and every stored
   query in which they were picked. Handles in old transcripts then lead
   nowhere. Their name in another admin's transcript stays encrypted until that
-  session's key is deleted, at most 7 days later.
+  session's key is deleted, at most 7 days later. For as long, a page whose
+  text holds such a value still shows it to admins; we accept that.
 - **Rule for admins:** don't type names or contact data into the chat. If it
   happened, delete the chat in Claude; our tools can't.
 

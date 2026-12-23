@@ -83,10 +83,12 @@ describe("frameDocument", () => {
   it("leaves out what could reach another server", () => {
     const html =
       "<html><head><link rel=prerender href=//x><meta http-equiv=refresh content=1><base href=//x>" +
+      '<script type="SpeculationRules">{"prerender":[{"urls":["//x"]}]}</script>' +
       "</head><body><template><link rel=preconnect href=//x></template><p>x</p>" +
       "<iframe></iframe><object></object></body></html>"
     const result = frameDocument({ ...PAGE, html }, new Map())
     expect(result).toContain("<template></template><p>x</p></body>")
+    expect(result).not.toContain("//x")
     // Our own runtime names some of them.
     const markup = result.replace(/<script.*?<\/script>/s, "")
     expect(markup.match(/<(link|meta|base|iframe|object)\b/g)).toEqual(["<meta"])
@@ -118,6 +120,12 @@ describe("selectionFrom", () => {
     ["nothing", undefined],
   ])("refuses %s", (_what, handles) => {
     expect(select(handles)).toBeNull()
+  })
+
+  it("refuses a hidden value, which is no record", () => {
+    const hidden = "hidden_EEEEEEEEEEEEEEEEEEEEEEEE"
+    const message = { type: "oww:select", handles: [hidden] }
+    expect(selectionFrom(message, new Map([[hidden, "Muster"]]))).toBeNull()
   })
 
   it("refuses anything beside the list, and other messages", () => {

@@ -223,25 +223,23 @@ function tableForClaude(
 }
 
 /** For describe_data: how a field looks to Claude. */
-function describeField(rule: FieldRule): string {
+function describeType(rule: FieldRule): string {
   const list = "list" in rule && rule.list ? "list of " : "";
-  const extra = rule.extra ? "; only when asked for in `fields`" : "";
   const parts = (fields: FieldRules) =>
     Object.entries(fields)
-      .map(([name, part]) => `${name} (${describeField(part)})`)
+      .map(([name, part]) => `${name} (${describeType(part)})`)
       .join(", ");
   switch (rule.kind) {
     case "ref":
     case "id":
-      return `${list}${rule.to} handle${extra}`;
+      return `${list}${rule.to} handle`;
     case "hidden":
-      return `hidden${extra}`;
+      return "hidden";
     case "synthetic":
-      return parts(rule.fields);
     case "map":
-      return `${list}${parts(rule.fields)}${extra}`;
+      return `${list}${parts(rule.fields)}`;
     case "idMap":
-      return `object by ${rule.to} handle, each with ${parts(rule.fields)}${extra}`;
+      return `object by ${rule.to} handle, each with ${parts(rule.fields)}`;
     default: {
       const type = {
         text: "text",
@@ -249,9 +247,18 @@ function describeField(rule: FieldRule): string {
         flag: "true/false",
         date: "date",
       }[rule.type];
-      return `${list}${rule.values ? Object.keys(rule.values).join(" | ") : type}${extra}`;
+      return `${list}${rule.values ? Object.keys(rule.values).join(" | ") : type}`;
     }
   }
+}
+
+/** Parts of a field come with it, so only whole fields are "on request". */
+function describeFields(fields: FieldRules, prefix = ""): [string, string][] {
+  return Object.entries(fields).flatMap(([name, rule]): [string, string][] =>
+    rule.kind === "synthetic"
+      ? describeFields(rule.fields, `${name}.`)
+      : [[`${prefix}${name}`, `${describeType(rule)}${rule.extra ? "; on request" : ""}`]]
+  );
 }
 
 const PAGE_DESCRIPTION = `Saves an HTML page and returns a link to it: for results with real names, and for a report, table or chart. The page is written for people: in German (dates like 17.09.2026, amounts like CHF 126.50), readable on a phone. You don't get to see it.
@@ -307,7 +314,8 @@ export function registerTools(server: McpServer, { principal, config }: McpToolC
       description:
         "Lists the collections and fields that query_data and ask_for_person can use, by their " +
         "Firestore names. Call it before the first query. Hidden fields come back encrypted and " +
-        "can't be filtered or sorted by. Not every stored field is offered.",
+        'can\'t be filtered or sorted by. Fields "on request" only come when named in `fields`. ' +
+        "Not every stored field is offered.",
       inputSchema: z.object({}),
       annotations: READ_ONLY,
     },
@@ -326,9 +334,7 @@ export function registerTools(server: McpServer, { principal, config }: McpToolC
                 description,
                 fields: {
                   id: `${name} handle`,
-                  ...Object.fromEntries(
-                    Object.entries(fields).map(([field, rule]) => [field, describeField(rule)])
-                  ),
+                  ...Object.fromEntries(describeFields(fields)),
                 },
               },
             ];

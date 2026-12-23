@@ -47,14 +47,17 @@ function differences(
   prefix = ""
 ): string[] {
   const entry = entryOf(schema);
-  if (typeof entry === "string") return [];
+  // The parts have no decision if the schema doesn't write them out.
+  if (typeof entry === "string") return [`${prefix.slice(0, -1)} has no parts in the schema`];
   const known = Object.entries(entry).flatMap(([name, below]) => {
     const path = `${prefix}${name}`;
     const rule = fields[name];
     if (collectionOf(`${collection}/x/${path}/x`)) return [];
     if (omitted.includes(path)) return rule ? [`${path} is both`] : [];
     if (!rule) return [`${path} has no decision`];
-    return "fields" in rule ? differences(below, rule.fields, omitted, collection, `${path}.`) : [];
+    if ("fields" in rule) return differences(below, rule.fields, omitted, collection, `${path}.`);
+    const whole = rule.kind === "hidden" || typeof entryOf(below) === "string";
+    return whole ? [] : [`${path} has parts in the schema`];
   });
   const listed = [
     ...Object.keys(fields)
@@ -109,6 +112,16 @@ describe("MCP field lists", () => {
       const { fields, omitted } = COLLECTIONS[name];
       expect(differences(at, fields, omitted, name), name).to.deep.equal([]);
     }
+  });
+
+  it("notices a field that gets or loses parts", () => {
+    const { fields, omitted } = COLLECTIONS.checkouts;
+    const schema = entryOf(firestoreSchema().checkouts) as Record<string, Schema>;
+    const changed = { ...schema, persons: "[CheckoutPerson]", status: { name: "string" } };
+    expect(differences(changed, fields, omitted, "checkouts")).to.have.members([
+      "persons has no parts in the schema",
+      "status has parts in the schema",
+    ]);
   });
 
   it("makes nothing plain that names or describes a person", () => {

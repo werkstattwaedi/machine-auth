@@ -166,7 +166,7 @@ test.describe("Pages with real names", () => {
           title: `Offen bei ${handle}`,
           html:
             `<!doctype html><html><head><title>x</title></head><body><p id="a">Zuerst ${handle} anrufen.</p>` +
-            `<p id="c">Nachname: ${lastName}</p><p id="b"></p><script>setTimeout(()=>{b.textContent="Dann ${handle}"},50)</script></body></html>`,
+            `<p id="c">Nachname: ${lastName}/${lastName}</p><p id="b"></p><script>setTimeout(()=>{b.textContent="Dann ${handle}"},50)</script></body></html>`,
           data: OVERDUE_PAGE.data,
         }),
       )
@@ -175,7 +175,7 @@ test.describe("Pages with real names", () => {
       const claude = innerFrame(page)
       await expect(claude.locator("#a")).toHaveText(`Zuerst ${hostile} Bastler anrufen.`)
       await expect(claude.locator("#b")).toHaveText(`Dann ${hostile} Bastler`)
-      await expect(claude.locator("#c")).toHaveText("Nachname: Bastler")
+      await expect(claude.locator("#c")).toHaveText("Nachname: Bastler/Bastler")
       await expect(claude.locator("img, [data-hit]")).toHaveCount(0)
       await expect(page.getByRole("main").locator("img")).toHaveCount(0)
     } finally {

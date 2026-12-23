@@ -48,9 +48,16 @@ const RECORDS = Object.keys(COLLECTIONS)
 const ANY = `(?:${RECORDS.join("|")}|hidden_${SEALED})`;
 const WHOLE = new RegExp(`^${ANY}$`);
 
+/**
+ * Not in the middle of a word or path, but right after another one, as in
+ * `users/7k2f…/users/9x4c…`. runtime.js in the web app does the same.
+ */
+const START = "(?<![A-Za-z0-9_-])(?<!(?<![A-Za-z0-9_-]{20})/)";
+const IN_TEXT = `${START}(?:${RECORDS.join("|")})|(?<![A-Za-z0-9_-])hidden_${SEALED}`;
+
 /** Everything in a text that looks like a handle or a hidden value. */
 export function findSealed(text: string): { sealed: string; index: number }[] {
-  return [...text.matchAll(new RegExp(`(?<![A-Za-z0-9_/-])${ANY}`, "g"))].map((match) => ({
+  return [...text.matchAll(new RegExp(IN_TEXT, "g"))].map((match) => ({
     sealed: match[0],
     index: match.index,
   }));

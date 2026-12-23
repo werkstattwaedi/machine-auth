@@ -3,7 +3,7 @@
 
 /**
  * Pages by Claude (ADR-0055): its HTML and the queries the page needs. The
- * data is read when somebody opens the page and is never stored. The HTML is
+ * rows are read when somebody opens the page and are never stored. The HTML is
  * only passed on, for the sandboxed frame of the web app; nothing here reads
  * more in it than what is encrypted.
  */

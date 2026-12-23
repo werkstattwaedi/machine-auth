@@ -230,9 +230,12 @@ describe("MCP queries (integration)", function () {
         expect(data.users.fields[field], field).to.match(/^hidden/);
       }
       expect(data.users.fields).not.to.have.property("savedPersons");
-      expect(data.bills.fields._synthetic).to.contain(
-        "status (paid | open | overdue | beleg | cancelled)"
+      expect(data.bills.fields["_synthetic.status"]).to.equal(
+        "paid | open | overdue | beleg | cancelled"
       );
+      expect(data.users.fields.email).to.equal("hidden; on request");
+      // The parts of a field come with it.
+      expect(data.checkouts.fields.persons).to.contain("name (hidden)");
     });
   });
 
@@ -573,6 +576,7 @@ describe("MCP queries (integration)", function () {
         [{ fields: ["savedPersons"] }, "unknown field"],
         [{ fields: ["permissions.source"] }, "part of a list"],
         [filter("savedPersons", "not_empty"), "unknown"],
+        [filter("_synthetic", "not_empty"), "unknown"],
       ] as [Args, string][]) {
         const result = await call("query_data", { collection: "users", ...query });
         expect(result.isError, message).to.equal(true);
@@ -883,6 +887,32 @@ describe("MCP queries (integration)", function () {
         .update({ expiresAt: daysAgo(1) });
       expect(await refusal(fill(query, "member1"))).to.equal("expired");
       expect((await call("get_person_query", { query })).isError).to.equal(true);
+    });
+
+    it("takes a field that holds the plain uid", async () => {
+      await db.doc("bills/billC").update({ cancelledBy: "member1" });
+      const { query } = (
+        await call("ask_for_person", {
+          title: "Wer hat storniert?",
+          collection: "bills",
+          person_field: "cancelledBy",
+        })
+      ).data;
+      await fill(query, "member1");
+      expect((await call("get_person_query", { query })).data.rows).to.have.length(1);
+    });
+
+    it("says so when a deploy has changed the fields", async () => {
+      const { query } = (await call("ask_for_person", question)).data;
+      const definition = { personField: "id", query: { collection: "people" } };
+      await mcpCollections(db)
+        .queries.doc(query)
+        .update({ definition: JSON.stringify(definition) });
+      let code: unknown;
+      await mcpQueryHandlers
+        .mcpGetQuery(page("admin1", { queryId: query }))
+        .catch((err) => (code = err.code));
+      expect(code).to.equal("failed-precondition");
     });
 
     it("wants a field that points at a person", async () => {

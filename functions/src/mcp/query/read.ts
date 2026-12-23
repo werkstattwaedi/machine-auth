@@ -202,7 +202,7 @@ const isList = (rule: FieldRule | "id") => rule !== "id" && "list" in rule && ru
 
 function shownRule(spec: CollectionSpec, field: string, use: string): FieldRule {
   const rule = ruleAt(spec, field);
-  if (rule === "list" || !rule || rule.kind === "hidden") {
+  if (rule === "list" || !rule || rule.kind === "hidden" || rule.kind === "synthetic") {
     throw new ToolInputError(
       `Cannot ${use} by this field: it is hidden, unknown or part of a list. ` +
         "describe_data lists the fields that work."
@@ -262,6 +262,8 @@ export function prepareQuery(
   blank?: FilledBlank
 ): PreparedQuery {
   const { collection } = query;
+  // A stored query can name one that a later deploy took away.
+  if (!hasOwn(COLLECTIONS, collection)) throw new ToolInputError("Unknown collection.");
   const spec = COLLECTIONS[collection];
 
   let source: Query;
@@ -291,7 +293,9 @@ export function prepareQuery(
     const pointsAtPerson =
       rule === "id"
         ? collection === "users"
-        : typeof rule === "object" && rule.kind === "ref" && rule.to === "users";
+        : typeof rule === "object" &&
+          (rule.kind === "ref" || rule.kind === "id") &&
+          rule.to === "users";
     if (!rule || rule === "list" || !pointsAtPerson) {
       throw new ToolInputError("`person_field` must be a field that points at a person.");
     }
@@ -299,7 +303,7 @@ export function prepareQuery(
       field: blank.field,
       op: isList(rule) ? "contains" : "==",
       rule,
-      wanted: [blank.person],
+      wanted: [rule !== "id" && rule.kind === "id" ? blank.person.id : blank.person],
     });
   }
 

@@ -162,7 +162,7 @@ const ref = (
   options: { extra?: true; list?: true } = {}
 ): FieldRule => ({ kind: "ref", to, label, ...options });
 
-/** Costs a lot of text, so it only comes when asked for. */
+/** Costs a lot of text, so as a field of its own it only comes when asked for. */
 const hidden = (label: string): FieldRule => ({
   kind: "hidden",
   label,

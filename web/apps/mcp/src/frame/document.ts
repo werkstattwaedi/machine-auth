@@ -40,7 +40,11 @@ export function frameDocument(page: McpPage, labels: ReadonlyMap<string, string>
   )
   const clean = (root: ParentNode) => {
     root.querySelectorAll(BANNED).forEach((banned) => banned.remove())
-    root.querySelectorAll("script").forEach((script) => script.setAttribute("nonce", nonce))
+    root.querySelectorAll("script").forEach((script) => {
+      // Not code but addresses the browser may load ahead of a click.
+      if (/speculationrules/i.test(script.type)) script.remove()
+      else script.setAttribute("nonce", nonce)
+    })
     root.querySelectorAll("template").forEach((template) => clean(template.content))
   }
   clean(doc)
@@ -74,6 +78,7 @@ export function selectionFrom(
   const { type, handles, ...rest } = message as Record<string, unknown>
   if (type !== "oww:select" || !Array.isArray(handles) || Object.keys(rest).length > 0) return null
   if (handles.length > MCP_PAGE_LIMITS.selection) return null
-  if (!handles.every((handle) => labels.has(handle))) return null
+  // Hidden values have a label, too, but are no record one could select.
+  if (!handles.every((h) => labels.has(h) && !h.startsWith("hidden_"))) return null
   return [...new Set<string>(handles)]
 }
