@@ -110,7 +110,9 @@ function Page({ page, reload }: { page: McpPage; reload: () => void }) {
       {Object.values(page.data).some((table) => table.truncated) && (
         <p className="mb-3 text-sm font-medium">Unvollständig: Es gibt mehr Einträge.</p>
       )}
-      {sent && sent === selected && <BackToClaude>Schreib dort «fertig».</BackToClaude>}
+      {sent && sent === selected && (
+        <BackToClaude>Klick dort auf «Mit Auswahl weiterfahren» oder schreib «fertig».</BackToClaude>
+      )}
       <PageFrame page={page} labels={labels} onSelect={onSelect} />
       <div className="mt-4 space-y-1 text-sm text-muted-foreground">
         {page.sources.length > 0 && (
