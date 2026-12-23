@@ -13,7 +13,7 @@ import { Input } from "@modules/components/ui/input"
 import { Label } from "@modules/components/ui/label"
 import { Textarea } from "@modules/components/ui/textarea"
 import { cn } from "@modules/lib/utils"
-import { ActionButton, HintText } from "@/components/admin/hint"
+import { ActionButton, HintText } from "@modules/components/hint"
 import {
   SHOWN_NAME,
   SHOWN_NUMBER,

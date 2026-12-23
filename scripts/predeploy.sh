@@ -4,13 +4,13 @@
 #
 # Prepare every deployable artifact for production deploy:
 #   - functions/     install + TypeScript build
-#   - web/           install + Vite build (checkout + admin)
+#   - web/           install + Vite build (checkout + admin + mcp)
 #   - gateway        Bazel proto build, payload tarball, .env from gcloud secrets
 #   - checkout-kiosk install + electron-rebuild (native NFC bindings)
 #
 # After this completes, the following commands will succeed without any
 # additional preparation:
-#   firebase deploy                                       # functions, rules, hosting
+#   scripts/deploy/deploy.sh <staging|prod>               # functions, rules, hosting
 #   npx tsx scripts/deploy/deploy-gateway.ts --host <pi>         # gateway → Raspberry Pi
 #   (kiosk: rsync checkout-kiosk/ to kiosk box, npm install, npm start)
 #
@@ -68,7 +68,7 @@ npm run build:shared
 step "Functions: build"
 (cd functions && npm run build)
 
-step "Web: build (checkout + admin)"
+step "Web: build (checkout + admin + mcp)"
 (cd web && npm run build)
 
 step "Gateway: build payload + generate .env from gcloud secrets"
@@ -82,7 +82,7 @@ cat <<EOF
 ${GREEN}[predeploy] OK — all artifacts built.${NC}
 
 Ready to deploy:
-  firebase deploy                                          # functions + rules + hosting
+  scripts/deploy/deploy.sh <staging|prod>                  # functions + rules + hosting
   npx tsx scripts/deploy/deploy-gateway.ts --host <user@host>     # gateway → Pi
   (kiosk: push checkout-kiosk/ to kiosk machine, run npm install + npm start there)
 

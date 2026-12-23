@@ -5,6 +5,7 @@
 // bulk "als bezahlt markieren", statement import top-right. Person
 // deep-links from the person page land here with a removable chip.
 
+import { billStatus } from "@oww/shared"
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
 import { useMemo, useState } from "react"
 import { where, limit } from "firebase/firestore"
@@ -14,14 +15,14 @@ import { billsCollection, userRef } from "@modules/lib/firestore-helpers"
 import { useLookup, resolveRef } from "@modules/lib/lookup"
 import { PageLoading } from "@modules/components/page-loading"
 import { QueryError } from "@modules/components/query-error"
-import { PageHeader } from "@/components/admin/page-header"
+import { PageHeader } from "@modules/components/page-header"
 import { ActiveFilterChip } from "@/components/admin/active-filter-chip"
 import { FilterPills } from "@/components/admin/filter-pills"
 import { BulkBar } from "@/components/admin/bulk-bar"
 import { StatCards } from "@/components/admin/stat-cards"
 import { MarkPaidDialog } from "@/components/admin/mark-paid-dialog"
 import { BillStatusBadge } from "@/components/admin/bill-status-badge"
-import { billStatus, billTotals, monthStartMs } from "@/lib/bill-status"
+import { billTotals, monthStartMs } from "@/lib/bill-status"
 import { useBills } from "@/lib/use-bills"
 import {
   formatBillReference,

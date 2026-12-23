@@ -16,7 +16,7 @@ import {
 import { useFirestoreMutation } from "@modules/hooks/use-firestore-mutation"
 import { useForm } from "react-hook-form"
 import { PageLoading } from "@modules/components/page-loading"
-import { PageHeader } from "@/components/admin/page-header"
+import { PageHeader } from "@modules/components/page-header"
 import { InventoryTabs } from "@/components/admin/inventory-tabs"
 import {
   priceListFreshness,

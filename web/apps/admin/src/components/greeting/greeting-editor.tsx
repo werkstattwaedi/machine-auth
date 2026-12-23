@@ -25,8 +25,8 @@ import { Input } from "@modules/components/ui/input"
 import { Label } from "@modules/components/ui/label"
 import { cn } from "@modules/lib/utils"
 import { FilterPills } from "@/components/admin/filter-pills"
-import { ActionButton, ActionSwitch, HintText } from "@/components/admin/hint"
-import { PageHeader } from "@/components/admin/page-header"
+import { ActionButton, ActionSwitch, HintText } from "@modules/components/hint"
+import { PageHeader } from "@modules/components/page-header"
 import {
   LONG_SAMPLE_NAME,
   SAMPLE_NAME,

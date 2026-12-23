@@ -26,3 +26,14 @@ test("names every site that doesn't serve the minimum yet", () => {
   );
   assert.deepEqual(sitesBelow([{ site: "checkout", version: "2026.12.1" }], "2026.11.4"), []);
 });
+
+test("doesn't wait for a site that is optional and not set up", () => {
+  const mcp = { site: "mcp", optional: true };
+  assert.deepEqual(sitesBelow([{ ...mcp, version: undefined }], "2026.11.4"), []);
+  assert.deepEqual(sitesBelow([{ site: "admin", version: undefined }], "2026.11.4"), [
+    "admin serves (unreadable)",
+  ]);
+  for (const version of [null, "2026.11.3"]) {
+    assert.equal(sitesBelow([{ ...mcp, version }], "2026.11.4").length, 1);
+  }
+});

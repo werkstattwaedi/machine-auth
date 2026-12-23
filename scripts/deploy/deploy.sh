@@ -35,9 +35,10 @@
 #   3. functions deploy via scripts/deploy/deploy-functions.ts (packs @oww/shared,
 #      restores package.json/lockfile even on failure)
 #   4. firebase deploy --only firestore,storage   (rules + indexes)
-#   5. firebase deploy --only hosting             (predeploy hook builds web;
+#   5. firebase deploy --only hosting:…           (predeploy hook builds web;
 #      staging builds with WEB_BUILD_SCRIPT=build:staging so staging sites
-#      never ship prod-configured bundles)
+#      never ship prod-configured bundles). The "mcp" site only where
+#      web.mcpOrigin is set (ADR-0055).
 #
 # One-off deploy steps (ADR-0049, docs/deploy/): before step 3, between 3
 # and 4, and after 5 the script stops for the step files added since this
@@ -196,8 +197,29 @@ deploy_steps() {
   esac
 }
 
+# Which hosting targets an environment gets. The MCP site (ADR-0055) is left
+# out until the operations config names its address: before that the site
+# does not exist, and one missing target fails the whole hosting deploy.
+hosting_targets() {
+  local env="$1" project="$2"
+  if ! grep -q '^MCP_ORIGIN=.' "functions/.env.$project"; then
+    warn "[$env] Leaving out the MCP site: web.mcpOrigin is not set in the operations config." >&2
+    echo "hosting:checkout,hosting:admin"
+    return 0
+  fi
+  if ! node -e '
+    const targets = JSON.parse(require("fs").readFileSync(".firebaserc", "utf8")).targets ?? {};
+    process.exit(targets[process.argv[1]]?.hosting?.mcp?.length ? 0 : 1);
+  ' "$project"; then
+    fail "web.mcpOrigin is set for $env but the hosting target \"mcp\" is missing in .firebaserc — run the one-time
+  firebase hosting:sites:create ${project}-mcp --project $project     # only if the site doesn't exist
+  firebase target:apply hosting mcp ${project}-mcp --project $project" >&2
+  fi
+  echo "hosting:checkout,hosting:admin,hosting:mcp"
+}
+
 deploy_env() {
-  local env="$1" project web_build
+  local env="$1" project web_build hosting
   if [ "$env" = "prod" ]; then
     project="$PROD_PROJECT"
     web_build="build"
@@ -215,6 +237,10 @@ deploy_env() {
     step "[$env] Generating staging env files (config.staging.jsonc overlay)"
     npx tsx scripts/generate-env.ts --env staging
   fi
+
+  # Decided here, so that a missing target stops the deploy before anything
+  # went out.
+  hosting="$(hosting_targets "$env" "$project")" || exit 1
 
   # Every deploy (ADR-0049): BigQuery learns a new stats column before the
   # functions that emit it go live — the export inserts with
@@ -252,8 +278,8 @@ deploy_env() {
   step "[$env] Firestore + Storage rules/indexes → $project"
   firebase deploy --only firestore,storage --project "$project"
 
-  step "[$env] Hosting (checkout + admin) → $project"
-  WEB_BUILD_SCRIPT="$web_build" firebase deploy --only hosting --project "$project"
+  step "[$env] Hosting ($hosting) → $project"
+  WEB_BUILD_SCRIPT="$web_build" firebase deploy --only "$hosting" --project "$project"
 
   deploy_steps "$env" after-deploy "$project"
 

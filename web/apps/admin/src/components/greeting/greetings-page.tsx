@@ -3,7 +3,7 @@
 
 import type { ReactNode } from "react"
 import { Eye, Image, List, Settings } from "lucide-react"
-import { PageHeader } from "@/components/admin/page-header"
+import { PageHeader } from "@modules/components/page-header"
 import { SectionTabs, type SectionTab } from "@/components/admin/section-tabs"
 
 const TABS: readonly SectionTab[] = [

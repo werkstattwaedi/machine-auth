@@ -39,6 +39,8 @@ All deployment-specific configuration lives in a separate **operations repo**, n
 | `web/apps/checkout/.env.production` | production | Checkout Vite production build |
 | `web/apps/admin/.env.development` | local (merged) | Admin Vite dev server |
 | `web/apps/admin/.env.production` | production | Admin Vite production build |
+| `web/apps/mcp/.env.development` | local (merged) | MCP app Vite dev server (ADR-0055) |
+| `web/apps/mcp/.env.production` | production | MCP app Vite production build |
 | `maco_gateway/.env.local` | local (merged) | Local gateway config |
 | `scripts/.env` | production | Utility scripts |
 | `.firebaserc` | production | Firebase project ID |
@@ -206,6 +208,7 @@ Parameters are set in your operations repo `config.jsonc` under `functions.*` an
 |-----------|-------------|
 | `DIVERSIFICATION_SYSTEM_NAME` | System name for key diversification (e.g. `OwwMachineAuth`) |
 | `KIOSK_ELEVATION_TTL_MS` | Kiosk step-up elevation lifetime in ms (ADR-0041); `functions.kioskElevationTtlMs` in the operations config, empty/absent = 15 min |
+| `MCP_ORIGIN` | Address of the MCP server for Claude and its web app (ADR-0055), `https://…` without path; `web.mcpOrigin` in the operations config, empty/absent = switched off |
 | `WALLEE_SPACE_ID` / `WALLEE_USER_ID` | Wallee space and application user, for the payment terminal (ADR-0051) and online payment (ADR-0056); `wallee.spaceId` / `wallee.userId`. Environments may share a space. Empty switches both off |
 | `WALLEE_TERMINAL_ID` | The terminal's Wallee **backend** id (`Transaction.terminal.id`), not the EP2 terminal id it reports over LTI; `wallee.terminalId`. Empty switches off the terminal only |
 | `WALLEE_REFERENCE_PREFIX` | `P` (prod) or `S` (staging): this environment's letter in payment references, so each ignores the other's payments in a shared space; `wallee.referencePrefix`. `P` creates online payments with real money only, `S` with simulated money only. Empty switches Wallee off |
@@ -221,7 +224,7 @@ firebase functions:secrets:access
 
 ## Web App Configuration
 
-Both web apps (checkout and admin) use `VITE_*` environment variables generated from the operations repo `config.jsonc` into per-app `.env.development` (dev) and `.env.production` (prod) files by `npm run generate-env`.
+The web apps (checkout, admin and mcp) use `VITE_*` environment variables generated from the operations repo `config.jsonc` into per-app `.env.development` (dev) and `.env.production` (prod) files by `npm run generate-env`.
 
 ### Deployment Variables
 
@@ -230,6 +233,7 @@ Beyond Firebase config, the following deployment-specific variables are used:
 | Variable | Description | Example |
 |----------|-------------|---------|
 | `VITE_CHECKOUT_DOMAIN` | Checkout subdomain | `checkout.example.com` |
+| `VITE_ADMIN_DOMAIN` | Host of the admin app (`web.adminDomain`). MCP app only: where to link a Google sign-in | `admin.example.com` |
 | `VITE_FUNCTIONS_REGION` | Cloud Functions region | `europe-west6` |
 | `VITE_LOCALE` | Locale for formatting | `de-CH` |
 | `VITE_CURRENCY` | Currency code | `CHF` |
@@ -475,7 +479,7 @@ Use this checklist when setting up a new environment:
 ### Web App
 
 - [ ] Production API key restricted in Google Cloud Console
-- [ ] Both web apps built and deployed: `firebase deploy --only hosting`
+- [ ] Both web apps built and deployed: `firebase deploy --only hosting:checkout,hosting:admin`
 - [ ] First admin user created with `roles: ['admin']`
 - [ ] Custom claims set for admin user (via `syncCustomClaims` trigger)
 

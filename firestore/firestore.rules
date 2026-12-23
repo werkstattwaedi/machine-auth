@@ -699,5 +699,30 @@ service cloud.firestore {
     match /erasures/{subjectId} {
       allow read, write: if false;
     }
+
+    // MCP server for Claude (ADR-0055): token hashes, session keys,
+    // stored queries and pages. The web app reads them through callables only, so
+    // not even an admin's client may.
+    match /mcpAuthRequests/{id} {
+      allow read, write: if false;
+    }
+    match /mcpAuthCodes/{id} {
+      allow read, write: if false;
+    }
+    match /mcpGrants/{id} {
+      allow read, write: if false;
+    }
+    match /mcpTokens/{id} {
+      allow read, write: if false;
+    }
+    match /mcpSessions/{id} {
+      allow read, write: if false;
+    }
+    match /mcpQueries/{id} {
+      allow read, write: if false;
+    }
+    match /mcpPages/{id} {
+      allow read, write: if false;
+    }
   }
 }

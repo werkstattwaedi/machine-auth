@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { createFileRoute } from "@tanstack/react-router"
-import { PageHeader } from "@/components/admin/page-header"
+import { PageHeader } from "@modules/components/page-header"
 import { AuditLogPanel } from "@/components/admin/audit-log-panel"
 import { Card, CardContent } from "@modules/components/ui/card"
 

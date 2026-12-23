@@ -6,13 +6,15 @@
   "scripts": {
     "dev:checkout": "cd apps/checkout && npm run dev",
     "dev:admin": "cd apps/admin && npm run dev -- --port 5174",
-    "build": "npm --prefix apps/checkout run build && npm --prefix apps/admin run build",
-    "test": "npm --prefix apps/checkout test && npm --prefix apps/admin test",
+    "dev:mcp": "cd apps/mcp && npm run dev",
+    "build": "npm --prefix apps/checkout run build && npm --prefix apps/admin run build && npm --prefix apps/mcp run build",
+    "test": "npm --prefix apps/checkout test && npm --prefix apps/admin test && npm --prefix apps/mcp test",
     "test:integration": "cd apps/checkout && npm run test:integration",
     "test:browser": "cd apps/checkout && npm run test:browser",
-    "test:e2e": "cd apps/checkout && npm run test:e2e && cd ../admin && npm run test:e2e",
+    "test:e2e": "cd apps/checkout && npm run test:e2e && cd ../admin && npm run test:e2e && cd ../mcp && npm run test:e2e",
     "test:e2e:checkout": "cd apps/checkout && npm run test:e2e",
-    "test:e2e:admin": "cd apps/admin && npm run test:e2e"
+    "test:e2e:admin": "cd apps/admin && npm run test:e2e",
+    "test:e2e:mcp": "cd apps/mcp && npm run test:e2e"
   },
   "devDependencies": {
     "typescript": "~6.0.2"

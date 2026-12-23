@@ -19,6 +19,7 @@ This is a comprehensive IoT machine authentication system featuring secure NFC-b
 | **Functions** | `functions/` | Firebase Cloud Functions (TypeScript) |
 | **Web (Checkout)** | `web/apps/checkout/` | Public checkout app (React + Vite + shadcn/ui) |
 | **Web (Admin)** | `web/apps/admin/` | Admin dashboard (React + Vite + shadcn/ui) |
+| **Web (MCP)** | `web/apps/mcp/` | Sign-in, approval and pages for Claude, at the MCP server's address ([ADR-0055](docs/adr/0055-mcp-server-for-claude.md)) |
 | **Web (Shared)** | `web/modules/` | Shared Firebase, hooks, UI components |
 | **Shared TS** | `shared/` | `@oww/shared` — SDK-agnostic types/helpers consumed by web, functions, and the Electron kiosk. See [ADR-0027](docs/adr/0027-shared-typescript-package.md). |
 | **Checkout Kiosk** | `checkout-kiosk/` | Electron hardware bridge (NFC today; printer next per #313/#314) |
@@ -186,15 +187,16 @@ Do not redefine `*Doc` types inline — import them from
 One-command startup:
 
 ```bash
-./dev.sh    # Installs deps, builds, starts emulators + both web apps
+./dev.sh    # Installs deps, builds, starts emulators + the web apps
 ```
 
 Or manually:
 
 ```bash
-npm run dev              # Emulators + checkout + admin dev servers
+npm run dev              # Emulators + checkout + admin + MCP dev servers
 npm run dev:checkout     # Checkout dev server only
 npm run dev:admin        # Admin dev server only
+npm run dev:mcp          # MCP app dev server only
 npm run dev:gateway      # Gateway (separate terminal)
 npm run seed             # Seed emulator with test data
 ```
@@ -204,15 +206,17 @@ npm run seed             # Seed emulator with test data
 - Functions: http://localhost:5001
 - Checkout app: https://localhost:5173
 - Admin app: https://localhost:5174
+- MCP app: http://localhost:5175
 - Hosting: http://localhost:5050
 - Gateway: localhost:5000
 
 ## Web Application
 
-npm workspace with two React SPAs and shared modules (Vite + TanStack Router + shadcn/ui + Tailwind):
+npm workspace with three React SPAs and shared modules (Vite + TanStack Router + shadcn/ui + Tailwind):
 
 - `web/apps/checkout/` — Public checkout, user self-service (`@oww/checkout`)
 - `web/apps/admin/` — Admin dashboard (`@oww/admin`)
+- `web/apps/mcp/` — Pages for Claude, Google sign-in only (`@oww/mcp`)
 - `web/modules/` — Shared Firebase, hooks, UI components (`@oww/modules`)
 
 ```bash
@@ -221,6 +225,7 @@ npm install               # Installs all workspace deps
 npm run build             # Builds all workspaces
 npm run dev:checkout      # https://localhost:5173
 npm run dev:admin         # https://localhost:5174
+npm run dev:mcp           # http://localhost:5175
 ```
 
 **Key Patterns:**
@@ -254,7 +259,7 @@ stays a standalone `httpsCallable`. All functions run in `europe-west6`
 
 **Deploy:**
 ```bash
-firebase deploy --only hosting           # Both sites
+firebase deploy --only hosting:checkout,hosting:admin  # Without the MCP app (plain `hosting` also wants the MCP site, ADR-0055)
 firebase deploy --only hosting:checkout  # Checkout only
 firebase deploy --only hosting:admin     # Admin only
 ```

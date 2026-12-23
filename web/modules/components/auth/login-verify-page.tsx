@@ -32,7 +32,7 @@ export function LoginVerifyPage({
   defaultRedirect,
   signupEnabled = false,
 }: LoginVerifyPageProps) {
-  const { completeMagicLink, user, userDoc, userDocLoading, loading } = useAuth()
+  const { completeMagicLink, user, userDoc, userDocLoading, loading, pendingGoogleLink } = useAuth()
   const navigate = useNavigate()
   const [error, setError] = useState<string | null>(null)
   const [redeemed, setRedeemed] = useState(false)
@@ -74,7 +74,8 @@ export function LoginVerifyPage({
       })
       return
     }
-    navigate({ to: defaultRedirect })
+    // As on /login: the mail holds a code and this link.
+    navigate({ to: pendingGoogleLink ? "/link-account" : defaultRedirect })
   }, [
     redeemed,
     error,
@@ -83,6 +84,7 @@ export function LoginVerifyPage({
     userDoc,
     userDocLoading,
     signupEnabled,
+    pendingGoogleLink,
     navigate,
     defaultRedirect,
   ])

@@ -37,6 +37,9 @@
     "storage": {
       "port": 9299
     },
+    "hosting": {
+      "port": 5150
+    },
     "ui": {
       "enabled": false
     },

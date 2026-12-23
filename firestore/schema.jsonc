@@ -66,7 +66,9 @@
           // keys without touching items that don't need them.
           "unitPrice": { "default": "number", "member": "number | undefined" }
         }
-      ]
+      ],
+      "modifiedBy": "string | null",
+      "modifiedAt": "timestamp"
     }
   },
   "machine": {
@@ -734,6 +736,92 @@
       "attempts": "number",         // verification attempts used; doc burned after 5
       "consumedAt": "timestamp | null", // set on successful verify or when invalidated
       "debugCode?": "string"        // EMULATOR ONLY — plaintext code for E2E tests; absent in production docs
+    }
+  },
+  // MCP server for Claude (ADR-0055; types in functions/src/mcp/entities.ts).
+  // Server-only (rules deny every client). `expiresAt` is the Firestore TTL
+  // field of each; readers check it themselves, since the TTL can lag.
+  "mcpAuthRequests": { // a sign-in waiting on the approval page
+    "{requestId}": {
+      "clientId": "string",          // one of the pinned clients (functions/src/mcp/clients.ts)
+      "redirectUri": "string",
+      "state": "string | null",
+      "codeChallenge": "string",     // PKCE S256
+      "scopes": ["string"],          // read | offline_access
+      "resource": "string",          // address of the MCP endpoint, names the environment
+      "issuer": "string",
+      "created": "timestamp",
+      "answeredAt": "timestamp | null", // approved or denied; a request is answered once
+      "expiresAt": "timestamp"       // created + 10 min
+    }
+  },
+  "mcpAuthCodes": {
+    "{sha256(code)}": {
+      "userId": "DocumentReference", // /users/{userId}
+      "grantRef": "DocumentReference", // /mcpGrants/{grantId}
+      "clientId": "string",
+      "redirectUri": "string",
+      "codeChallenge": "string",
+      "usedAt": "timestamp | null",  // a second use revokes the grant
+      "expiresAt": "timestamp"       // + 1 min
+    }
+  },
+  "mcpGrants": { // one approval = one connected app
+    "{grantId}": {
+      "userId": "DocumentReference", // /users/{userId}
+      "clientId": "string",
+      "redirectHost": "string",
+      "scopes": ["string"],
+      "resource": "string",
+      "created": "timestamp",
+      "lastUsedAt": "timestamp | null",
+      "revokedAt": "timestamp | null", // set first when disconnecting; tokens and sessions check it
+      "expiresAt": "timestamp"       // created + 30 days, never extended; + 1 min until the first token is fetched
+    }
+  },
+  "mcpTokens": {
+    "{sha256(token)}": {
+      "kind": "access | refresh",
+      "userId": "DocumentReference", // /users/{userId}
+      "grantRef": "DocumentReference", // /mcpGrants/{grantId}
+      "usedAt": "timestamp | null",  // refresh tokens rotate; reuse revokes the grant
+      "successorSalt": "string?",    // set with usedAt; only with the raw token does it give the next one
+      "expiresAt": "timestamp"       // access: + 1 h, refresh: the grant's
+    }
+  },
+  "mcpSessions": { // query session: the key for its handles and hidden values
+    "{sessionId}": {
+      "userId": "DocumentReference", // /users/{userId}
+      "grantRef": "DocumentReference", // /mcpGrants/{grantId}
+      "key": "string",               // base64 AES-SIV key; without it nobody can decrypt them
+      "created": "timestamp",
+      "expiresAt": "timestamp"       // created + 7 days
+    }
+  },
+  "mcpQueries": { // a query with a blank the person fills in on our page
+    "{queryId}": {
+      "userId": "DocumentReference", // /users/{userId} who asked
+      "grantRef": "DocumentReference", // /mcpGrants/{grantId}
+      "sessionRef": "DocumentReference", // /mcpSessions/{sessionId}
+      "title": "string",
+      "definition": "string",        // JSON
+      "filledWith": "DocumentReference | null", // /users/{userId} who was picked
+      "filledAt": "timestamp | null",
+      "created": "timestamp",
+      "expiresAt": "timestamp"       // the session's
+    }
+  },
+  "mcpPages": { // a page by Claude; its rows are read when it is opened, never stored
+    "{pageId}": {
+      "userId": "DocumentReference", // /users/{userId}
+      "grantRef": "DocumentReference", // /mcpGrants/{grantId}
+      "sessionRef": "DocumentReference", // /mcpSessions/{sessionId}
+      "title": "string",
+      "html": "string",              // by Claude, for the sandboxed frame only; at most 512 KB; can hold hidden values, encrypted
+      "queries": "string",           // JSON: name -> query
+      "selection": "string[] | null", // handles the person sent to Claude last
+      "created": "timestamp",
+      "expiresAt": "timestamp"       // the session's
     }
   },
   "terminalPaymentAlerts": {

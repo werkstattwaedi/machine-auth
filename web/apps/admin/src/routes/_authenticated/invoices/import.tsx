@@ -20,7 +20,7 @@ import type { RecordStatementImportResult } from "@oww/shared"
 import { useBills } from "@/lib/use-bills"
 import { PageLoading } from "@modules/components/page-loading"
 import { QueryError } from "@modules/components/query-error"
-import { PageHeader } from "@/components/admin/page-header"
+import { PageHeader } from "@modules/components/page-header"
 import { BulkBar } from "@/components/admin/bulk-bar"
 import { StatCards } from "@/components/admin/stat-cards"
 import {

@@ -28,6 +28,7 @@ import { resolveSubject, type Subject } from "./subject";
 import { SUBJECT_DATA_MAP } from "./subject_data_map";
 import { logOperationInfo } from "../operations_log";
 import { allCourseLinks } from "../courses/types";
+import { mcpCollections } from "../mcp/entities";
 import type {
   CheckoutEntity,
   CheckoutPersonEntity,
@@ -62,6 +63,7 @@ export const RESIDUALS_DISCLOSURE = [
   "Firestore backups/PITR retain deleted docs for up to 7 days after erasure.",
   "Invoice PDFs are retained 10 years in a locked archive bucket (OR Art. 958f), readable only via break-glass access.",
   "operations_log / machine_reports free-text may embed self-disclosed data until the 3-year trim.",
+  "Admins may query data through Claude (Anthropic) without names or contact data; amounts and dates remain in their Claude account until they delete the chat.",
   "Resend and Cloud Logging retention windows apply until their own expiry or manual deletion.",
 ];
 
@@ -240,6 +242,12 @@ export async function buildPrivacyReport(
     ? await allCourseLinks(deps.db).where("user", "==", subject.userRef).get()
     : null;
 
+  // Only the connections: sessions, queries and views expire within days,
+  // and a session's key has no place in a report (ADR-0055).
+  const mcpGrants = subject.userRef
+    ? await mcpCollections(db).grants.where("userId", "==", subject.userRef).get()
+    : null;
+
   return {
     generatedAt: new Date().toISOString(),
     subject: {
@@ -268,6 +276,7 @@ export async function buildPrivacyReport(
     tokens: serializeDocs(tokens?.docs ?? []),
     savedPersons: serializeDocs(savedPersons?.docs ?? []),
     courseLinks: serializeDocs(courseLinks?.docs ?? []),
+    mcpConnections: serializeDocs(mcpGrants?.docs ?? []),
     checkouts: checkoutsWithItems,
     personsAppearances: appearances,
     bills: serializeDocs(bills?.docs ?? []),

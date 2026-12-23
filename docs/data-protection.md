@@ -30,6 +30,7 @@ the map wins on conflict):
 | Invoice PDFs | Storage `invoices/`, then archive bucket | OR Art. 958f | 10 years (escrowed) |
 | Badge auth records | `authentications` | Contract | 3 years (in-progress: 5 min TTL) |
 | Login codes | `loginCodes` | Contract | 5 min TTL |
+| Claude connections of admins, their query sessions and saved pages (ADR-0055) | `mcpGrants`, `mcpTokens`, `mcpAuthCodes`, `mcpSessions`, `mcpQueries`, `mcpPages` | Contract / legitimate interest | Connection 30 days, sessions and pages 7 days but not past the connection (TTL), or until disconnected |
 | Membership invites | `memberships/invites` | Consent | 30 days TTL |
 | Audit copies | `audit_log` | Legitimate interest | 3 years |
 | Ops/error log | `operations_log` | Legitimate interest | 3 years |
@@ -47,6 +48,40 @@ the map wins on conflict):
   Wallee's payment page. We send the amount, a reference (document id, no
   name or e-mail) and one neutral line item; what the person enters on the
   payment page stays with Wallee. We keep the transaction id.
+
+## Claude (MCP server)
+
+Admins can connect their own Claude account and ask questions about the data
+([ADR-0055](adr/0055-mcp-server-for-claude.md)). What a tool returns is stored
+in that admin's Claude account, with Anthropic, **outside our retention and
+erasure**. So:
+
+- Tools return amounts, dates, statuses and bill numbers. Record ids, names,
+  contact data and free text about people are encrypted; fields nobody has
+  decided about are left out. So nobody can read a name in the transcript; it is
+  **not anonymity**, since an amount and a date can still point to a person.
+- The encrypted values **are** in the transcript. They can be decrypted only
+  with the session's key, which we hold and never return. It is deleted 7 days
+  after the start, or earlier when the 30-day connection ends or the admin
+  disconnects Claude under «Verbundene Apps». The Firestore TTL can lag by a
+  day, but an expired key is no longer used; backups keep it as long as any
+  other deleted document (see Residuals).
+- Real names appear only on pages of our own web app at the MCP address, to an
+  admin signed in with Google.
+- A page Claude wrote stores its text and its queries. The rows are not stored:
+  they are read with the viewer's rights each time it is opened. The exception
+  is a hidden value Claude copied into the text itself; it is stored there
+  encrypted and shown as it was. The page runs in a
+  sandbox that blocks network access as far as a browser can. The admin can send
+  Claude a selection from it, which holds handles only. ADR-0055 names the gaps
+  that a script written for them could still use.
+- An erasure request deletes the connections of the person and every stored
+  query in which they were picked. Handles in old transcripts then lead
+  nowhere. Their name in another admin's transcript stays encrypted until that
+  session's key is deleted, at most 7 days later. For as long, a page whose
+  text holds such a value still shows it to admins; we accept that.
+- **Rule for admins:** don't type names or contact data into the chat. If it
+  happened, delete the chat in Claude; our tools can't.
 
 ## DSAR: access request (Art. 25)
 
@@ -128,6 +163,9 @@ invoice PDFs remain in a locked archive for the legal 10 years.
 
 ## Residuals & accepted risks
 
+- **Claude transcripts**: amounts, dates and bill numbers from tool results,
+  and any name an admin typed, stay in that admin's Claude account until they
+  delete the chat. Not covered by the report or the erasure tool.
 - **Backups / PITR**: Firestore point-in-time recovery retains deleted docs
   for 7 days after an erasure, the daily managed backup schedule for 30 days
   (see `docs/disaster-recovery.md` for why 30 — a deletion bug that goes

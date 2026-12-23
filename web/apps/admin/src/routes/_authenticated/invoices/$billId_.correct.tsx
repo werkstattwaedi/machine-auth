@@ -34,7 +34,7 @@ import { useAsyncMutation } from "@modules/hooks/use-async-mutation"
 import { PageLoading } from "@modules/components/page-loading"
 import { EmptyState } from "@modules/components/empty-state"
 import { ConfirmDialog } from "@modules/components/confirm-dialog"
-import { PageHeader } from "@/components/admin/page-header"
+import { PageHeader } from "@modules/components/page-header"
 import {
   formatBillReference,
   formatCHF,

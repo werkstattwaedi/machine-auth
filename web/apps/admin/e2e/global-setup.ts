@@ -358,6 +358,8 @@ async function seedWorkflowData() {
   const billBase = {
     userId: annaRef,
     currency: "CHF",
+    paymentMethod: "rechnung",
+    document: "rechnung",
     storagePath: null,
     pdfGeneratedAt: ts("2026-06-28T16:15:00Z"),
     emailSentAt: ts("2026-06-28T16:15:00Z"),

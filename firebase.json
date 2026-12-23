@@ -102,6 +102,14 @@
             {
               "key": "Cache-Control",
               "value": "no-cache"
+            },
+            {
+              "key": "X-Frame-Options",
+              "value": "DENY"
+            },
+            {
+              "key": "Content-Security-Policy",
+              "value": "frame-ancestors 'none'"
             }
           ]
         },
@@ -120,6 +128,85 @@
             {
               "key": "Cache-Control",
               "value": "no-cache"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "target": "mcp",
+      "public": "web/apps/mcp/dist",
+      "predeploy": [
+        "npm install && npm run build:shared && npm run ${WEB_BUILD_SCRIPT:-build} -w @oww/mcp"
+      ],
+      "rewrites": [
+        {
+          "regex": "^/(mcp/?|oauth/.*|\\.well-known/.*)$",
+          "function": {
+            "functionId": "mcp",
+            "region": "europe-west6"
+          }
+        },
+        {
+          "source": "**",
+          "destination": "/index.html"
+        }
+      ],
+      "ignore": [
+        "firebase.json",
+        "**/.*",
+        "**/node_modules/**"
+      ],
+      "headers": [
+        {
+          "source": "**",
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "no-cache"
+            },
+            {
+              "key": "X-Frame-Options",
+              "value": "DENY"
+            },
+            {
+              "key": "X-Content-Type-Options",
+              "value": "nosniff"
+            },
+            {
+              "key": "Content-Security-Policy",
+              "value": "default-src 'none'; script-src 'self' https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://*.cloudfunctions.net; frame-src 'self' https:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+            }
+          ]
+        },
+        {
+          "source": "/frame.html",
+          "headers": [
+            {
+              "key": "X-Frame-Options",
+              "value": "SAMEORIGIN"
+            },
+            {
+              "key": "Content-Security-Policy",
+              "value": "sandbox allow-scripts; frame-ancestors 'self'"
+            }
+          ]
+        },
+        {
+          "source": "/assets/**",
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "public, max-age=31536000, immutable"
+            }
+          ]
+        },
+        {
+          "regex": "^/(mcp/?|oauth/.*|\\.well-known/.*)$",
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "no-store"
             }
           ]
         }

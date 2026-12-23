@@ -9,6 +9,7 @@ import { useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
 import { Loader2, Link as LinkIcon } from "lucide-react"
 import { useAuth } from "@modules/lib/auth"
+import { linkSameGoogleAddress } from "@modules/lib/google-account"
 import { Button } from "@modules/components/ui/button"
 import { GoogleIcon } from "@modules/components/icons/google"
 
@@ -17,9 +18,15 @@ export interface LinkAccountPageProps {
   defaultRedirect: string
   /** Optional caption under the logo (e.g. "Administration"). */
   subtitle?: string
+  /** Only the Google account with the same address may be linked. */
+  requireSameAddress?: boolean
 }
 
-export function LinkAccountPage({ defaultRedirect, subtitle }: LinkAccountPageProps) {
+export function LinkAccountPage({
+  defaultRedirect,
+  subtitle,
+  requireSameAddress = false,
+}: LinkAccountPageProps) {
   const { user, loading, pendingGoogleLink, linkGoogle, clearPendingGoogleLink } = useAuth()
   const navigate = useNavigate()
   const [linking, setLinking] = useState(false)
@@ -41,7 +48,12 @@ export function LinkAccountPage({ defaultRedirect, subtitle }: LinkAccountPagePr
   const handleLink = async () => {
     setLinking(true)
     try {
-      await linkGoogle()
+      if (requireSameAddress && user) {
+        if (!(await linkSameGoogleAddress(user))) return
+        clearPendingGoogleLink()
+      } else {
+        await linkGoogle()
+      }
       toast.success("Google-Konto verknüpft!")
       navigate({ to: defaultRedirect })
     } catch (err: unknown) {

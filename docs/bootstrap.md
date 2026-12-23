@@ -215,6 +215,7 @@ npm run generate-env                 # reads ../machine-auth-operations/config*.
 - `functions/.env.local`, `functions/.env.<projectId>`
 - `web/apps/checkout/.env.development`, `.env.production`
 - `web/apps/admin/.env.development`, `.env.production`
+- `web/apps/mcp/.env.development`, `.env.production`
 - `maco_gateway/.env.local`
 - `scripts/.env`
 - `.firebaserc`
@@ -348,6 +349,7 @@ npm run dev:gateway
 # Browse: http://localhost:4000  (emulator UI)
 #         https://localhost:5173 (checkout)
 #         https://localhost:5174 (admin)
+#         http://localhost:5175  (MCP app, ADR-0055)
 ```
 
 **Port conflicts on WSL2:** WSL2's localhost-forwarding feature surfaces
