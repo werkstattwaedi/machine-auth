@@ -4,7 +4,7 @@
 /**
  * Contract between the MCP server (functions/src/mcp) and its web app at the
  * same address (web/apps/mcp, ADR-0055): the `authCall` methods behind the approval page, the
- * connected-apps list and the two pages that show real names.
+ * connected-apps list and the pages that show real names.
  *
  * Nothing in the responses goes to Claude. The MCP tools return their own
  * results, with handles.
@@ -22,7 +22,7 @@ export const MCP_PAGE_PATHS = {
   connect: (requestId: string) => `/connect/${encodeURIComponent(requestId)}`,
   connections: "/connections",
   query: (queryId: string) => `/queries/${encodeURIComponent(queryId)}`,
-  view: (viewId: string) => `/views/${encodeURIComponent(viewId)}`,
+  page: (pageId: string) => `/pages/${encodeURIComponent(pageId)}`,
 } as const
 
 /**
@@ -34,7 +34,7 @@ export const MCP_ERROR_REASONS = [
   "google-sign-in-required",
   /** The Google address differs from the account's e-mail address. */
   "google-email-mismatch",
-  /** The request, query or view is unknown, expired or somebody else's. */
+  /** The request, query or page is unknown, expired or somebody else's. */
   "expired",
 ] as const
 export type McpErrorReason = (typeof MCP_ERROR_REASONS)[number]
@@ -91,20 +91,67 @@ export interface McpTable {
   truncated?: boolean
 }
 
-/**
- * A view is structured, not Markdown or HTML: the page has nothing to parse,
- * so text from Claude cannot become a link, an image or a script.
- */
-export type McpViewBlock =
-  | { kind: "heading"; text: McpTextPart[] }
-  | { kind: "paragraph"; text: McpTextPart[] }
-  | { kind: "list"; items: McpTextPart[][] }
-  | { kind: "table"; table: McpTable }
+/** Limits both sides of a page by Claude check. */
+export const MCP_PAGE_LIMITS = {
+  htmlBytes: 512 * 1024,
+  queries: 10,
+  /** Handles in one selection. */
+  selection: 500,
+} as const
 
-export interface McpView {
-  viewId: string
-  title: McpTextPart[]
-  blocks: McpViewBlock[]
+/** A person or record: its current name, and its handle for a selection. */
+export interface McpPageRecord {
+  label: string
+  handle: string
+}
+
+/**
+ * A date is an ISO string with its zone. A field with several parts is a
+ * list or an object of cells, in the same shape as `query_data` returns it.
+ */
+export type McpPageCell =
+  | string
+  | number
+  | boolean
+  | null
+  | McpPageRecord
+  | McpPageCell[]
+  | { [part: string]: McpPageCell }
+
+export interface McpPageColumn {
+  /** The field, or "id" for the record itself, which is always first. */
+  name: string
+  /** German column title. */
+  label: string
+  /** "hidden": a value Claude never gets to see, such as an address. */
+  type: "text" | "number" | "boolean" | "date" | "record" | "list" | "object" | "hidden"
+  /** German words for the codes in this column, e.g. overdue → überfällig. */
+  values?: Readonly<Record<string, string>>
+}
+
+export interface McpPageTable {
+  columns: McpPageColumn[]
+  /** One cell per column. */
+  rows: McpPageCell[][]
+  /** Rows are missing because the result is limited in size. */
+  truncated: boolean
+}
+
+/** A page Claude wrote, with the data our server read for the viewer. */
+export interface McpPage {
+  pageId: string
+  /** By Claude; may contain handles, see `labels`. */
+  title: string
+  /** By Claude. Only for the sandboxed frame, never for our own document. */
+  html: string
+  data: Record<string, McpPageTable>
+  /** Current label of every valid handle in `html` and `title`. */
+  labels: Record<string, string>
+  /** What each query reads, in German, written by the server. */
+  sources: string[]
+  /** Only the account that saved the page can send a selection. */
+  canSelect: boolean
+  readAtMs: number
   createdAtMs: number
   expiresAtMs: number
 }
@@ -162,9 +209,14 @@ export interface McpCallables {
     request: { queryId: string; userId: string }
     response: McpQueryPage
   }
-  mcpGetView: {
-    request: { viewId: string }
-    response: McpView
+  mcpGetPage: {
+    request: { pageId: string }
+    response: McpPage
+  }
+  /** Replaces the last selection. Claude reads it with `get_selection`. */
+  mcpSendSelection: {
+    request: { pageId: string; handles: string[] }
+    response: { ok: true }
   }
 }
 export type McpMethod = keyof McpCallables

@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import type { McpAuthRequestInfo, McpQueryPage, McpView } from "@oww/shared"
+import type { McpAuthRequestInfo, McpPage, McpQueryPage } from "@oww/shared"
 
 // The server, one answer per method. Everything below it is the real code.
 const server = vi.hoisted(() => ({
@@ -56,11 +56,12 @@ vi.mock("@/lib/google", () => connect)
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }))
 vi.mock("sonner", () => ({ toast }))
 
+import { reportRpcError } from "@modules/lib/rpc"
+import { ClaudePage } from "./claude-page"
 import { ConnectPage } from "./connect-page"
 import { ConnectionsPage } from "./connections-page"
 import { QueryPage } from "./query-page"
 import { SignInPage } from "./sign-in-page"
-import { ViewPage } from "./view-page"
 
 function refusal(reason: string, message = "Nein.") {
   return Object.assign(new Error(message), {
@@ -337,50 +338,137 @@ describe("QueryPage", () => {
   })
 })
 
-describe("ViewPage", () => {
-  it("marks our values in the title too, and only those", async () => {
-    server.handlers.mcpGetView = (): McpView => ({
-      viewId: "v1",
-      title: [{ text: "Rechnungen von Erika und " }, { text: "Hans Beispiel", real: true }],
-      blocks: [],
-      createdAtMs: 0,
-      expiresAtMs: 0,
+const ANNA = "person_AAAAAAAAAAAAAAAAAAAAAAAA"
+const BILL = "bill_CCCCCCCCCCCCCCCCCCCCCCCC"
+const PAGE: McpPage = {
+  pageId: "p1",
+  title: `Offen bei ${ANNA} und Erika`,
+  html: "<p>x</p>",
+  data: {
+    bills: {
+      columns: [{ name: "id", label: "Rechnung", type: "record" }],
+      rows: [[{ label: "RE-1", handle: BILL }]],
+      truncated: false,
+    },
+  },
+  labels: { [ANNA]: "Anna <b>Muster</b>" },
+  sources: ["Überfällige Rechnungen"],
+  canSelect: true,
+  readAtMs: 0,
+  createdAtMs: 0,
+  expiresAtMs: 0,
+}
+
+describe("ClaudePage", () => {
+  /** Stands in for the frame that runs Claude's HTML; jsdom loads none. */
+  function fromClaude(container: HTMLElement, handles: unknown, source?: Window) {
+    const shell = container.querySelector("iframe")!
+    const inner = document.body.appendChild(document.createElement("iframe")).contentWindow!
+    Object.defineProperty(shell, "contentWindow", { value: { 0: inner }, configurable: true })
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: { type: "oww:select", handles },
+          source: source ?? inner,
+        }),
+      )
     })
-    render(<ViewPage viewId="v1" />)
+  }
+
+  it("marks our names in the title, as text, and says what was read", async () => {
+    server.handlers.mcpGetPage = () => PAGE
+    render(<ClaudePage pageId="p1" />)
     const title = await screen.findByRole("heading", { level: 1 })
-    expect(title.textContent).toBe("Rechnungen von Erika und Hans Beispiel")
-    const [claude, real] = title.querySelectorAll("bdi")
-    expect(real.className).not.toBe("")
-    expect(claude.className).toBe("")
+    expect(title.textContent).toBe("Offen bei Anna <b>Muster</b> und Erika")
+    const marked = [...title.querySelectorAll("bdi")].filter((part) => part.className !== "")
+    expect(marked.map((part) => part.textContent)).toEqual(["Anna <b>Muster</b>"])
+    expect(screen.getByText("Von Claude erstellt")).toBeTruthy()
+    expect(screen.getByText("Überfällige Rechnungen")).toBeTruthy()
   })
 
-  it("writes markup, links and images as plain text", async () => {
-    const hostile =
-      '<img src="https://evil.example/x"><script>1</script> [x](https://evil.example) ![y](https://evil.example/y)'
-    const view: McpView = {
-      viewId: "v1",
-      title: [{ text: hostile }],
-      blocks: [
-        { kind: "heading", text: [{ text: hostile }] },
-        { kind: "paragraph", text: [{ text: hostile }, { text: "Anna", real: true }] },
-        { kind: "list", items: [[{ text: hostile }]] },
-        {
-          kind: "table",
-          table: {
-            columns: [{ label: hostile }],
-            rows: [[[{ text: hostile, real: true }]]],
-            truncated: true,
-          },
-        },
-      ],
-      createdAtMs: 0,
-      expiresAtMs: 0,
+  it("gives the frame scripts and nothing else", async () => {
+    server.handlers.mcpGetPage = () => PAGE
+    const { container } = render(<ClaudePage pageId="p1" />)
+    await screen.findByRole("heading", { level: 1 })
+    const frame = container.querySelector("iframe")!
+    expect(frame.getAttribute("sandbox")).toBe("allow-scripts")
+    expect(frame.getAttribute("referrerpolicy")).toBe("no-referrer")
+    expect(frame.hasAttribute("allow")).toBe(false)
+    expect(frame.getAttribute("src")).toBe("/frame.html")
+  })
+
+  it("hands over what is selected, and again only after a change", async () => {
+    server.handlers.mcpGetPage = () => PAGE
+    server.handlers.mcpSendSelection = () => ({ ok: true })
+    const { container } = render(<ClaudePage pageId="p1" />)
+    await screen.findByRole("heading", { level: 1 })
+    const handOver = () => screen.queryByRole("button", { name: "An Claude übergeben" })
+    expect(handOver()).toBeNull()
+
+    fromClaude(container, [BILL], window)
+    expect(handOver()).toBeNull()
+    fromClaude(container, [BILL])
+    const button = handOver()!
+    expect(screen.getByText("1 ausgewählt")).toBeTruthy()
+    await userEvent.click(button)
+    expect(await screen.findByText("1 übergeben")).toBeTruthy()
+    expect(screen.getByRole("status")).toBeTruthy()
+    expect(button).toHaveProperty("disabled", true)
+    expect(server.calls).toContainEqual({
+      method: "mcpSendSelection",
+      payload: { pageId: "p1", handles: [BILL] },
+    })
+    fromClaude(container, [BILL, ANNA])
+    expect(screen.getByText("2 ausgewählt")).toBeTruthy()
+    expect(screen.queryByRole("status")).toBeNull()
+    expect(button).toHaveProperty("disabled", false)
+  })
+
+  it.each([
+    ["too many", Array(501).fill(BILL)],
+    ["something else", [BILL, "Anna"]],
+  ])("does not go on with the selection before an invalid one (%s)", async (_what, handles) => {
+    server.handlers.mcpGetPage = () => PAGE
+    const { container } = render(<ClaudePage pageId="p1" />)
+    await screen.findByRole("heading", { level: 1 })
+    fromClaude(container, [BILL])
+    const button = screen.getByRole("button", { name: "An Claude übergeben" })
+    expect(button).toHaveProperty("disabled", false)
+    fromClaude(container, handles)
+    expect(screen.getByText(/^Auswahl ungültig/)).toBeTruthy()
+    expect(button).toHaveProperty("disabled", true)
+    fromClaude(container, [ANNA])
+    expect(screen.getByText("1 ausgewählt")).toBeTruthy()
+    expect(button).toHaveProperty("disabled", false)
+  })
+
+  it("says what to do about a page that no longer fits the data", async () => {
+    server.handlers.mcpGetPage = () => {
+      throw Object.assign(new Error("Lass Claude sie neu erstellen."), {
+        code: "functions/failed-precondition",
+      })
     }
-    server.handlers.mcpGetView = () => view
-    const { container } = render(<ViewPage viewId="v1" />)
-    expect(await screen.findByText("Anna")).toBeTruthy()
-    expect(screen.getAllByText(hostile, { exact: false }).length).toBeGreaterThanOrEqual(6)
-    expect(container.querySelector("a, img, script, iframe, [style], [src], [href]")).toBeNull()
+    render(<ClaudePage pageId="p1" />)
+    expect(await screen.findByRole("heading", { name: /neu erstellen/ })).toBeTruthy()
+    expect(screen.queryByRole("button")).toBeNull()
+    expect(reportRpcError).not.toHaveBeenCalled()
+  })
+
+  it("offers no button to somebody who can't send", async () => {
+    server.handlers.mcpGetPage = () => ({ ...PAGE, canSelect: false })
+    const { container } = render(<ClaudePage pageId="p1" />)
+    await screen.findByRole("heading", { level: 1 })
+    fromClaude(container, [BILL])
+    expect(screen.queryByRole("button", { name: "An Claude übergeben" })).toBeNull()
+  })
+
+  it("says outside the frame that rows are missing", async () => {
+    server.handlers.mcpGetPage = () => ({
+      ...PAGE,
+      data: { bills: { ...PAGE.data.bills, truncated: true } },
+    })
+    render(<ClaudePage pageId="p1" />)
+    expect(await screen.findByText(/^Unvollständig/)).toBeTruthy()
   })
 })
 

@@ -5,10 +5,10 @@
 **Date:** 2026-12-22
 
 **Applies to:** issue #896. Built so far is the read-only part: sign-in,
-connected apps, queries, "the person fills in names" and views
+connected apps, queries, "the person fills in names", and pages written by
+Claude with their sandbox and the selection sent back
 (`functions/src/mcp/`, `shared/src/mcp.ts`, the web app `web/apps/mcp/`,
-Hosting target `mcp`,
-`functions/src/privacy/subject_data_map.ts`,
+Hosting target `mcp`, `functions/src/privacy/subject_data_map.ts`,
 [`docs/data-protection.md`](../data-protection.md)). It is off until
 `web.mcpOrigin` is set, and the staging checks below are still open. Not built:
 proposing, applying and undoing changes, which will touch the admin handlers
@@ -181,23 +181,33 @@ rows, with real names.
 
 **That HTML runs in a sandbox.** It is a frame without an origin of its own,
 so it can't reach our session, our app or our server. A content security
-policy blocks every request, and the app around it stops the frame from
-navigating away. Scripts and styles are inline; outside libraries are blocked.
+policy blocks the requests a page can make, and the app around it stops the
+frame from navigating away. Neither covers everything: what they leave open is
+below. Scripts and styles are inline; outside libraries are blocked.
 We can offer a chart library of our own later.
 
 - Data goes in through a small bridge. A person arrives as a name and a handle.
 - Only handles that are in the page's own data come out, for "these three are
   selected". The person sends a selection to Claude with a button of ours
   outside the frame. Free text can't come out: this is where a name could slip
-  into a transcript by accident.
+  into a transcript by accident. The server sorts the handles, so their order
+  says nothing; a script written for it could still encode a text in *which*
+  records it selects.
+- Only the scripts Claude wrote run, by a nonce given to them before any data
+  is added. Names and reports are typed in by members, some by strangers. One
+  of them can be HTML with code in it, and Claude's script may put it on the
+  page as HTML, which is a common habit.
+- A click on a link leads nowhere, except to a place on the same page. The
+  sandbox doesn't stop one that opens a new tab.
 - Around the frame, our app says that Claude made the page, when the data was
   read and what the queries read, in words written by the server.
 - **Accepted risk:** a script could still send data out over WebRTC, which the
-  policy doesn't stop in Chromium (tested 2026-12-22). We switch it off before
-  Claude's script starts, which is a hurdle and no guarantee. It would take
-  text that misleads Claude, a script written for exactly this gap and an
-  admin who opens the page. What we guard against is names reaching a
-  transcript by accident, not a Claude that sets out to steal them.
+  policy doesn't stop in Chromium (tested 2026-12-22). Our own code switches it
+  off before Claude's script starts. It blocks every way we know, which is a
+  hurdle and no guarantee. It would take text that misleads Claude into writing
+  a script for exactly this gap, and an admin who opens the page. What we guard
+  against is names reaching a transcript or another server by accident or
+  through text in our data, not a Claude that sets out to steal them.
 
 **Claude prepares changes; a person applies them in the app.** A write tool
 only stores a proposed change and returns a link. No MCP tool can apply one.
@@ -261,6 +271,15 @@ rules goes into a Claude skill, which grants no access.
 - The field lists need upkeep: a harmless field shows up as a handle until
   someone adds it.
 - If Anthropic changes its client identities, sign-in stops until we follow.
+
+**Decided before production:**
+- Whether a second gap in the sandbox is accepted like WebRTC. No policy stops
+  `<link>` hints in Chromium (tested 2026-12-23): `prerender` sends a whole
+  request with any address, and `preconnect` and `dns-prefetch` give away a
+  host name, each of which can contain a person's name. This one is easy to
+  use: one element is enough. Such elements are therefore taken out of Claude's
+  HTML, and our code keeps its scripts from making one in every way we know.
+  As with WebRTC, a script written to get around that may find another way.
 
 **Checked on staging before production:**
 - claude.ai and Claude Code both connect and renew their tokens, also after a

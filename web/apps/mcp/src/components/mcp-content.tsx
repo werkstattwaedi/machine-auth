@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * Shows what a query or a saved view returns (ADR-0055). Everything is
- * written as text and nothing is parsed, so words that come from Claude or
- * from our own data can't turn into a link, an image or markup. Keep it that
- * way: such a page could send the real names elsewhere.
+ * Shows real values from our server next to words by Claude (ADR-0055).
+ * Everything is written as text and nothing is parsed. Claude's HTML has its
+ * own place, page-frame.tsx.
  */
 
-import type { McpTable, McpTextPart, McpViewBlock } from "@oww/shared"
+import type { ReactNode } from "react"
+import { CircleCheck } from "lucide-react"
+import type { McpTable, McpTextPart } from "@oww/shared"
 import {
   Table,
   TableBody,
@@ -29,6 +30,21 @@ export function McpText({ parts }: { parts: McpTextPart[] }) {
     ) : (
       <bdi key={i}>{part.text}</bdi>
     ),
+  )
+}
+
+/** Stays on the page: what happens next, happens in another window. */
+export function BackToClaude({ children }: { children: ReactNode }) {
+  return (
+    <div
+      role="status"
+      className="mb-3 flex items-start gap-3 rounded-md bg-cog-teal-light p-3 text-sm"
+    >
+      <CircleCheck className="mt-0.5 size-4 shrink-0 text-cog-teal-dark" aria-hidden />
+      <p>
+        <span className="font-bold">Wechsle zurück zu Claude.</span> {children}
+      </p>
+    </div>
   )
 }
 
@@ -78,42 +94,5 @@ function Rows({ table }: { table: McpTable }) {
         ))}
       </TableBody>
     </Table>
-  )
-}
-
-const TEXT = "whitespace-pre-wrap wrap-anywhere"
-
-export function McpBlocks({ blocks }: { blocks: McpViewBlock[] }) {
-  return (
-    <div className="space-y-4">
-      {blocks.map((block, i) => {
-        switch (block.kind) {
-          case "heading":
-            return (
-              <h2 key={i} className={cn("pt-2 first:pt-0 font-heading text-lg font-bold", TEXT)}>
-                <McpText parts={block.text} />
-              </h2>
-            )
-          case "paragraph":
-            return (
-              <p key={i} className={cn("max-w-prose text-sm", TEXT)}>
-                <McpText parts={block.text} />
-              </p>
-            )
-          case "list":
-            return (
-              <ul key={i} className="max-w-prose list-disc space-y-1 pl-5 text-sm">
-                {block.items.map((item, j) => (
-                  <li key={j} className={TEXT}>
-                    <McpText parts={item} />
-                  </li>
-                ))}
-              </ul>
-            )
-          case "table":
-            return <McpTableView key={i} table={block.table} />
-        }
-      })}
-    </div>
   )
 }

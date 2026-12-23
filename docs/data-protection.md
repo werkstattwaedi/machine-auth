@@ -30,7 +30,7 @@ the map wins on conflict):
 | Invoice PDFs | Storage `invoices/`, then archive bucket | OR Art. 958f | 10 years (escrowed) |
 | Badge auth records | `authentications` | Contract | 3 years (in-progress: 5 min TTL) |
 | Login codes | `loginCodes` | Contract | 5 min TTL |
-| Claude connections of admins, their query sessions and saved views (ADR-0055) | `mcpGrants`, `mcpTokens`, `mcpAuthCodes`, `mcpSessions`, `mcpQueries`, `mcpViews` | Contract / legitimate interest | Connection 30 days, sessions and views 7 days but not past the connection (TTL), or until disconnected |
+| Claude connections of admins, their query sessions and saved pages (ADR-0055) | `mcpGrants`, `mcpTokens`, `mcpAuthCodes`, `mcpSessions`, `mcpQueries`, `mcpPages` | Contract / legitimate interest | Connection 30 days, sessions and pages 7 days but not past the connection (TTL), or until disconnected |
 | Membership invites | `memberships/invites` | Consent | 30 days TTL |
 | Audit copies | `audit_log` | Legitimate interest | 3 years |
 | Ops/error log | `operations_log` | Legitimate interest | 3 years |
@@ -63,6 +63,11 @@ erasure**. So:
   other deleted document (see Residuals).
 - Real names appear only on pages of our own web app at the MCP address, to an
   admin signed in with Google.
+- A page Claude wrote stores its text and its queries, not the data: that is
+  read with the viewer's rights each time it is opened. The page runs in a
+  sandbox that blocks network access as far as a browser can. The admin can send
+  Claude a selection from it, which holds handles only. ADR-0055 names the gaps
+  that a script written for them could still use.
 - An erasure request deletes the connections of the person and every stored
   query in which they were picked. Handles in old transcripts then lead
   nowhere.

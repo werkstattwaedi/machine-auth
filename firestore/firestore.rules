@@ -689,8 +689,8 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // MCP server for Claude (ADR-0055): token hashes, session keys and
-    // stored queries. The web app reads them through callables only, so
+    // MCP server for Claude (ADR-0055): token hashes, session keys,
+    // stored queries and pages. The web app reads them through callables only, so
     // not even an admin's client may.
     match /mcpAuthRequests/{id} {
       allow read, write: if false;
@@ -710,7 +710,7 @@ service cloud.firestore {
     match /mcpQueries/{id} {
       allow read, write: if false;
     }
-    match /mcpViews/{id} {
+    match /mcpPages/{id} {
       allow read, write: if false;
     }
   }

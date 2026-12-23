@@ -294,14 +294,14 @@ export const SUBJECT_DATA_MAP: SubjectDataEntry[] = [
     notes: "Also deleted where the subject is the person picked (filledWith).",
   },
   {
-    collection: "mcpViews",
-    piiFields: ["userId", "content (text from Claude; people appear as encrypted handles)"],
+    collection: "mcpPages",
+    piiFields: ["userId", "title, html, queries (from Claude; people appear as encrypted handles)", "selection (encrypted handles)"],
     legalBasis: "Legitimate interest (administration)",
     retention: "TTL: with its session",
     erasure: "delete",
     notes:
       "Handles of an erased person resolve to nothing. A name an admin typed " +
-      "into the chat can appear in the text until the view expires.",
+      "into the chat can appear in the text until the page expires. The data a page shows is read on opening and not stored.",
   },
   // Audited collections without personal data — listed so the coverage
   // test forces an explicit statement rather than an omission.

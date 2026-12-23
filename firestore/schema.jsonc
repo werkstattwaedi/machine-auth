@@ -778,12 +778,15 @@
       "expiresAt": "timestamp"       // the session's
     }
   },
-  "mcpViews": { // a saved page; people appear in it as handles
-    "{viewId}": {
+  "mcpPages": { // a page by Claude; its data is read when it is opened, never stored
+    "{pageId}": {
       "userId": "DocumentReference", // /users/{userId}
       "grantRef": "DocumentReference", // /mcpGrants/{grantId}
       "sessionRef": "DocumentReference", // /mcpSessions/{sessionId}
-      "content": "string",           // JSON
+      "title": "string",
+      "html": "string",              // by Claude, for the sandboxed frame only; at most 512 KB
+      "queries": "string",           // JSON: name -> query
+      "selection": "string[] | null", // handles the person sent to Claude last
       "created": "timestamp",
       "expiresAt": "timestamp"       // the session's
     }

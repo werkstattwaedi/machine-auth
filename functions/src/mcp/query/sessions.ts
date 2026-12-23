@@ -24,7 +24,7 @@ import {
   type McpGrantEntity,
   type McpQueryEntity,
   type McpSessionEntity,
-  type McpViewEntity,
+  type McpPageEntity,
 } from "../entities";
 import type { McpPrincipal } from "../types";
 import { HANDLE_KEY_BYTES, handleCodec, type HandleCodec } from "./handles";
@@ -129,8 +129,8 @@ export async function startSession(principal: McpPrincipal): Promise<QuerySessio
 
 type Belonging = "userId" | "grantRef" | "sessionRef" | "created" | "expiresAt";
 
-/** Stores a query or a view that lives and dies with its session. */
-export async function saveInSession<T extends McpQueryEntity | McpViewEntity>(
+/** Stores a query or a page that lives and dies with its session. */
+export async function saveInSession<T extends McpQueryEntity | McpPageEntity>(
   collection: CollectionReference<T>,
   session: QuerySession,
   content: Omit<T, Belonging>

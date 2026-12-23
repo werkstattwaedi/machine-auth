@@ -8,7 +8,7 @@
 
 import { getFirestore, Timestamp } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/v2/https";
-import type { McpQueryPage } from "@oww/shared";
+import { MCP_PAGE_LIMITS, type McpQueryPage } from "@oww/shared";
 import {
   CAPABILITIES,
   pageError,
@@ -16,14 +16,12 @@ import {
   requirePageCapability,
   type AccountAccess,
 } from "../capabilities";
-import { isDocId, isLive, mcpCollections } from "../entities";
 import type { McpHandlers, McpQueryMethod } from "../types";
 import { COLLECTIONS } from "./fields";
+import { PageQueryError, openPage, pageContent } from "./pages";
 import { loadPersonQuery, preparePersonQuery, type PersonQuery } from "./person_query";
 import { runQuery } from "./read";
-import { describeQuery, resolveTexts, tableForPage, type AccessCheck } from "./render";
-import { openSession, type QuerySession } from "./sessions";
-import { resolveView, type StoredView } from "./views";
+import { describeQueries, resolveTexts, tableForPage, type AccessCheck } from "./render";
 
 /** One answer for unknown, ended and somebody else's: it confirms nothing. */
 function expired(): HttpsError {
@@ -45,10 +43,15 @@ async function queryPage(query: PersonQuery, access: AccountAccess): Promise<Mcp
   ]);
 
   const { codec, expiresAt } = query.session;
+  const [description] = await describeQueries(
+    [{ query: query.query, prepared, blankField: query.personField }],
+    codec,
+    check
+  );
   const page = {
     queryId: query.id,
     title: query.title,
-    description: await describeQuery(query.query, prepared, query.personField, codec, check),
+    description,
     blank: { kind: "person", label: "Person" },
     expiresAtMs: expiresAt.toMillis(),
   } as const;
@@ -98,27 +101,59 @@ export const mcpQueryHandlers: McpHandlers<McpQueryMethod> = {
     return queryPage({ ...query, filledWith: person }, access);
   },
 
-  async mcpGetView(request) {
+  async mcpGetPage(request) {
     const access = await requirePageAccount(request);
-    const viewId = request.data?.viewId;
-    if (!isDocId(viewId)) throw expired();
-    const data = (await mcpCollections().views.doc(viewId).get()).data();
-    if (!data || !isLive(data)) throw expired();
-    const session = await openSession(data.sessionRef as QuerySession["ref"]);
-    if (!session) throw expired();
+    const page = await openPage(request.data?.pageId);
+    if (!page) throw expired();
 
     const check = checkFor(access);
-    if (session.ownerUid !== access.uid) {
-      // Claude may have typed anything it read into the text, so the handles
+    const own = page.session.ownerUid === access.uid;
+    if (!own) {
+      // Claude may have typed anything it read into the page, so the queries
       // alone don't say what somebody else needs to be allowed to see.
       for (const capability of CAPABILITIES) check(capability, []);
     }
-    const view = await resolveView(JSON.parse(data.content) as StoredView, session, check);
+    let content;
+    try {
+      content = await pageContent(page, check);
+    } catch (err) {
+      if (!(err instanceof PageQueryError)) throw err;
+      throw new HttpsError(
+        "failed-precondition",
+        "Diese Seite passt nicht mehr zu den Daten. Lass Claude sie neu erstellen."
+      );
+    }
     return {
-      viewId,
-      ...view,
-      createdAtMs: data.created.toMillis(),
-      expiresAtMs: session.expiresAt.toMillis(),
+      pageId: page.id,
+      ...content,
+      canSelect: own,
+      createdAtMs: page.data.created.toMillis(),
+      expiresAtMs: page.session.expiresAt.toMillis(),
     };
+  },
+
+  async mcpSendSelection(request) {
+    const access = await requirePageAccount(request);
+    const page = await openPage(request.data?.pageId);
+    if (!page) throw expired();
+    if (page.session.ownerUid !== access.uid) {
+      throw new HttpsError(
+        "permission-denied",
+        "Eine Auswahl kann nur senden, wer die Seite mit Claude erstellt hat."
+      );
+    }
+    // Claude reads this: only what the session itself issued may be stored,
+    // which rules out any text of the page.
+    const handles: unknown = request.data.handles;
+    if (
+      !Array.isArray(handles) ||
+      handles.length > MCP_PAGE_LIMITS.selection ||
+      !handles.every((h) => typeof h === "string" && page.session.codec.open(h) !== null)
+    ) {
+      throw new HttpsError("invalid-argument", "Diese Auswahl ist ungültig.");
+    }
+    // Sorted, because an order chosen by the page's script could spell a name.
+    await page.ref.update({ selection: [...new Set(handles as string[])].sort() });
+    return { ok: true };
   },
 };

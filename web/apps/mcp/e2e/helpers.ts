@@ -39,7 +39,7 @@ const MCP_COLLECTIONS = [
   "mcpTokens",
   "mcpSessions",
   "mcpQueries",
-  "mcpViews",
+  "mcpPages",
 ]
 
 /** Forgets every connection and everything Claude made. */
@@ -79,4 +79,9 @@ export async function chooseGoogleAccount(page: Page, button: string, email: str
 export async function signInWithGoogle(page: Page, email: string) {
   await page.waitForURL((url) => url.pathname === "/login")
   await chooseGoogleAccount(page, "Mit Google anmelden", email)
+}
+
+/** The frame that runs Claude's HTML, inside the one that is ours. */
+export function innerFrame(page: Page) {
+  return page.frameLocator("main iframe").frameLocator("iframe")
 }

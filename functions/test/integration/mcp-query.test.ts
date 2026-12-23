@@ -14,7 +14,7 @@ import { getAuth } from "firebase-admin/auth";
 import { getFirestore, Timestamp, type Firestore } from "firebase-admin/firestore";
 import type { CallableRequest } from "firebase-functions/v2/https";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import type { McpQueryPage, McpScope, McpTextPart, McpView } from "@oww/shared";
+import type { McpPage, McpQueryPage, McpScope, McpTextPart } from "@oww/shared";
 import {
   clearFirestore,
   createGoogleUser,
@@ -27,7 +27,7 @@ import { mcpCollections } from "../../src/mcp/entities";
 import type { McpPrincipal } from "../../src/mcp/types";
 import { COLLECTION_NAMES, COLLECTIONS } from "../../src/mcp/query/fields";
 import { mcpQueryHandlers } from "../../src/mcp/query/page_handlers";
-import { prepareQuery, runQuery, type QuerySpec } from "../../src/mcp/query/read";
+import { DEFAULT_ROWS, MAX_ROWS, prepareQuery, runQuery, type QuerySpec } from "../../src/mcp/query/read";
 import { openOwnSession } from "../../src/mcp/query/sessions";
 
 const ORIGIN = "https://mcp.example.test";
@@ -207,9 +207,10 @@ describe("MCP queries (integration)", function () {
         "ask_for_person",
         "describe_data",
         "get_person_query",
+        "get_selection",
         "overdue_bills",
         "query_data",
-        "save_view",
+        "save_page",
         "search_catalog",
       ]);
     }
@@ -235,7 +236,8 @@ describe("MCP queries (integration)", function () {
         ["search_catalog", { session }],
         ["overdue_bills", { session }],
         ["ask_for_person", { session, title: "t", collection: "bills", person_field: "userId" }],
-        ["save_view", { session, title: "t", blocks: [{ kind: "paragraph", text: "x" }] }],
+        ["save_page", { session, title: "t", html: "x", data: {} }],
+        ["get_selection", { page: "abcdefghij" }],
       ] as [string, Args][]) {
         const result = await call(name, args);
         expect(result.isError, name).to.equal(true);
@@ -843,88 +845,293 @@ describe("MCP queries (integration)", function () {
     });
   });
 
-  describe("save_view", () => {
-    async function viewOf(text: string, session: string, uid = "admin1"): Promise<McpView> {
-      const { data } = await call("save_view", {
-        session,
-        title: "Überfällige Rechnungen",
-        blocks: [
-          { kind: "heading", text: "Offen" },
-          { kind: "paragraph", text },
-          { kind: "list", items: [text] },
-          {
-            kind: "table",
-            columns: [{ label: "Wer" }, { label: "CHF", align: "right" }],
-            rows: [[text, 12.5]],
-          },
-        ],
-      });
-      expect(data.link).to.match(new RegExp(`^${ORIGIN}/views/[A-Za-z0-9]+$`));
-      return mcpQueryHandlers.mcpGetView(page(uid, { viewId: data.link.split("/").pop() }));
+  describe("pages", () => {
+    const get = (pageId: string, uid = "admin1") =>
+      mcpQueryHandlers.mcpGetPage(page(uid, { pageId }));
+    const send = (pageId: string, handles: unknown, uid = "admin1") =>
+      mcpQueryHandlers.mcpSendSelection(page(uid, { pageId, handles: handles as string[] }));
+    const save = (session: string, args: Args = {}) =>
+      call("save_page", { session, title: "Offen", html: "<p>x</p>", data: {}, ...args });
+    /** A session, and a handle of each person by their uid. */
+    async function start() {
+      const { data } = await call("query_data", { collection: "people" });
+      const { codec } = (await openOwnSession(principal.uid, data.session))!;
+      return {
+        session: data.session as string,
+        handleOf: (path: string) => codec.record(path)!,
+      };
     }
+    const asObjects = (table: McpPage["data"][string]) =>
+      table.rows.map((row) => Object.fromEntries(row.map((c, i) => [table.columns[i].name, c])));
 
-    it("shows current real values, and Claude's text as text", async () => {
-      await bill("billA", "member1", 42000010, { cancellationReason: "Doppelt erfasst" });
-      const bills = await call("query_data", {
-        collection: "bills",
-        fields: ["userId", "cancellationReason"],
+    it("fills in current data with real values and says what it read", async () => {
+      await bill("old", "member1", 42000010, { created: daysAgo(60), amount: 10.5 });
+      await bill("paid", "member2", 42000020, {
+        paidAt: Timestamp.fromDate(new Date("2026-03-31T12:00:00+02:00")),
+        paidVia: "ebanking",
+        cancellationReason: "Doppelt erfasst",
       });
-      const [row] = records(bills);
-      await person("member1").update({ lastName: "Neu" });
-      const view = await viewOf(
-        `<b>${row.userId}</b>: ${row.id}, ${row.cancellationReason}`,
-        bills.data.session
-      );
-      const line = [
-        { text: "<b>" },
-        { text: "Erika Neu", real: true },
-        { text: "</b>: " },
-        { text: "RE-4200001", real: true },
-        { text: ", " },
-        { text: "Doppelt erfasst", real: true },
-      ];
-      expect(view.title).to.deep.equal([{ text: "Überfällige Rechnungen" }]);
-      expect(view.blocks).to.deep.equal([
-        { kind: "heading", text: [{ text: "Offen" }] },
-        { kind: "paragraph", text: line },
-        { kind: "list", items: [line] },
-        {
-          kind: "table",
-          table: {
-            columns: [{ label: "Wer" }, { label: "CHF", align: "right" }],
-            rows: [[line, [{ text: "12.5" }]]],
+      await person("member1").update({
+        phone: "+41790000000",
+        billingAddress: { street: "Seestrasse 1", city: "Wädenswil" },
+      });
+      const { session, handleOf } = await start();
+      const erika = handleOf("users/member1");
+      const html = `<h1>Für ${erika}</h1><script>oww.data</script>`;
+      const saved = await save(session, {
+        title: `Offen: ${erika}`,
+        html,
+        data: {
+          overdue: { collection: "overdue_bills" },
+          paid: {
+            collection: "bills",
+            filters: [{ field: "status", op: "==", value: "paid" }],
+            fields: ["status", "amount", "paidAt", "userId", "cancellationReason", "cancelledAt"],
+          },
+          person: {
+            collection: "people",
+            filters: [{ field: "id", op: "==", value: erika }],
+            fields: ["lastName", "phone", "billingAddress", "roles"],
           },
         },
+      });
+      expect(saved.isError, saved.text).to.equal(false);
+      expect(saved.data).to.have.all.keys("page", "link", "expires", "next");
+      expect(saved.data.link).to.equal(`${ORIGIN}/pages/${saved.data.page}`);
+
+      // Read on opening, so later changes count.
+      await person("member1").update({ lastName: "Neu" });
+      const before = Date.now();
+      const shown = await get(saved.data.page);
+      expect(shown).to.include({ pageId: saved.data.page, html, canSelect: true });
+      expect(shown.title).to.equal(`Offen: ${erika}`);
+      expect(shown.labels).to.deep.equal({ [erika]: "Erika Neu" });
+      expect(shown.readAtMs).to.be.within(before, Date.now());
+      expect(shown.expiresAtMs).to.be.greaterThan(before);
+
+      const { overdue, paid, person: people } = shown.data;
+      expect(overdue.truncated).to.equal(false);
+      expect(overdue.columns).to.deep.equal([
+        { name: "id", label: "Eintrag", type: "record" },
+        { name: "number", label: "Nummer", type: "text" },
+        { name: "amount", label: "Betrag", type: "number" },
+        { name: "created", label: "Datum", type: "date" },
+        { name: "userId", label: "Person", type: "record" },
+        { name: "days_since_issue", label: "Tage seit Rechnung", type: "number" },
+      ]);
+      const [bill1] = asObjects(overdue);
+      expect(bill1).to.deep.include({
+        id: { label: "RE-4200001", handle: handleOf("bills/old") },
+        amount: 10.5,
+        userId: { label: "Erika Neu", handle: erika },
+        days_since_issue: 60,
+      });
+      const [bill2] = asObjects(paid);
+      expect(bill2).to.deep.include({
+        status: "paid",
+        paidAt: "2026-03-31T12:00:00+02:00",
+        cancellationReason: "Doppelt erfasst",
+        cancelledAt: null,
+      });
+      expect(paid.columns[1].values).to.include({ paid: "bezahlt" });
+      expect(paid.columns[5].type).to.equal("hidden");
+      const [one] = asObjects(people);
+      expect(one).to.deep.include({ lastName: "Neu", phone: "+41790000000", roles: null });
+      expect(one.billingAddress).to.contain("Seestrasse 1");
+
+      expect(shown.sources).to.deep.equal([
+        "Rechnungen: Status ist überfällig. Angezeigt: Nummer, Betrag, Datum, Person. " +
+          "Höchstens 200 Zeilen.",
+        "Rechnungen: Status ist bezahlt. Angezeigt: Status, Betrag, Bezahlt am, Person, " +
+          "Stornogrund, Storniert am. Höchstens 50 Zeilen.",
+        "Personen: Eintrag ist «Erika Neu». Angezeigt: Nachname, Telefon, Rechnungsadresse, Rollen. " +
+          "Höchstens 50 Zeilen.",
       ]);
     });
 
-    it("is open to another admin, but to nobody without the rights", async () => {
-      const people = await call("query_data", { collection: "people", limit: 1 });
-      const { session } = people.data;
-      const [first] = records(people);
-      expect(plain((await viewOf(first.id as string, session, "admin2")).title)).to.contain("Über");
-      expect(await refusal(viewOf("x", session, "member1"))).to.equal("permission-denied");
+    it("keeps nested parts and marks what was cut off", async () => {
+      for (const id of ["a", "b"]) {
+        await db.doc(`checkouts/${id}`).set({
+          userId: person("member1"),
+          status: "closed",
+          created: daysAgo(1),
+          workshopsVisited: ["holz"],
+          summary: { totalPrice: 8 },
+          persons: [{ name: "Gast Muster", userType: "erwachsen", userRef: person("member1") }],
+        });
+      }
+      const { session, handleOf } = await start();
+      const visits = {
+        collection: "visits",
+        fields: ["summary", "workshopsVisited", "persons"],
+      };
+      // No limit of its own: ours cuts it off.
+      for (let i = 0; i < DEFAULT_ROWS; i++) {
+        await db.doc(`checkouts/more${i}`).set({ status: "closed", created: daysAgo(2) });
+      }
+      const chosen = { ...visits, limit: 1 };
+      const most = { ...visits, limit: MAX_ROWS };
+      const lines = { collection: "visit_items", visit: handleOf("checkouts/a") };
+      const saved = await save(session, { data: { visits, lines, chosen, most } });
+      const { data, sources } = await get(saved.data.page);
+      expect(data.visits.truncated).to.equal(true);
+      expect(data.chosen.rows).to.have.length(1);
+      expect(data.chosen.truncated).to.equal(false);
+      expect(data.most.truncated).to.equal(false);
+      expect(data.visits.columns.map((c) => c.type)).to.deep.equal([
+        "record",
+        "object",
+        "list",
+        "list",
+      ]);
+      expect(asObjects(data.visits)[0]).to.deep.include({
+        summary: { totalPrice: 8 },
+        workshopsVisited: ["holz"],
+        persons: [
+          {
+            name: "Gast Muster",
+            userType: "erwachsen",
+            userRef: { label: "Erika Muster", handle: handleOf("users/member1") },
+          },
+        ],
+      });
+      expect(data.lines.rows).to.deep.equal([]);
+      expect(sources[1]).to.match(/^Positionen: Besuch ist «Besuch vom \d/);
     });
 
-    it("refuses invented handles and disappears with the connection", async () => {
-      const { session } = (await call("query_data", { collection: "people" })).data;
-      const invented = await call("save_view", {
-        session,
-        title: "t",
-        blocks: [{ kind: "paragraph", text: `person_${"A".repeat(59)}` }],
-      });
-      expect(invented.isError).to.equal(true);
+    it("runs with the viewer's rights, and shows nothing without any", async () => {
+      await bill("old", "member1", 42000010, { created: daysAgo(60) });
+      const { session, handleOf } = await start();
+      const { data } = await save(session, { data: { bills: { collection: "overdue_bills" } } });
+      const other = await get(data.page, "admin2");
+      expect(other.canSelect).to.equal(false);
+      expect(other.data.bills.rows).to.have.length(1);
+      expect(await refusal(send(data.page, [handleOf("users/member1")], "admin2"))).to.equal(
+        "permission-denied"
+      );
 
-      const { data } = await call("save_view", {
+      expect(await refusal(get(data.page, "member1"))).to.equal("permission-denied");
+      await person("admin1").update({ roles: [] });
+      expect(await refusal(get(data.page))).to.equal("permission-denied");
+      expect(await refusal(send(data.page, []))).to.equal("permission-denied");
+      expect(await refusal(get("../users/x", "admin2"))).to.equal("expired");
+    });
+
+    it("ends with its session and with the connection", async () => {
+      const { session } = await start();
+      const pageId = (await save(session)).data.page;
+      const ended = async () => {
+        expect(await refusal(get(pageId))).to.equal("expired");
+        expect(await refusal(send(pageId, []))).to.equal("expired");
+        const selection = await call("get_selection", { page: pageId });
+        expect(selection.isError).to.equal(true);
+        expect(selection.text).to.contain("does not exist or has ended");
+      };
+      expect(await refusal(get(pageId))).to.equal("allowed");
+
+      const ref = mcpCollections(db).sessions.doc(session);
+      const { expiresAt } = (await ref.get()).data()!;
+      await ref.update({ expiresAt: daysAgo(1) });
+      await ended();
+      expect((await save(session)).text).to.contain("has ended");
+      await ref.update({ expiresAt });
+
+      const grantRef = mcpCollections(db).grants.doc("grant1");
+      await grantRef.update({ revokedAt: Timestamp.now() });
+      await ended();
+      await revokeGrant(db, grantRef);
+      await ended();
+      expect((await mcpCollections(db).pages.get()).size).to.equal(0);
+    });
+
+    it("hands the selection to the account that saved the page, and to no other", async () => {
+      const { session, handleOf } = await start();
+      const pageId = (await save(session)).data.page;
+      const selection = async () => (await call("get_selection", { page: pageId })).data;
+      expect(await selection()).to.deep.equal({ status: "waiting" });
+
+      const [erika, hans] = [handleOf("users/member1"), handleOf("users/member2")];
+      // In our order: one chosen by the page's script could spell a name.
+      const sorted = [erika, hans].sort();
+      for (const sent of [[...sorted, sorted[0]], [...sorted].reverse()]) {
+        await send(pageId, sent);
+        expect(await selection()).to.deep.equal({ handles: sorted });
+      }
+      await send(pageId, [hans]);
+      expect(await selection()).to.deep.equal({ handles: [hans] });
+
+      // They are of use in the session they come from.
+      const found = await call("query_data", {
+        collection: "people",
         session,
-        title: "t",
-        blocks: [{ kind: "paragraph", text: "x" }],
+        filters: [{ field: "id", op: "in", value: [hans] }],
       });
-      const viewId = data.link.split("/").pop();
-      const get = () => refusal(mcpQueryHandlers.mcpGetView(page("admin1", { viewId })));
-      expect(await get()).to.equal("allowed");
-      await mcpCollections(db).grants.doc("grant1").update({ revokedAt: Timestamp.now() });
-      expect(await get()).to.equal("expired");
+      expect(found.data.rows).to.have.length(1);
+
+      principal = await grant("admin2", "grant2");
+      expect((await call("get_selection", { page: pageId })).text).to.contain("does not exist");
+    });
+
+    it("takes no text, invented or foreign handle in a selection", async () => {
+      const { session, handleOf } = await start();
+      const foreign = await start();
+      const pageId = (await save(session)).data.page;
+      const erika = handleOf("users/member1");
+      await send(pageId, [erika]);
+      for (const handles of [
+        [erika, "Erika Muster"],
+        [`person_${"A".repeat(59)}`],
+        [`${erika}x`],
+        [foreign.handleOf("users/member1")],
+        [erika.replace("person_", "bill_")],
+        [{ label: "Erika" }],
+        Array(501).fill(erika),
+        erika,
+        undefined,
+      ]) {
+        expect(await refusal(send(pageId, handles))).to.equal("invalid-argument");
+      }
+      expect((await call("get_selection", { page: pageId })).data).to.deep.equal({
+        handles: [erika],
+      });
+    });
+
+    it("refuses what would not work once opened", async () => {
+      const { session } = await start();
+      const foreign = await start();
+      const bills = { collection: "bills" };
+      for (const [args, message] of [
+        [{ html: "ü".repeat(256 * 1024 + 1) }, "at most 512 KB"],
+        [{ html: `<p>person_${"A".repeat(59)}</p>` }, "did not issue"],
+        [{ title: foreign.handleOf("users/member1") }, "did not issue"],
+        [{ data: { a: { ...bills, filters: [{ field: "email", op: "empty" }] } } }, "hidden"],
+        [{ data: { a: { ...bills, fields: ["amuont"] } } }, "unknown field"],
+        [{ data: { a: { ...bills, filter: [] } } }, "filter"],
+        [{ data: { "a b": bills } }, ""],
+        [{ data: { a: { collection: "audit_log" } } }, ""],
+        [{ data: { a: { collection: "overdue_bills", limit: 3 } } }, ""],
+        [
+          { data: Object.fromEntries([...Array(11)].map((_, i) => [`q${i}`, bills])) },
+          "at most 10 queries",
+        ],
+      ] as [Args, string][]) {
+        const result = await save(session, args);
+        expect(result.isError, message).to.equal(true);
+        expect(result.text).to.contain(message);
+      }
+      expect((await mcpCollections(db).pages.get()).size).to.equal(0);
+      const largest = await save(session, { html: "x".repeat(512 * 1024) });
+      expect(largest.isError, largest.text).to.equal(false);
+    });
+
+    it("shows no part of the page if a query fails", async () => {
+      const { session } = await start();
+      const people = { collection: "people" };
+      const { data } = await save(session, { data: { people, bills: { collection: "bills" } } });
+      // As after a deploy that hides a field a stored query filters by.
+      const queries = { people, bills: { collection: "bills", filters: [{ field: "email", op: "empty" }] } };
+      await mcpCollections(db).pages.doc(data.page).update({ queries: JSON.stringify(queries) });
+      expect(await refusal(get(data.page))).to.equal("failed-precondition");
     });
   });
 
@@ -1149,20 +1356,46 @@ describe("MCP queries (integration)", function () {
           .flatMap((row) => Object.values(row))
           .filter((v) => typeof v === "string")
           .join(" ");
-        const saved = await run("save_view", {
+        const everything = { fields: ["*"] };
+        const saved = await run("save_page", {
           session,
           title: "t",
-          blocks: [{ kind: "paragraph", text }],
+          html: `<p>${text}</p>`,
+          data: {
+            overdue: { collection: "overdue_bills" },
+            people: { collection: "people", ...everything },
+            visits: { collection: "visits", ...everything },
+            lines: { collection: "visit_items", visit, ...everything },
+          },
         });
-        const view = await mcpQueryHandlers.mcpGetView(
-          page("admin1", { viewId: saved.data.link.split("/").pop() })
-        );
-        expect(JSON.stringify(view)).to.contain(MARK);
-        await run("save_view", {
+        const { page: pageId } = saved.data;
+        await run("get_selection", { page: pageId });
+        const shown = await mcpQueryHandlers.mcpGetPage(page("admin1", { pageId }));
+        // The page has it all; what comes back from it has not.
+        expect(JSON.stringify(shown.labels)).to.contain(MARK);
+        for (const table of Object.values(shown.data)) {
+          expect(JSON.stringify(table)).to.contain(MARK);
+        }
+        const select = (handles: string[]) =>
+          mcpQueryHandlers.mcpSendSelection(page("admin1", { pageId, handles }));
+        await select(Object.keys(shown.labels));
+        const selected = await run("get_selection", { page: pageId });
+        expect(selected.data.handles).to.have.length(Object.keys(shown.labels).length);
+        expect(await refusal(select([id("Person")]))).to.equal("invalid-argument");
+        expect(await refusal(select(Object.values(shown.labels)))).to.equal("invalid-argument");
+        await run("get_selection", { page: id("Person") });
+        await run("save_page", {
           session,
           title: "t",
-          blocks: [{ kind: "paragraph", text: `person_${id("Person")}${id("Person")}` }],
+          html: `person_${id("Person")}${id("Person")}`,
+          data: {},
         });
+        for (const query of [
+          { collection: "bills", fields: [`x${MARK}`] },
+          { collection: "bills", filters: [{ field: "userId", op: "==", value: id("Person") }] },
+        ]) {
+          await run("save_page", { session, title: "t", html: "x", data: { bills: query } });
+        }
         await run("get_person_query", { query: id("Person") });
         await run("query_data", { collection: "audit_log", session });
         await run("query_data", { collection: "bills", session: id("Person") });
