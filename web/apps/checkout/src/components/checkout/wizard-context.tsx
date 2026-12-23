@@ -330,6 +330,11 @@ export interface WizardContextValue {
   // ----- online payment (ADR-0056) -----
   /** The online payment on its way out or back; null when there is none. */
   webPayment: WebPaymentState | null
+  /** The payment's own screen replaces the visit. */
+  webPaymentShown: boolean
+  /** The person's own browser, where Wallee's page can open: the server
+   * refuses it for a badge session (ADR-0056). */
+  ownDevice: boolean
   /**
    * The visit, its persons and items are loaded, so it can be priced: paying
    * right after a load would else start with nothing, or charge more than the
@@ -1386,8 +1391,9 @@ export function WizardProvider({
     submit,
   ])
 
+  const ownDevice = !kiosk && !bridge.available && !isTagAuth
   const webPayment = useWebPayment({
-    enabled: !kiosk && !bridge.available && !isTagAuth,
+    enabled: ownDevice,
     returned: paymentReturned,
     uid: user?.uid ?? null,
     authLoading: authLoading || userDocLoading,
@@ -1470,6 +1476,8 @@ export function WizardProvider({
     startTerminalPayment: terminalPayment.start,
     abortTerminalPayment: terminalPayment.abort,
     webPayment: webPayment.webPayment,
+    webPaymentShown: webPayment.webPaymentShown,
+    ownDevice,
     webPaymentReady: roster.inStep(checkoutId) && !checkoutCreateInFlight &&
       !itemsSubscriptionLoading,
     startWebPayment: webPayment.start,

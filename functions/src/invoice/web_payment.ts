@@ -28,6 +28,7 @@ import {
   billOnlinePayability,
   billPaymentReturnPath,
   formatWebPaymentReference,
+  isPaymentReferenceId,
   lastOpenedWebAttempt,
   type CheckWebPaymentRequest,
   type CheckWebPaymentResponse,
@@ -37,7 +38,7 @@ import {
   type WebPaymentStatus,
   type WebPaymentTarget,
 } from "@oww/shared";
-import type { CheckoutEntity, WebAttemptEntity } from "../types/firestore_entities";
+import type { CheckoutEntity, StoredWebAttempt, WebAttemptEntity } from "../types/firestore_entities";
 import { stableKey } from "./attempt_settlement";
 import {
   assertCheckoutPrincipal,
@@ -53,11 +54,12 @@ import {
   priceAttempt,
   saveBillingAddress,
 } from "./price_attempt";
-import { formatBillReference, type BillEntity, type BillWebAttempt } from "./types";
+import { formatBillReference, type BillEntity } from "./types";
 import {
-  askWalleeAbout,
+  askWalleeOrRefuse,
+  recentWebAttempts,
+  walleeUnavailable,
   type AskedAttempts,
-  type StoredWebAttempt,
   type WebAttemptState,
 } from "./web_settlement";
 import {
@@ -69,7 +71,7 @@ import {
 import { resolveCheckoutDomain } from "../util/checkout-domain";
 
 /**
- * Attempts per visit or bill, like at the terminal: a person retrying this
+ * Attempts per visit or bill in a week, like at the terminal: a person retrying this
  * often needs the team. One whose transaction couldn't be created is
  * removed again and doesn't count.
  */
@@ -79,6 +81,12 @@ export const MAX_WEB_ATTEMPTS = 10;
 const VISIT_LINE_ITEM = "Werkstattbesuch";
 
 // ── Shared by both prepares ──────────────────────────────────────────────
+
+/** What an attempt pays, before it has its number and transaction. */
+type AttemptContent<T extends StoredWebAttempt> = Omit<
+  T,
+  "reference" | "transactionId" | "openedAt"
+>;
 
 /** What a prepare decided in its transaction. */
 type Decision =
@@ -106,10 +114,8 @@ function requireOwnDevice(request: CallableRequest<unknown>): string {
  * Clients choose the id of a checkout they create. One that doesn't fit into
  * a payment reference is refused here, or anybody could cause an error alert.
  */
-const REFERENCE_ID_PATTERN = /^[A-Za-z0-9]{1,40}$/;
-
 function requireDocId(value: unknown, name: string): string {
-  if (typeof value !== "string" || !REFERENCE_ID_PATTERN.test(value)) {
+  if (typeof value !== "string" || !isPaymentReferenceId(value)) {
     throw new HttpsError("invalid-argument", `${name} is required`);
   }
   return value;
@@ -124,46 +130,18 @@ function requireConfig(): WalleeConfig {
 }
 
 /**
- * Wallee can't be reached or refuses. A warning, not an alert: the person
- * can retry and nothing was charged.
- */
-function walleeUnavailable(step: string, ref: DocumentReference, err: unknown): HttpsError {
-  logger.warn("web_payment_wallee_failed", {
-    event: "web_payment_wallee_failed",
-    step,
-    path: ref.path,
-    error: err instanceof Error ? err.message : String(err),
-  });
-  return new HttpsError(
-    "unavailable",
-    "Der Zahlungsdienst antwortet gerade nicht. Bitte versuche es nochmals.",
-  );
-}
-
-async function ask(
-  ref: DocumentReference,
-  attempts: Record<string, StoredWebAttempt> | undefined,
-): Promise<AskedAttempts> {
-  try {
-    return await askWalleeAbout(attempts ?? {});
-  } catch (err) {
-    throw walleeUnavailable("ask", ref, err);
-  }
-}
-
-/**
  * The number of the earlier attempt to send the person back to, or null to
  * create a new one. Refuses when a new payment would knowingly risk charging twice:
  * another request is preparing one right now, or money arrived that
  * couldn't be booked.
  */
-export function resumableAttempt<T extends StoredWebAttempt>(
+export function resumableAttempt<T>(
   attempts: Record<string, T>,
   asked: AskedAttempts,
   hasSameContent: (attempt: T) => boolean,
 ): string | null {
   const newestFirst = Object.keys(attempts).sort((a, b) => Number(b) - Number(a));
-  const stateOf = (n: string) => asked.get(n)?.state;
+  const stateOf = (n: string) => asked.get(n);
   // An attempt we didn't ask about was stored since: a second tab or tap.
   if (newestFirst.some((n) => (stateOf(n) ?? "creating") === "creating")) {
     throw new HttpsError(
@@ -189,28 +167,29 @@ export function resumableAttempt<T extends StoredWebAttempt>(
 function resumeAttempt(
   tx: Transaction,
   ref: DocumentReference,
+  attempts: Record<string, StoredWebAttempt>,
   attempt: string,
-  asked: AskedAttempts,
 ): Decision {
   tx.update(ref, { [`webAttempts.${attempt}.openedAt`]: Timestamp.now() });
   // Only an attempt with a transaction is unfinished or authorized.
-  return { kind: "resume", transactionId: asked.get(attempt)!.transactionId! };
+  return { kind: "resume", transactionId: attempts[attempt].transactionId! };
 }
 
 /** Stores the new attempt under the next number and says what to create. */
 function storeAttempt(
   tx: Transaction,
   ref: DocumentReference,
-  stored: { webAttempts?: Record<string, unknown>; webAttemptCount?: number },
+  stored: { webAttempts?: Record<string, StoredWebAttempt>; webAttemptCount?: number },
   args: {
     config: WalleeConfig;
     target: WebPaymentTarget;
-    content: Omit<BillWebAttempt, "reference" | "transactionId" | "openedAt">;
+    content: AttemptContent<StoredWebAttempt>;
     lineItemName: string;
     returnPath: string;
   },
 ): Decision {
-  if (Object.keys(stored.webAttempts ?? {}).length >= MAX_WEB_ATTEMPTS) {
+  // A bill keeps its failed ones, which mustn't block it for good.
+  if (Object.keys(recentWebAttempts(stored.webAttempts, Date.now())).length >= MAX_WEB_ATTEMPTS) {
     throw new HttpsError(
       "failed-precondition",
       "Zu viele Zahlungsversuche. Bitte melde dich beim Team.",
@@ -307,7 +286,7 @@ async function storeTransactionId(
 }
 
 const isSettled = (asked: AskedAttempts) =>
-  [...asked.values()].some((a) => a.state === "settled");
+  [...asked.values()].includes("settled");
 
 // ── A visit ──────────────────────────────────────────────────────────────
 
@@ -316,8 +295,8 @@ const paidOnline = (checkout: CheckoutEntity) =>
 
 /** The person would pay for the same thing again: reuse the page. */
 function samePricedVisit(
-  a: Omit<WebAttemptEntity, "reference" | "transactionId" | "openedAt">,
-  b: Omit<WebAttemptEntity, "reference" | "transactionId" | "openedAt">,
+  a: AttemptContent<WebAttemptEntity>,
+  b: AttemptContent<WebAttemptEntity>,
 ): boolean {
   const content = ({ amount, usageType, persons, summary, items, machineUsageIds }: typeof a) =>
     stableKey({ amount, usageType, persons, summary, items, machineUsageIds });
@@ -359,7 +338,7 @@ export const prepareWebPaymentHandler = async (
   // Also refuses the method while the ops config offers it nowhere.
   await assertPaymentMethodAllowed("wallee_web", before.userId ?? null);
 
-  const asked = await ask(ref, before.webAttempts);
+  const asked = await askWalleeOrRefuse(ref, before.webAttempts);
   if (isSettled(asked)) return { status: "paid" };
 
   const resolved = await resolveExistingClose(callerUid, isAnonymous, {
@@ -382,7 +361,7 @@ export const prepareWebPaymentHandler = async (
     );
     const next: Decision =
       resumed !== null
-        ? resumeAttempt(tx, ref, resumed, asked)
+        ? resumeAttempt(tx, ref, checkout.webAttempts!, resumed)
         : storeAttempt(tx, ref, checkout, {
           config,
           target: "visit",
@@ -432,7 +411,7 @@ export const prepareBillPaymentHandler = async (
   if (before.paidAt) return { status: "paid" };
   await assertPaymentMethodAllowed("wallee_web", before.userId);
 
-  const asked = await ask(ref, before.webAttempts);
+  const asked = await askWalleeOrRefuse(ref, before.webAttempts);
   if (isSettled(asked)) return { status: "paid" };
 
   const reconciledUntilMs = await loadReconciledUntilMs();
@@ -451,7 +430,7 @@ export const prepareBillPaymentHandler = async (
       asked,
       (earlier) => earlier.amount === bill.amount,
     );
-    if (resumed !== null) return resumeAttempt(tx, ref, resumed, asked);
+    if (resumed !== null) return resumeAttempt(tx, ref, bill.webAttempts!, resumed);
     return storeAttempt(tx, ref, bill, {
       config,
       target: "bill",
@@ -465,15 +444,16 @@ export const prepareBillPaymentHandler = async (
 
 // ── The way back ─────────────────────────────────────────────────────────
 
+/** An attempt that got a transaction is in one of these. */
+type CreatedState = Exclude<WebAttemptState, "creating" | "not-created">;
+
 /** "refused" stays pending: money arrived, and a person has to look at it. */
-const STATUS_OF: Readonly<Record<WebAttemptState, WebPaymentStatus>> = {
+const STATUS_OF: Readonly<Record<CreatedState, WebPaymentStatus>> = {
   settled: "paid",
   refused: "pending",
   authorized: "pending",
   unfinished: "pending",
   failed: "failed",
-  creating: "pending",
-  "not-created": "none",
 };
 
 /** The attempts that got a transaction; the person can only return from one. */
@@ -492,15 +472,15 @@ function createdAttempts<T extends StoredWebAttempt>(
 function attemptToReport<T extends StoredWebAttempt>(
   attempts: Record<string, T>,
   asked: AskedAttempts,
-): { attempt: T; state: WebAttemptState } {
+): { attempt: T; state: CreatedState } {
   const withState = (state: WebAttemptState) =>
-    Object.keys(attempts).find((n) => asked.get(n)?.state === state);
+    Object.keys(attempts).find((n) => asked.get(n) === state);
   const n =
     withState("settled") ??
     withState("refused") ??
     withState("authorized") ??
     lastOpenedWebAttempt(attempts)![0];
-  return { attempt: attempts[n], state: asked.get(n)?.state ?? "unfinished" };
+  return { attempt: attempts[n], state: asked.get(n) as CreatedState };
 }
 
 /**
@@ -527,7 +507,7 @@ async function checkVisit(
   const attempts = createdAttempts(checkout.webAttempts);
   if (Object.keys(attempts).length === 0) return { status: "none" };
 
-  const { attempt, state } = attemptToReport(attempts, await ask(ref, attempts));
+  const { attempt, state } = attemptToReport(attempts, await askWalleeOrRefuse(ref, attempts));
   if (state === "settled" || state === "refused") {
     // Booked just now, or closed another way meanwhile.
     const now = (await ref.get()).data() as CheckoutEntity | undefined;
@@ -564,6 +544,6 @@ async function checkBill(billId: string, callerUid: string): Promise<CheckWebPay
   const attempts = createdAttempts(bill.webAttempts);
   if (bill.cancelledAt || Object.keys(attempts).length === 0) return { status: "none" };
 
-  const { attempt, state } = attemptToReport(attempts, await ask(ref, attempts));
+  const { attempt, state } = attemptToReport(attempts, await askWalleeOrRefuse(ref, attempts));
   return { status: STATUS_OF[state], amount: attempt.amount };
 }

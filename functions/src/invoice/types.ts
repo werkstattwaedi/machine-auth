@@ -14,6 +14,7 @@ import {
   PaymentMethod,
   PaidVia,
   UsageType,
+  StoredWebAttempt,
 } from "../types/firestore_entities";
 
 // Legacy queue marker, superseded by `paymentMethod` (ADR-0052): "beleg" =
@@ -37,20 +38,6 @@ export type BillSource = "checkout" | "membership-renewal";
  * on its payment page (`online`, ADR-0056) — the bill is born paid then.
  */
 export type BillAckSource = "user" | "auto" | "terminal" | "online";
-
-/** One attempt to pay an existing bill on Wallee's page (ADR-0056). */
-export interface BillWebAttempt {
-  reference: string;
-  /** CHF, the amount of the transaction. */
-  amount: number;
-  /** The transaction we created; null until Wallee answered. */
-  transactionId: number | null;
-  createdAt: Timestamp;
-  /** When the person was last sent back to this attempt's page, if ever. */
-  openedAt?: Timestamp;
-  /** The principal that prepared it. */
-  preparedBy: string;
-}
 
 export interface BillEntity {
   userId: DocumentReference;
@@ -88,7 +75,7 @@ export interface BillEntity {
   walleePaymentBrand?: string | null;
   // Attempts to pay this open bill online (ADR-0056), keyed by attempt
   // number, and the last number handed out. Server-only.
-  webAttempts?: Record<string, BillWebAttempt>;
+  webAttempts?: Record<string, StoredWebAttempt>;
   webAttemptCount?: number;
   // The committed payment method (ADR-0052): null until committed, and for
   // a CHF 0 bill. What the bill does follows from its PAYMENT_METHOD_INFO

@@ -391,7 +391,8 @@ export interface CheckoutDoc extends AuditFields {
   > | null
   /**
    * Priced online attempts by number (ADR-0056), function-written. How a
-   * payment stands is `checkWebPayment`'s answer, never read from here.
+   * payment stands is `checkWebPayment`'s answer; from here only the amount
+   * is read, to show it until that answer is in.
    */
   webAttempts?: Record<
     string,
@@ -496,18 +497,6 @@ export interface BillDoc extends AuditFields {
   paymentMethodConfirmationSource?: "user" | "auto" | "terminal" | "online" | null
   walleeTransactionId?: number | null
   walleeReceiptText?: string | null
-  /** Attempts to pay this open bill online (ADR-0056), function-written. */
-  webAttempts?: Record<
-    string,
-    {
-      amount: number
-      reference: string
-      transactionId: number | null
-      createdAt: Timestamp
-      openedAt?: Timestamp
-    }
-  >
-  webAttemptCount?: number
   // The committed payment method and the document (ADR-0052). Missing on
   // bills minted before it — read them through the `@oww/shared` resolvers
   // (`isCollectedBeleg`, `billDocumentOf`), never directly. Mirrors

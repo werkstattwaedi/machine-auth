@@ -53,7 +53,8 @@ import * as logger from "firebase-functions/logger";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { getFirestore } from "firebase-admin/firestore";
 import { getAuth, UserRecord } from "firebase-admin/auth";
-import { recentWebAttempts, type StoredWebAttempt } from "../invoice/web_settlement";
+import { recentWebAttempts } from "../invoice/web_settlement";
+import type { StoredWebAttempt } from "../types/firestore_entities";
 
 /**
  * Throwaway auth principals idle for longer than this expire and have

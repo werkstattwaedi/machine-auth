@@ -138,6 +138,7 @@ describe("online payment (ADR-0056)", () => {
       submitting: false,
       terminal: null,
       webPayment,
+      webPaymentShown: !!webPayment && (webPayment as { phase: string }).phase !== "starting",
       clearWebPayment: vi.fn(),
       kiosk: false,
     }

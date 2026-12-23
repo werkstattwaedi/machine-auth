@@ -66,6 +66,7 @@ import {
   markEntryFeeWaivedToday,
   priceCheckoutItems,
   resolvePersonUsageTypes,
+  mayJustBePaid,
 } from "./close_checkout_and_get_payment";
 import {
   tryGeneratePdf,
@@ -294,6 +295,15 @@ interface LoadedEntry {
   replacement: PreparedReplacement | null;
 }
 
+/** Money for a bill cancelled meanwhile would have to be sorted out by hand. */
+function assertNotBeingPaidOnline(bill: BillEntity, label: string): void {
+  if (!Object.values(bill.webAttempts ?? {}).some(mayJustBePaid)) return;
+  throw new HttpsError(
+    "failed-precondition",
+    `${label} wird vielleicht gerade online bezahlt. Bitte versuche es in einer Stunde nochmals.`,
+  );
+}
+
 function refLabel(bill: BillEntity): string {
   return formatBillReference(bill);
 }
@@ -480,6 +490,7 @@ export const correctCheckoutsHandler = async (
           `${label} ist bereits bezahlt — bezahlte Rechnungen können in dieser Version nicht korrigiert werden.`,
         );
       }
+      assertNotBeingPaidOnline(l.bill, label);
       if ((l.bill.source ?? "checkout") === "membership-renewal") {
         throw new HttpsError(
           "failed-precondition",
@@ -504,6 +515,7 @@ export const correctCheckoutsHandler = async (
           `Sammelrechnung ${label} ist bereits bezahlt — bezahlte Rechnungen können in dieser Version nicht korrigiert werden.`,
         );
       }
+      assertNotBeingPaidOnline(aggregate, `Sammelrechnung ${label}`);
     }
 
     // ---- writes ----

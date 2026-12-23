@@ -34,7 +34,7 @@ import type {
   ItemType,
   PaymentMethod,
   UsageType,
-  WebAttemptEntity,
+  StoredWebAttempt,
 } from "../types/firestore_entities";
 import {
   PAYMENT_METHOD_INFO,
@@ -367,7 +367,8 @@ export function recomputeSummary(
     usageType,
     items,
     standardEntryFee: (userType) => standardEntryFeeFor(userType, configFees),
-    tip: clientTip,
+    // Unvalidated input: anything but a number would make the total NaN.
+    tip: Number.isFinite(clientTip) ? clientTip : 0,
   });
 }
 
@@ -1141,7 +1142,8 @@ export async function priceOpenCheckout(
  */
 export const JUST_PAID_WINDOW_MS = 60 * 60 * 1000;
 
-function mayJustBePaid({ transactionId, openedAt, createdAt }: WebAttemptEntity): boolean {
+/** Whether a person may be paying, or have paid, without us knowing yet. */
+export function mayJustBePaid({ transactionId, openedAt, createdAt }: StoredWebAttempt): boolean {
   if (transactionId === null) return false;
   return Date.now() - (openedAt ?? createdAt).toMillis() < JUST_PAID_WINDOW_MS;
 }
@@ -1178,7 +1180,7 @@ export async function settleOnlinePaymentsBeforeClose(
     return;
   }
   // Approved, booked within seconds: closing now would charge twice.
-  if ([...asked.values()].some((a) => a.state === "authorized")) {
+  if ([...asked.values()].includes("authorized")) {
     throw new HttpsError(
       "failed-precondition",
       "Deine Online-Zahlung wird gerade bestätigt. Bitte versuche es in einem Moment nochmals.",

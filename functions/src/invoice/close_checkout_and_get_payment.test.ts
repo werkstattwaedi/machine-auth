@@ -159,6 +159,12 @@ describe("isValidItem", () => {
 });
 
 describe("recomputeSummary", () => {
+  it("takes no tip that isn't a number", () => {
+    for (const tip of ["5", NaN, Infinity]) {
+      expect(recomputeSummary([], "regular", [], null, tip as number).totalPrice).to.equal(0);
+    }
+  });
+
   it("sums entry fees + items + tip with config-supplied fees", () => {
     const config = {
       erwachsen: { regular: 15, materialbezug: 0, intern: 0, hangenmoos: 15 },

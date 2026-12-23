@@ -38,6 +38,7 @@ import {
   chfToRappen,
   formatTerminalReference,
   parseTerminalReference,
+  type TerminalReference,
   type ClosePersonInput,
 } from "@oww/shared";
 import type {
@@ -54,7 +55,9 @@ import {
   settleOnlinePaymentsBeforeClose,
 } from "./close_checkout_and_get_payment";
 import {
-  alertOnce,
+  alertIfReversed,
+  isReversed,
+  reportOutcome,
   settleVisit,
   type SettleOutcome,
   type SettleSource,
@@ -340,13 +343,13 @@ export async function alertUnconfirmedApprovals(now: Date = new Date()): Promise
 
 /**
  * Decides what a Wallee transaction means for us without touching
- * Firestore; null when it should go on to the checkout. Exported for unit
- * tests.
+ * Firestore: an outcome when it can't settle anything, otherwise the
+ * reference of what it pays. Exported for unit tests.
  */
 export function classifyTransaction(
   transaction: WalleeTransaction,
   config: WalleeConfig,
-): SettleOutcome | null {
+): SettleOutcome | TerminalReference {
   if (!WALLEE_PAID_STATES.has(transaction.state)) return "ignored";
   if (transaction.userInterfaceType !== "TERMINAL") return "ignored";
   if (config.terminalId === null || transaction.terminalId !== config.terminalId) {
@@ -356,7 +359,7 @@ export function classifyTransaction(
   if (!ref) return "unmatched";
   if (ref.env !== config.referenceEnv) return "other-environment";
   if ((transaction.currency ?? "").toUpperCase() !== "CHF") return "amount-mismatch";
-  return null;
+  return ref;
 }
 
 /**
@@ -378,29 +381,24 @@ export async function settleTransaction(
     source,
   };
 
-  if (transaction.state === "VOIDED") {
-    await alertIfSettledPaymentVoided(transaction, config, fields);
+  if (isReversed(transaction)) {
+    const ref = parseTerminalReference(transaction.merchantReference);
+    if (ref?.env === config.referenceEnv) {
+      const checkoutRef = getFirestore().collection("checkouts").doc(ref.checkoutId);
+      await alertIfReversed("terminal", checkoutRef, transaction, fields);
+    }
     return "ignored";
   }
 
-  const early = classifyTransaction(transaction, config);
-  if (early === "ignored") return early;
-  if (early === "other-environment") {
-    logger.debug("terminal payment of the other environment", fields);
-    return early;
-  }
-  if (early === "unmatched") {
-    // A sale started on the terminal itself (its own id as reference), or
-    // a payment whose reference we can't read: money with no checkout.
-    await alertOnce("terminal", early, transaction.id, fields);
-    return early;
-  }
-  if (early === "amount-mismatch") {
-    await alertOnce("terminal", early, transaction.id, { currency: transaction.currency, ...fields });
-    return early;
+  const ref = classifyTransaction(transaction, config);
+  if (typeof ref === "string") {
+    await reportOutcome("terminal", ref, transaction.id, {
+      ...fields,
+      currency: transaction.currency,
+    });
+    return ref;
   }
 
-  const ref = parseTerminalReference(transaction.merchantReference)!;
   return settleVisit({
     channel: "terminal",
     checkoutRef: getFirestore().collection("checkouts").doc(ref.checkoutId),
@@ -429,27 +427,4 @@ async function customerReceipt(
     });
     return null;
   }
-}
-
-/**
- * A reversal at the terminal or in the portal after we closed the checkout
- * leaves a bill marked paid for money that went back. Un-settling a closed
- * visit (and its mailed Quittung) is a correction, so for now it is an
- * alert for the Kasse to handle by hand (ADR-0051).
- */
-async function alertIfSettledPaymentVoided(
-  transaction: WalleeTransaction,
-  config: WalleeConfig,
-  fields: Record<string, unknown>,
-): Promise<void> {
-  const ref = parseTerminalReference(transaction.merchantReference);
-  if (!ref || ref.env !== config.referenceEnv) return;
-  const snap = await getFirestore().collection("checkouts").doc(ref.checkoutId).get();
-  const checkout = snap.data() as CheckoutEntity | undefined;
-  if (checkout?.walleeTransactionId !== transaction.id) return;
-  await alertOnce("terminal", "voided", transaction.id, {
-    checkoutId: ref.checkoutId,
-    billId: checkout.billRef?.id ?? null,
-    ...fields,
-  });
 }

@@ -465,7 +465,7 @@ service cloud.firestore {
         (isCheckoutPrincipalFor(resource.data.userId) &&
          resource.data.status == "open" &&
          !request.resource.data.diff(resource.data).affectedKeys().hasAny([
-           'status', 'summary', 'closedAt', 'billRef', 'firebaseUid', 'remindersSent',
+           'status', 'summary', 'closedAt', 'billRef', 'userId', 'firebaseUid', 'remindersSent',
            'paymentMethod', 'terminalAttempts', 'terminalAttemptCount', 'terminalApproval',
            'webAttempts', 'webAttemptCount', 'walleeTransactionId',
            'cancelledAt', 'cancelledBy', 'cancellationReason', 'statsFlushedAt',

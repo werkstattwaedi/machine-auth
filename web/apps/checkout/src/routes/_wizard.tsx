@@ -264,6 +264,7 @@ function WizardChrome({
     terminal,
     abortTerminalPayment,
     webPayment,
+    webPaymentShown,
     clearWebPayment,
     kiosk,
   } = useWizardContext()
@@ -285,10 +286,7 @@ function WizardChrome({
     lastPath.current = pathname
     if (left && webPayment) clearWebPayment()
   }, [pathname, webPayment, clearWebPayment])
-  // Leaving for Wallee's page still belongs to step 3, except on the way out
-  // of a failed payment's screen.
   const leavingForWallee = webPayment?.phase === "starting"
-  const onlineResult = !!webPayment && (!leavingForWallee || webPayment.retry === true)
   const gateState = {
     pathname,
     hasOpenCheckout: !!openCheckout,
@@ -296,7 +294,7 @@ function WizardChrome({
     paymentChosen: !!paymentChoice,
     // A terminal payment holds the page from its first attempt on: Wallee
     // may close the checkout any time after the tap (ADR-0051).
-    committed: !!paymentData || !!terminal || onlineResult,
+    committed: !!paymentData || !!terminal || webPaymentShown,
     submitting: submitting || leavingForWallee,
   }
   // /checkout is step 3 until a payment card is chosen, then step 4 in

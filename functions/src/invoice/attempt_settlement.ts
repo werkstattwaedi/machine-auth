@@ -181,9 +181,6 @@ export async function settleVisit(args: {
       [...late.values()].filter((l) => billableHours(l.sessions) > 0),
     );
     changes = diffAgainstAttempt(attempt, current, checkout, late, lostUsageIds);
-    // The rows go back to what was priced whenever they differ from it, also
-    // when that is no change anybody has to follow up.
-    const restoreItems = changes !== null || late.size > 0;
 
     const billRef = db.collection("bills").doc();
     await allocateBill(tx, db, {
@@ -201,15 +198,13 @@ export async function settleVisit(args: {
         walleePaymentBrand: transaction.paymentBrand,
       },
     });
-    if (restoreItems) {
-      const itemsCol = checkoutRef.collection("items");
-      for (const id of current.keys()) {
-        if (!(id in attempt.items)) tx.delete(itemsCol.doc(id));
-      }
-      for (const [id, item] of Object.entries(attempt.items)) {
-        const now = current.get(id);
-        if (!now || stableKey(now) !== stableKey(item)) tx.set(itemsCol.doc(id), item);
-      }
+    const itemsCol = checkoutRef.collection("items");
+    for (const id of current.keys()) {
+      if (!(id in attempt.items)) tx.delete(itemsCol.doc(id));
+    }
+    for (const [id, item] of Object.entries(attempt.items)) {
+      const now = current.get(id);
+      if (!now || stableKey(now) !== stableKey(item)) tx.set(itemsCol.doc(id), item);
     }
     moved = moveLate();
     tx.update(checkoutRef, {
@@ -236,7 +231,16 @@ export async function settleVisit(args: {
 
   await reportOutcome(channel, outcome, transaction.id, logFields);
   if (outcome === "settled" && changes) {
-    await alertOnce(channel, "checkout-changed", transaction.id, { ...logFields, changes });
+    // Items added while a payment page was open (payable for hours) are off
+    // the bill now, though the person saw "Bezahlt": the team should hear of
+    // it the same day.
+    const { added, changed } = changes as CheckoutChanges;
+    const unpaidItems =
+      channel === "web" && (added.length > 0 || changed.some((c) => c.quantityDelta > 0));
+    await alertOnce(channel, unpaidItems ? "items-unpaid" : "checkout-changed", transaction.id, {
+      ...logFields,
+      changes,
+    });
   }
   if (outcome === "settled" && moved) {
     logger.info(`${channel}_machine_time_moved`, {
@@ -427,6 +431,32 @@ export function stableKey(value: unknown): string {
   });
 }
 
+/**
+ * Whether the money went back. DECLINE as well: Wallee can still withdraw a
+ * captured payment.
+ */
+export const isReversed = (transaction: WalleeTransaction): boolean =>
+  transaction.state === "VOIDED" || transaction.state === "DECLINE";
+
+/**
+ * Alerts for a reversal after we booked the payment on `ref` (a visit or a
+ * bill). Undoing that is a correction, so it is left to a person (ADR-0051).
+ */
+export async function alertIfReversed(
+  channel: PaymentChannel,
+  ref: DocumentReference,
+  transaction: WalleeTransaction,
+  logFields: Record<string, unknown>,
+): Promise<void> {
+  const settled = await ref.get();
+  if (settled.get("walleeTransactionId") !== transaction.id) return;
+  await alertOnce(channel, "voided", transaction.id, {
+    ...logFields,
+    path: ref.path,
+    billId: (settled.get("billRef") as DocumentReference | null | undefined)?.id ?? null,
+  });
+}
+
 export async function reportOutcome(
   channel: PaymentChannel,
   outcome: SettleOutcome,
@@ -458,6 +488,7 @@ type AlertOutcome =
   | "unmatched"
   | "amount-mismatch"
   | "checkout-changed"
+  | "items-unpaid"
   | "test-payment"
   | "double-charge"
   | "voided";
@@ -473,6 +504,8 @@ const ALERTS: Record<AlertOutcome, { name: string; level: "warn" | "error" }> = 
   // Settled with what was paid; what changed on the visit since (items,
   // persons) is followed up by hand.
   "checkout-changed": { name: "checkout_changed", level: "warn" },
+  // Only for an online payment, whose page is open longer than a terminal.
+  "items-unpaid": { name: "items_unpaid", level: "error" },
   "test-payment": { name: "test_payment", level: "error" },
   "double-charge": { name: "double_charge", level: "error" },
   "voided": { name: "payment_voided", level: "error" },

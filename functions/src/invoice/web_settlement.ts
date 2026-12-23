@@ -12,6 +12,7 @@
  */
 
 import * as logger from "firebase-functions/logger";
+import { HttpsError } from "firebase-functions/v2/https";
 import {
   getFirestore,
   FieldValue,
@@ -19,9 +20,10 @@ import {
   type DocumentReference,
 } from "firebase-admin/firestore";
 import { parseWebPaymentReference, type WebPaymentReference } from "@oww/shared";
-import type { CheckoutEntity } from "../types/firestore_entities";
+import type { StoredWebAttempt } from "../types/firestore_entities";
 import {
-  alertOnce,
+  alertIfReversed,
+  isReversed,
   paidAtOf,
   paysAmount,
   reportOutcome,
@@ -75,9 +77,12 @@ export async function settleWebTransaction(
     source,
   };
 
-  // DECLINE as well: Wallee can still withdraw a captured payment.
-  if (transaction.state === "VOIDED" || transaction.state === "DECLINE") {
-    await alertIfSettledPaymentReversed(transaction, config, fields);
+  if (isReversed(transaction)) {
+    const ref = parseWebPaymentReference(transaction.merchantReference);
+    if (ref?.env === config.referenceEnv) {
+      const collection = ref.target === "bill" ? "bills" : "checkouts";
+      await alertIfReversed("web", getFirestore().collection(collection).doc(ref.id), transaction, fields);
+    }
     return "ignored";
   }
 
@@ -155,23 +160,6 @@ async function settleBill(
   return outcome;
 }
 
-/** Money that went back after we booked it: followed up by hand (ADR-0051). */
-async function alertIfSettledPaymentReversed(
-  transaction: WalleeTransaction,
-  config: WalleeConfig,
-  fields: Record<string, unknown>,
-): Promise<void> {
-  const ref = parseWebPaymentReference(transaction.merchantReference);
-  if (!ref || ref.env !== config.referenceEnv) return;
-  const [collection, idField] =
-    ref.target === "bill" ? ["bills", "billId"] : ["checkouts", "checkoutId"];
-  const settled = (await getFirestore().collection(collection).doc(ref.id).get()).data() as
-    | Pick<CheckoutEntity, "walleeTransactionId">
-    | undefined;
-  if (settled?.walleeTransactionId !== transaction.id) return;
-  await alertOnce("web", "voided", transaction.id, { ...fields, [idField]: ref.id });
-}
-
 // ── Asking Wallee about the attempts on a visit or bill ──────────────────
 
 /**
@@ -192,15 +180,8 @@ export type WebAttemptState =
   | "creating"
   | "not-created";
 
-/** What visits' and bills' online attempts have in common. */
-export interface StoredWebAttempt {
-  transactionId: number | null;
-  createdAt: Timestamp;
-  openedAt?: Timestamp;
-}
-
 /** By attempt number. */
-export type AskedAttempts = Map<string, { state: WebAttemptState; transactionId: number | null }>;
+export type AskedAttempts = Map<string, WebAttemptState>;
 
 /** Longer than creating a transaction can take (the callable's timeout). */
 const CREATING_MS = 60 * 1000;
@@ -219,7 +200,7 @@ export async function askWalleeAbout(
     if (transactionId !== null) created.push([n, transactionId]);
     else {
       const recent = Date.now() - createdAt.toMillis() < CREATING_MS;
-      asked.set(n, { state: recent ? "creating" : "not-created", transactionId });
+      asked.set(n, recent ? "creating" : "not-created");
     }
   }
   if (created.length === 0) return asked;
@@ -231,10 +212,41 @@ export async function askWalleeAbout(
   // One after the other: two paid attempts of one visit are a double charge,
   // and which of them settles it shouldn't be a race.
   for (const [i, transaction] of transactions.entries()) {
-    const [n, transactionId] = created[i];
-    asked.set(n, { state: await stateOf(transaction, source, config), transactionId });
+    asked.set(created[i][0], await stateOf(transaction, source, config));
   }
   return asked;
+}
+
+/**
+ * `askWalleeAbout` for a person waiting: when Wallee can't be asked they are
+ * told to try again. A warning, not an alert: nothing was charged.
+ */
+export async function askWalleeOrRefuse(
+  ref: DocumentReference,
+  attempts: Record<string, StoredWebAttempt> | undefined,
+): Promise<AskedAttempts> {
+  try {
+    return await askWalleeAbout(attempts ?? {});
+  } catch (err) {
+    throw walleeUnavailable("ask", ref, err);
+  }
+}
+
+export function walleeUnavailable(
+  step: string,
+  ref: DocumentReference,
+  err: unknown,
+): HttpsError {
+  logger.warn("web_payment_wallee_failed", {
+    event: "web_payment_wallee_failed",
+    step,
+    path: ref.path,
+    error: err instanceof Error ? err.message : String(err),
+  });
+  return new HttpsError(
+    "unavailable",
+    "Der Zahlungsdienst antwortet gerade nicht. Bitte versuche es nochmals.",
+  );
 }
 
 async function stateOf(
@@ -290,9 +302,17 @@ export async function settleStoredWebAttempts(now: Date): Promise<number> {
     // One broken attempt must not stop the others.
     try {
       const asked = await askWalleeAbout(attempts, "reconcile");
-      if ([...asked.values()].some((a) => a.state === "settled")) {
+      const states = [...asked.values()];
+      if (states.includes("settled")) {
         settled++;
         reportReconciled(doc.ref);
+      } else if (states.includes("authorized")) {
+        // Normally captured within seconds; until then nothing else can
+        // close the visit.
+        logger.warn("web_payment_not_captured", {
+          event: "web_payment_not_captured",
+          path: doc.ref.path,
+        });
       }
     } catch (err) {
       logger.error("web_reconcile_failed", {

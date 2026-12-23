@@ -194,7 +194,11 @@ export function useWebPayment(args: UseWebPaymentArgs) {
   const ready = enabled && !authLoading && !!uid && !openCheckoutLoading
   const withAttempt = openCheckout?.webAttemptCount ? openCheckout.id : null
   const target = returned
-    ? (note?.checkoutId ?? withAttempt)
+    ? // The address outlives the payment it was for: a result already shown
+      // must not hide the visit open now.
+      ((note?.seen && openCheckout && note.checkoutId !== openCheckout.id
+        ? null
+        : note?.checkoutId) ?? withAttempt)
     : (withAttempt ??
       (note && !note.seen && note.checkoutId !== openCheckout?.id ? note.checkoutId : null))
   const targetAmount = target === openCheckout?.id ? lastAttemptAmount(openCheckout) : null
@@ -330,5 +334,14 @@ export function useWebPayment(args: UseWebPaymentArgs) {
     [],
   )
 
-  return { webPayment: state ?? arriving, start, recheck, clear }
+  const webPayment = state ?? arriving
+  return {
+    webPayment,
+    /** Its screen replaces the visit. On the way to Wallee's page step 3 stays
+     * as it is, except when that starts from a failed payment's screen. */
+    webPaymentShown: !!webPayment && (webPayment.phase !== "starting" || !!webPayment.retry),
+    start,
+    recheck,
+    clear,
+  }
 }

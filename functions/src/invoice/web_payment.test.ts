@@ -59,12 +59,11 @@ describe("classifyWebTransaction", () => {
 
 describe("resumableAttempt", () => {
   const attempts = (states: Record<string, WebAttemptState>) => {
-    const stored: Record<string, { transactionId: number; createdAt: Timestamp; same: boolean }> = {};
+    const stored: Record<string, { same: boolean }> = {};
     const asked: AskedAttempts = new Map();
     for (const [n, state] of Object.entries(states)) {
-      const transactionId = 1000 + Number(n);
-      stored[n] = { transactionId, createdAt: Timestamp.now(), same: true };
-      asked.set(n, { state, transactionId });
+      stored[n] = { same: true };
+      asked.set(n, state);
     }
     return { stored, asked };
   };

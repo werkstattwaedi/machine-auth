@@ -45,8 +45,7 @@ function CheckoutRoute() {
   // Bezahlen names where the document goes; a badge session without a code
   // sees that address masked (ACC-10, #668).
   const shownEmail = useShownEmail()
-  // On the way to Wallee's page step 3 stays as it is.
-  if (ctx.webPayment && (ctx.webPayment.phase !== "starting" || ctx.webPayment.retry)) {
+  if (ctx.webPayment && ctx.webPaymentShown) {
     return <WebPaymentResult payment={ctx.webPayment} />
   }
   if (ctx.terminal?.phase === "approved") {
@@ -118,13 +117,10 @@ function CheckoutOpen() {
   // would arm nothing.
   const hasTerminal =
     bridge.features.includes(PAYMENT_TERMINAL_FEATURE) && !!bridge.terminalPay
-  // Wallee's page opens in the person's own browser, and the server refuses it
-  // for a badge session (ADR-0056).
-  const ownDevice = !ctx.kiosk && !bridge.available && !ctx.isTagIdentified
   const offered = configured.filter(
     (m) =>
       (m !== "wallee_terminal" || hasTerminal) &&
-      (!PAYMENT_METHOD_INFO[m].ownDeviceOnly || ownDevice),
+      (!PAYMENT_METHOD_INFO[m].ownDeviceOnly || ctx.ownDevice),
   )
   // The footer: the invoice, and paying now (#833).
   const methods: PaymentMethod[] = offered.length > 0 ? paymentSlots(offered) : ["rechnung"]

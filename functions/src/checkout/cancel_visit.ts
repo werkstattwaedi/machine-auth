@@ -29,7 +29,7 @@ import {
 } from "../invoice/close_checkout_and_get_payment";
 import { sessionsOfVisit } from "./machine_time";
 import { APPROVAL_REPORT_WINDOW_MS } from "../invoice/terminal_payment";
-import { askWalleeAbout, type AskedAttempts } from "../invoice/web_settlement";
+import { askWalleeOrRefuse, type AskedAttempts } from "../invoice/web_settlement";
 
 export interface CancelVisitRequest {
   checkoutId?: string;
@@ -86,25 +86,6 @@ export function hasPendingTerminalAttempt(
 }
 
 /**
- * What Wallee says about the visit's online payments, just before it is
- * cancelled; a paid one closes the visit here. Fails when Wallee can't be
- * asked: unlike a close there is no hurry to cancel.
- */
-async function askAboutOnlinePayments(checkout: CheckoutEntity): Promise<AskedAttempts> {
-  try {
-    return await askWalleeAbout(checkout.webAttempts ?? {});
-  } catch (err) {
-    logger.warn("cancelVisit: online payments not checked", {
-      error: err instanceof Error ? err.message : String(err),
-    });
-    throw new HttpsError(
-      "unavailable",
-      "Der Zahlungsdienst antwortet gerade nicht. Bitte versuche es nochmals.",
-    );
-  }
-}
-
-/**
  * Whether an online payment may still take money (ADR-0056). By Wallee's
  * state, never by age; an attempt we didn't ask about is too new to know.
  */
@@ -113,7 +94,7 @@ export function hasPendingWebAttempt(
   asked: AskedAttempts,
 ): boolean {
   return Object.keys(checkout.webAttempts ?? {}).some((n) => {
-    const state = asked.get(n)?.state;
+    const state = asked.get(n);
     return state !== "failed" && state !== "not-created";
   });
 }
@@ -259,7 +240,7 @@ export const cancelVisitHandler = async (
     });
 
   const paying = await cancel(null);
-  if (paying) await cancel(await askAboutOnlinePayments(paying));
+  if (paying) await cancel(await askWalleeOrRefuse(checkoutRef, paying.webAttempts));
 
   logger.info("visit_cancelled", { event: "visit_cancelled", checkoutId });
   return { cancelled: true };

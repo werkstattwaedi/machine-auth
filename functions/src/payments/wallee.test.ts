@@ -335,10 +335,10 @@ describe("classifyTransaction", () => {
   const base = toWalleeTransaction(RAW_TRANSACTION);
 
   it("lets a paid terminal payment of ours through", () => {
-    expect(classifyTransaction(base, config)).to.equal(null);
+    expect(classifyTransaction(base, config)).to.deep.include({ env: "P", attempt: 1 });
     // The daily closing moves it on; still the same money.
-    expect(classifyTransaction({ ...base, state: "COMPLETED" }, config)).to.equal(null);
-    expect(classifyTransaction({ ...base, state: "FULFILL" }, config)).to.equal(null);
+    expect(classifyTransaction({ ...base, state: "COMPLETED" }, config)).to.deep.include({ env: "P", attempt: 1 });
+    expect(classifyTransaction({ ...base, state: "FULFILL" }, config)).to.deep.include({ env: "P", attempt: 1 });
   });
 
   it("ignores what isn't a paid payment of our terminal", () => {

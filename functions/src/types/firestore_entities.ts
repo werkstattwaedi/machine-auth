@@ -443,19 +443,27 @@ export interface TerminalAttemptEntity {
 }
 
 /**
- * One priced online attempt (ADR-0056): a terminal attempt whose Wallee
- * transaction we created ourselves, so its id is known from the start. Only
- * that transaction settles it.
+ * One attempt to pay online, on a visit or an open bill (ADR-0056). We
+ * created its Wallee transaction ourselves, and only that one settles it.
  */
-export interface WebAttemptEntity extends TerminalAttemptEntity {
+export interface StoredWebAttempt {
+  reference: string;
+  /** CHF, the amount of the transaction. */
+  amount: number;
   /**
    * Null between storing the attempt and Wallee's answer, and for good when
    * creating the transaction failed; nobody ever got a payment page then.
    */
   transactionId: number | null;
+  createdAt: Timestamp;
   /** When the person was last sent back to this attempt's page, if ever. */
   openedAt?: Timestamp;
+  /** The principal that prepared it. */
+  preparedBy: string;
 }
+
+/** A visit's online attempt: priced like one at the terminal. */
+export interface WebAttemptEntity extends TerminalAttemptEntity, StoredWebAttempt {}
 
 
 export type ItemOrigin = "nfc" | "manual" | "qr";

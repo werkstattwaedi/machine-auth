@@ -762,6 +762,18 @@ describe("cross-user: checkouts", () => {
     )
   })
 
+  it("denies alice handing her open checkout to bob", async () => {
+    await seedOpenCheckout("co1", "alice")
+    await assertCrossUserDenied(
+      "checkouts/{id} userId writable by its owner",
+      "firestore.rules:checkouts update (userId)",
+      () =>
+        updateDoc(doc(authedDb("alice"), "checkouts", "co1"), {
+          userId: doc(authedDb("alice"), "users", "bob"),
+        }),
+    )
+  })
+
   it("denies bob deleting alice's checkout", async () => {
     await seedOpenCheckout("co1", "alice")
     await assertCrossUserDenied(

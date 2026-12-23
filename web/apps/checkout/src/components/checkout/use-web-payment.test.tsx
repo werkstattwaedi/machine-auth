@@ -217,6 +217,15 @@ describe("back from Wallee's page", () => {
     }
   })
 
+  it("an old address: the visit open now counts, not one shown as paid before", async () => {
+    writeWebPaymentNote({ uid: "u1", checkoutId: "old", seen: true })
+    answers("failed")
+    setup({ returned: true, openCheckout: paidVisit })
+    await settle()
+    expect(checkStatus).toHaveBeenCalledWith({ checkoutId: "co1" })
+    expect(checkStatus).not.toHaveBeenCalledWith({ checkoutId: "old" })
+  })
+
   it("failed: the donation is back, and trying again leaves for Wallee", async () => {
     answers("failed", { amount: 25, tip: 4 })
     const { hook, onTipRestored, phase } = setup({ returned: true, openCheckout: paidVisit })
@@ -226,6 +235,7 @@ describe("back from Wallee's page", () => {
 
     act(() => void hook.result.current.start())
     expect(hook.result.current.webPayment).toMatchObject({ phase: "starting", retry: true })
+    expect(hook.result.current.webPaymentShown).toBe(true)
     await settle()
     expect(openPage).toHaveBeenCalledOnce()
     await settle(REDIRECT_STUCK_MS)

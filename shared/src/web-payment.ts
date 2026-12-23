@@ -34,7 +34,15 @@ const TARGET_SEGMENT: Readonly<Record<WebPaymentTarget, string>> = {
 
 // Four parts where a terminal reference has three, so neither parser ever
 // accepts the other's. At most 54 characters; Wallee takes 100.
-const WEB_REFERENCE_PATTERN = /^([PS])-(web|bill)-([A-Za-z0-9]{1,40})-([1-9][0-9]{0,5})$/
+const ID_PATTERN = "[A-Za-z0-9]{1,40}"
+const WEB_REFERENCE_PATTERN = new RegExp(
+  `^([PS])-(web|bill)-(${ID_PATTERN})-([1-9][0-9]{0,5})$`
+)
+
+/** Whether a document id fits into a payment reference. */
+export function isPaymentReferenceId(id: string): boolean {
+  return new RegExp(`^${ID_PATTERN}$`).test(id)
+}
 
 /** `{P|S}-web-{checkoutId}-{n}` or `{P|S}-bill-{billId}-{n}`. */
 export function formatWebPaymentReference(ref: WebPaymentReference): string {

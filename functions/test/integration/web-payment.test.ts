@@ -511,7 +511,7 @@ describe("Wallee online payment (Integration)", () => {
       wallee.pay(9001);
       expect(await deliver(9001)).to.equal("settled");
       expect((await itemsCol("co1").doc("i0").get()).data()).to.include({ quantity: 1, totalPrice: 10 });
-      expect(await alerts()).to.deep.equal(["9001_checkout-changed"]);
+      expect(await alerts()).to.deep.equal(["9001_items-unpaid"]);
     });
 
     it("lets the person retry when Wallee can't create the payment", async () => {
@@ -582,6 +582,11 @@ describe("Wallee online payment (Integration)", () => {
         wallee.move(9001 + i, "FAILED");
       }
       await expectRejects(prepare(), "failed-precondition");
+      // Not for good: they stop counting after a week.
+      await getFirestore().doc("checkouts/co1").update({
+        "webAttempts.1.createdAt": Timestamp.fromMillis(Date.now() - 8 * DAY_MS),
+      });
+      expect(await prepare()).to.include({ status: "redirect" });
     });
 
     it("works for a guest, and only in the session that opened the visit", async () => {

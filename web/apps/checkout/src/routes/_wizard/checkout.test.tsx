@@ -143,6 +143,7 @@ function ctx(overrides: Record<string, unknown> = {}) {
     setPaymentChoice: () => {},
     paymentData: null,
     kiosk: false,
+    ownDevice: !overrides.kiosk,
     isMember: false,
     isAccountLoggedIn: true,
     submitCheckout: vi.fn(async () => PAYMENT),
@@ -379,7 +380,7 @@ describe("Check Out route — commit (#750)", () => {
       cleanup()
 
       // A badge session, which the server refuses.
-      mockUseWizardContext.mockReturnValue(ctx({ isTagIdentified: true }))
+      mockUseWizardContext.mockReturnValue(ctx({ isTagIdentified: true, ownDevice: false }))
       renderRoute()
       expect(stepProps?.paymentMethods).toEqual(["rechnung"])
       cleanup()
@@ -392,16 +393,15 @@ describe("Check Out route — commit (#750)", () => {
     })
 
     it("keeps step 3 on the way out and shows the result on the way back", () => {
-      const at = (webPayment: object) => {
+      const at = (webPayment: object, webPaymentShown = true) => {
         cleanup()
         mockUseWizardContext.mockReturnValue(
-          ctx({ openCheckout: null, openCheckoutLoading: true, webPayment }),
+          ctx({ openCheckout: null, openCheckoutLoading: true, webPayment, webPaymentShown }),
         )
         renderRoute()
         return screen.queryByTestId("web-payment-result")?.textContent
       }
-      expect(at({ phase: "starting" })).toBeUndefined()
-      expect(at({ phase: "starting", retry: true })).toBe("starting")
+      expect(at({ phase: "starting" }, false)).toBeUndefined()
       // Before the visit is loaded, and long after it was closed.
       expect(at({ phase: "checking" })).toBe("checking")
       expect(at({ phase: "paid" })).toBe("paid")
