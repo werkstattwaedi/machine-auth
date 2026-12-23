@@ -401,15 +401,18 @@ describe("ClaudePage", () => {
     server.handlers.mcpGetPage = () => PAGE
     server.handlers.mcpSendSelection = () => ({ ok: true })
     const { container } = render(<ClaudePage pageId="p1" />)
-    const button = await screen.findByRole("button", { name: "An Claude übergeben" })
-    expect(button).toHaveProperty("disabled", true)
+    await screen.findByRole("heading", { level: 1 })
+    const handOver = () => screen.queryByRole("button", { name: "An Claude übergeben" })
+    expect(handOver()).toBeNull()
 
     fromClaude(container, [BILL], window)
-    expect(button).toHaveProperty("disabled", true)
+    expect(handOver()).toBeNull()
     fromClaude(container, [BILL])
+    const button = handOver()!
     expect(screen.getByText("1 ausgewählt")).toBeTruthy()
     await userEvent.click(button)
     expect(await screen.findByText("1 übergeben")).toBeTruthy()
+    expect(screen.getByRole("status")).toBeTruthy()
     expect(button).toHaveProperty("disabled", true)
     expect(server.calls).toContainEqual({
       method: "mcpSendSelection",
@@ -417,6 +420,7 @@ describe("ClaudePage", () => {
     })
     fromClaude(container, [BILL, ANNA])
     expect(screen.getByText("2 ausgewählt")).toBeTruthy()
+    expect(screen.queryByRole("status")).toBeNull()
     expect(button).toHaveProperty("disabled", false)
   })
 
@@ -426,8 +430,9 @@ describe("ClaudePage", () => {
   ])("does not go on with the selection before an invalid one (%s)", async (_what, handles) => {
     server.handlers.mcpGetPage = () => PAGE
     const { container } = render(<ClaudePage pageId="p1" />)
-    const button = await screen.findByRole("button", { name: "An Claude übergeben" })
+    await screen.findByRole("heading", { level: 1 })
     fromClaude(container, [BILL])
+    const button = screen.getByRole("button", { name: "An Claude übergeben" })
     expect(button).toHaveProperty("disabled", false)
     fromClaude(container, handles)
     expect(screen.getByText(/^Auswahl ungültig/)).toBeTruthy()
@@ -451,8 +456,9 @@ describe("ClaudePage", () => {
 
   it("offers no button to somebody who can't send", async () => {
     server.handlers.mcpGetPage = () => ({ ...PAGE, canSelect: false })
-    render(<ClaudePage pageId="p1" />)
+    const { container } = render(<ClaudePage pageId="p1" />)
     await screen.findByRole("heading", { level: 1 })
+    fromClaude(container, [BILL])
     expect(screen.queryByRole("button", { name: "An Claude übergeben" })).toBeNull()
   })
 

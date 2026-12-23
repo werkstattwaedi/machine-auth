@@ -7,6 +7,8 @@
  * own place, page-frame.tsx.
  */
 
+import type { ReactNode } from "react"
+import { CircleCheck } from "lucide-react"
 import type { McpTable, McpTextPart } from "@oww/shared"
 import {
   Table,
@@ -28,6 +30,21 @@ export function McpText({ parts }: { parts: McpTextPart[] }) {
     ) : (
       <bdi key={i}>{part.text}</bdi>
     ),
+  )
+}
+
+/** Stays on the page: what happens next, happens in another window. */
+export function BackToClaude({ children }: { children: ReactNode }) {
+  return (
+    <div
+      role="status"
+      className="mb-3 flex items-start gap-3 rounded-md bg-cog-teal-light p-3 text-sm"
+    >
+      <CircleCheck className="mt-0.5 size-4 shrink-0 text-cog-teal-dark" aria-hidden />
+      <p>
+        <span className="font-bold">Wechsle zurück zu Claude.</span> {children}
+      </p>
+    </div>
   )
 }
 

@@ -7,7 +7,7 @@
  */
 
 import { useState } from "react"
-import { CircleCheck, Loader2 } from "lucide-react"
+import { Loader2 } from "lucide-react"
 import type { McpQueryPage } from "@oww/shared"
 import { useFunctions } from "@modules/lib/firebase-context"
 import { useAsyncMutation } from "@modules/hooks/use-async-mutation"
@@ -15,7 +15,7 @@ import { Button } from "@modules/components/ui/button"
 import { Card, CardContent } from "@modules/components/ui/card"
 import { PageHeader } from "@modules/components/page-header"
 import { MCP_MESSAGE_CODES, mcpCall, mcpErrorReason, useMcpLoad } from "@/lib/mcp-call"
-import { McpTableView } from "./mcp-content"
+import { BackToClaude, McpTableView } from "./mcp-content"
 import { McpExpired, McpPageState } from "./mcp-page-state"
 import { PersonPicker, type PickedPerson } from "./person-picker"
 
@@ -79,16 +79,7 @@ function Query({ initial }: { initial: McpQueryPage }) {
       )}
       {page.result && !picking ? (
         <div className="space-y-6">
-          <div
-            role="status"
-            className="flex items-start gap-3 rounded-md bg-cog-teal-light p-3 text-sm"
-          >
-            <CircleCheck className="mt-0.5 size-4 shrink-0 text-cog-teal-dark" aria-hidden />
-            <p>
-              <span className="font-bold">Wechsle zurück zu Claude.</span> Geht es dort nicht
-              von selbst weiter, schreib «fertig».
-            </p>
-          </div>
+          <BackToClaude>Geht es dort nicht von selbst weiter, schreib «fertig».</BackToClaude>
           <Card>
             <CardContent className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-3">

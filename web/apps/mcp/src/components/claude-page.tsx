@@ -17,7 +17,7 @@ import { Button } from "@modules/components/ui/button"
 import { PageHeader } from "@modules/components/page-header"
 import { pageLabels } from "@/frame/document"
 import { MCP_MESSAGE_CODES, mcpCall, useMcpLoad } from "@/lib/mcp-call"
-import { McpText } from "./mcp-content"
+import { BackToClaude, McpText } from "./mcp-content"
 import { McpExpired, McpPageState } from "./mcp-page-state"
 import { PageFrame } from "./page-frame"
 
@@ -42,13 +42,13 @@ export function ClaudePage({ pageId }: { pageId: string }) {
 function Page({ page, reload }: { page: McpPage; reload: () => void }) {
   const functions = useFunctions()
   const labels = useMemo(() => pageLabels(page), [page])
-  const [selected, setSelected] = useState<string[] | null>([])
+  /** Undefined until the page selects something: most pages never do. */
+  const [selected, setSelected] = useState<string[] | null>()
   /** What Claude has; the same array as `selected` until that changes. */
   const [sent, setSent] = useState<string[] | null>(null)
   const onSelect = useCallback((handles: string[] | null) => setSelected(handles), [])
   const send = useAsyncMutation<unknown>({
     context: "mcp.sendSelection",
-    successMessage: "Übergeben. Wechsle zurück zu Claude und schreib «fertig».",
     errorMessage: "Das Übergeben hat nicht geklappt. Bitte erneut versuchen.",
     serverMessageCodes: MCP_MESSAGE_CODES,
   })
@@ -84,7 +84,7 @@ function Page({ page, reload }: { page: McpPage; reload: () => void }) {
             · Daten vom {formatDateTime(new Date(page.readAtMs))}
           </span>
         </p>
-        {page.canSelect && labels.size > 0 && (
+        {page.canSelect && selected !== undefined && (
           <div className="flex items-center gap-3">
             <span aria-live="polite" className="flex items-center gap-1 tabular-nums">
               {selected ? (
@@ -110,6 +110,7 @@ function Page({ page, reload }: { page: McpPage; reload: () => void }) {
       {Object.values(page.data).some((table) => table.truncated) && (
         <p className="mb-3 text-sm font-medium">Unvollständig: Es gibt mehr Einträge.</p>
       )}
+      {sent && sent === selected && <BackToClaude>Schreib dort «fertig».</BackToClaude>}
       <PageFrame page={page} labels={labels} onSelect={onSelect} />
       <div className="mt-4 space-y-1 text-sm text-muted-foreground">
         {page.sources.length > 0 && (

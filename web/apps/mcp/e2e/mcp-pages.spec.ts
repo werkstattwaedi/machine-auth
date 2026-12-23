@@ -81,7 +81,7 @@ test.describe("Pages with real names", () => {
     await expect(claude.locator("tbody tr")).toHaveCount(2)
 
     const handOver = main.getByRole("button", { name: "An Claude übergeben" })
-    await expect(handOver).toBeDisabled()
+    await expect(handOver).toBeHidden()
     await expect(main).toHaveScreenshot("mcp-page.png", {
       // Claude's page counts days; ours names the time.
       mask: [main.locator("iframe"), main.getByText(/Daten vom|^Erstellt am/)],
