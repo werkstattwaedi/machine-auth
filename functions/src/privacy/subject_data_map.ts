@@ -247,6 +247,62 @@ export const SUBJECT_DATA_MAP: SubjectDataEntry[] = [
     retention: "TTL ~1 hour (ttlAt)",
     erasure: "none",
   },
+  // MCP server for Claude (ADR-0055). Function-only; every doc has a TTL.
+  // Erasure deletes them by userId (functions/src/mcp/cleanup.ts).
+  {
+    collection: "mcpAuthRequests",
+    piiFields: ["none (client, redirect address and PKCE challenge of a sign-in nobody answered yet)"],
+    legalBasis: "—",
+    retention: "TTL 10 minutes (expiresAt)",
+    erasure: "none",
+  },
+  {
+    collection: "mcpAuthCodes",
+    piiFields: ["userId"],
+    legalBasis: "Contract (authentication)",
+    retention: "TTL 1 minute (expiresAt)",
+    erasure: "delete",
+  },
+  {
+    collection: "mcpGrants",
+    piiFields: ["userId", "clientId", "lastUsedAt"],
+    legalBasis: "Contract (authentication)",
+    retention: "TTL 30 days after the approval (expiresAt), or until disconnected",
+    erasure: "delete",
+  },
+  {
+    collection: "mcpTokens",
+    piiFields: ["userId"],
+    legalBasis: "Contract (authentication)",
+    retention: "TTL 1 hour (access) / 30 days (refresh) (expiresAt), or until disconnected",
+    erasure: "delete",
+    notes: "Doc id is the token's hash; the token itself is never stored.",
+  },
+  {
+    collection: "mcpSessions",
+    piiFields: ["userId", "key (turns the handles in a transcript back into record ids)"],
+    legalBasis: "Legitimate interest (administration)",
+    retention: "TTL 7 days after the start, at most until the connection ends (expiresAt), or until disconnected",
+    erasure: "delete",
+  },
+  {
+    collection: "mcpQueries",
+    piiFields: ["userId", "filledWith", "title (text from Claude)"],
+    legalBasis: "Legitimate interest (administration)",
+    retention: "TTL: with its session",
+    erasure: "delete",
+    notes: "Also deleted where the subject is the person picked (filledWith).",
+  },
+  {
+    collection: "mcpViews",
+    piiFields: ["userId", "content (text from Claude; people appear as encrypted handles)"],
+    legalBasis: "Legitimate interest (administration)",
+    retention: "TTL: with its session",
+    erasure: "delete",
+    notes:
+      "Handles of an erased person resolve to nothing. A name an admin typed " +
+      "into the chat can appear in the text until the view expires.",
+  },
   // Audited collections without personal data — listed so the coverage
   // test forces an explicit statement rather than an omission.
   {

@@ -81,6 +81,14 @@ export const EMAIL_CONTRACT = {
     dims: {},
     variables: ["LEADER_NAME", "COURSE_TITLE", "LAST_DATE"],
   },
+  // An app (Claude) was just connected to the account (ADR-0055): the
+  // account holder hears of an approval they did not mean to give.
+  // REDIRECT_HOST is where the access went; CONNECTIONS_LINK the page that
+  // disconnects it.
+  "mcp-connected": {
+    dims: {},
+    variables: ["CLIENT_NAME", "REDIRECT_HOST", "CONNECTED_AT", "CONNECTIONS_LINK"],
+  },
   // Payable QR-bill invoice for a single checkout.
   "bill-invoice": {
     dims: { kind: CHECKOUT_KINDS },

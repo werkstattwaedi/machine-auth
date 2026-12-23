@@ -2441,3 +2441,49 @@ describe("cross-user: savedPersons", () => {
     )
   })
 })
+
+// --- MCP server state (ADR-0055) -------------------------------------------
+
+describe("cross-user rules: mcp* collections (function-only)", () => {
+  const RULE = "firestore.rules: match /mcp…/{id}"
+  const COLLECTIONS = [
+    "mcpAuthRequests",
+    "mcpAuthCodes",
+    "mcpGrants",
+    "mcpTokens",
+    "mcpSessions",
+    "mcpQueries",
+    "mcpViews",
+  ]
+
+  // Alice owns the docs, so this also covers "not even your own", and the
+  // admin has no carve-out: a session's key must reach no browser.
+  const PRINCIPALS = {
+    owner: () => authedDb("alice"),
+    "other user": () => authedDb("bob"),
+    admin: () => adminDb(),
+    "badge session": () => tagSessionDb("alice"),
+    "elevated kiosk session": () => elevatedTagSessionDb("alice"),
+    anonymous: () => anonAuthDb("anon-1"),
+    unauthenticated: () => unauthDb(),
+  }
+
+  for (const name of COLLECTIONS) {
+    it(`denies every client reading, listing and writing ${name}`, async () => {
+      const admin = getAdminFirestore()
+      await admin.doc(`${name}/x`).set({ userId: admin.doc("users/alice") })
+      for (const [who, dbFor] of Object.entries(PRINCIPALS)) {
+        const db = dbFor()
+        const deny = (what: string, fn: () => Promise<unknown>) =>
+          assertCrossUserDenied(`${who} may ${what} ${name}`, RULE, fn)
+        await deny("read", () => getDoc(doc(db, `${name}/x`)))
+        await deny("list", () =>
+          getDocs(query(collection(db, name), where("userId", "==", doc(db, "users/alice")))),
+        )
+        await deny("create", () => setDoc(doc(db, `${name}/y`), { a: 1 }))
+        await deny("update", () => updateDoc(doc(db, `${name}/x`), { a: 1 }))
+        await deny("delete", () => deleteDoc(doc(db, `${name}/x`)))
+      }
+    })
+  }
+})

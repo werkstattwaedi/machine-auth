@@ -30,6 +30,7 @@ the map wins on conflict):
 | Invoice PDFs | Storage `invoices/`, then archive bucket | OR Art. 958f | 10 years (escrowed) |
 | Badge auth records | `authentications` | Contract | 3 years (in-progress: 5 min TTL) |
 | Login codes | `loginCodes` | Contract | 5 min TTL |
+| Claude connections of admins, their query sessions and saved views (ADR-0055) | `mcpGrants`, `mcpTokens`, `mcpAuthCodes`, `mcpSessions`, `mcpQueries`, `mcpViews` | Contract / legitimate interest | Connection 30 days, sessions and views 7 days but not past the connection (TTL), or until disconnected |
 | Membership invites | `memberships/invites` | Consent | 30 days TTL |
 | Audit copies | `audit_log` | Legitimate interest | 3 years |
 | Ops/error log | `operations_log` | Legitimate interest | 3 years |
@@ -43,6 +44,29 @@ the map wins on conflict):
   ~30 days; phone-auth SMS route through Google's SMS providers.
 - **Resend**: transactional email (invoices, login codes, invites).
   Retention per Resend; manual deletion on request via their dashboard.
+
+## Claude (MCP server)
+
+Admins can connect their own Claude account and ask questions about the data
+([ADR-0055](adr/0055-mcp-server-for-claude.md)). What a tool returns is stored
+in that admin's Claude account, with Anthropic, **outside our retention and
+erasure**. So:
+
+- Tools return amounts, dates, statuses and bill numbers. People, contact data
+  and record ids are replaced by encrypted handles. This keeps names out of
+  the transcript; it is **not anonymity**, since an amount and a date can
+  still point to a person.
+- Handles can be turned back only with the session's key, which we hold and
+  never return. It is deleted 7 days after the start, or earlier when the
+  30-day connection ends or the admin disconnects Claude under «Verbundene Apps». The Firestore TTL can lag by a
+  day, but an expired key is no longer used; backups keep it as long as any
+  other deleted document (see Residuals).
+- Real names appear only on pages of the admin app, to a signed-in admin.
+- An erasure request deletes the connections of the person and every stored
+  query in which they were picked. Handles in old transcripts then lead
+  nowhere.
+- **Rule for admins:** don't type names or contact data into the chat. If it
+  happened, delete the chat in Claude; our tools can't.
 
 ## DSAR: access request (Art. 25)
 
@@ -124,6 +148,9 @@ invoice PDFs remain in a locked archive for the legal 10 years.
 
 ## Residuals & accepted risks
 
+- **Claude transcripts**: amounts, dates and bill numbers from tool results,
+  and any name an admin typed, stay in that admin's Claude account until they
+  delete the chat. Not covered by the report or the erasure tool.
 - **Backups / PITR**: Firestore point-in-time recovery retains deleted docs
   for 7 days after an erasure, the daily managed backup schedule for 30 days
   (see `docs/disaster-recovery.md` for why 30 — a deletion bug that goes

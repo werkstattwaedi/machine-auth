@@ -12,7 +12,7 @@ scripts/deploy/deploy.sh staging prod  # both, staging first
 
 `scripts/deploy/deploy.sh` chains generate-env, the functions deploy wrapper,
 `firestore,storage`, and hosting (with `WEB_BUILD_SCRIPT=build:staging` on
-staging) — always passing `--project` explicitly. It does NOT cover the
+staging; the MCP site only where `web.mcpOrigin` is set) — always passing `--project` explicitly. It does NOT cover the
 gateway, the kiosk, or the manual steps below (secrets, custom claims,
 smoke tests).
 
@@ -124,7 +124,9 @@ firebase deploy --only firestore,storage --project oww-maco-staging
 
 # Hosting — WEB_BUILD_SCRIPT is required, otherwise the predeploy ships
 # prod-configured bundles to the staging sites:
-WEB_BUILD_SCRIPT=build:staging firebase deploy --only hosting --project oww-maco-staging
+# Name the targets: plain `hosting` includes the MCP site (add `,hosting:mcp`
+# once staging has one, see "MCP server for Claude").
+WEB_BUILD_SCRIPT=build:staging firebase deploy --only hosting:checkout,hosting:admin --project oww-maco-staging
 
 # Gateway — local run against staging:
 npm run dev:gateway:staging
@@ -205,6 +207,8 @@ so this survives regeneration):
 ```bash
 firebase target:apply hosting checkout oww-maco-staging --project oww-maco-staging
 firebase target:apply hosting admin oww-maco-staging-admin --project oww-maco-staging
+# Only if web.mcpOrigin is set for staging (ADR-0055):
+firebase target:apply hosting mcp oww-maco-staging-mcp --project oww-maco-staging
 ```
 
 ## 0. Predeploy (automation)
@@ -374,6 +378,32 @@ and `functions.courseOfficeEmail`, and the `course-close-*` mail templates
 published. Then an admin links each course leader to their edoobox admin
 (Person → Profil → Kursleitung).
 
+### MCP server for Claude (ADR-0055)
+
+Optional: without it the function `mcp` answers 503 and no site is deployed.
+It lets admins work with the data from Claude, so read "Claude (MCP server)"
+in [`data-protection.md`](data-protection.md) before switching it on.
+
+1. Create the Hosting site and register it as a target:
+   ```bash
+   firebase hosting:sites:create <project-id>-mcp --project <project-id>
+   firebase target:apply hosting mcp <project-id>-mcp --project <project-id>
+   ```
+2. Connect the domain to that site in the Firebase console (staging can use
+   the site's own `web.app` address).
+3. **Operations config:** `web.mcpOrigin`, for example
+   `https://mcp.example.org`: https, no path, no slash at the end. Also
+   `web.adminDomain`. The environment overlays inherit `config.jsonc`, so
+   staging and local need their own `mcpOrigin` (or `""`). Then
+   `npm run generate-env`.
+4. The `mcp-connected` mail template is published (below).
+5. After the deploy, an admin adds `<web.mcpOrigin>/mcp` in Claude as a custom
+   connector and signs in with Google.
+
+Locally, `npm run dev` serves it on the third hosting port: set
+`web.mcpOrigin` to `http://localhost:5056` and `web.adminDomain` to
+`localhost:5174` in `config.local.jsonc`.
+
 ### Wallee payment terminal (ADR-0051)
 
 Optional — the kiosk works without it. Paying "Karte / TWINT" at the A35
@@ -476,7 +506,7 @@ Verify: In Firebase Console > Authentication > Users, click a user and check Cus
 cd web
 npm install
 npm run build
-firebase deploy --only hosting
+firebase deploy --only hosting:checkout,hosting:admin   # add ,hosting:mcp once it is set up
 ```
 
 This deploys both the checkout and admin sites. To deploy individually:
@@ -491,8 +521,11 @@ Verify: Visit both checkout and admin hosting URLs.
 ## 7. Full Deploy (all at once)
 
 ```bash
-firebase deploy
+scripts/deploy/deploy.sh <staging|prod>
 ```
+
+Not a plain `firebase deploy`: it wants every Hosting target, and stops with
+nothing deployed while the optional MCP site (ADR-0055) doesn't exist.
 
 ## 8. Smoke run
 

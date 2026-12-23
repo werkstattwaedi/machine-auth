@@ -64,6 +64,7 @@ import type {
 } from "../types/firestore_entities";
 import type { BillEntity } from "../invoice/types";
 import { allCourseLinks } from "../courses/types";
+import { mcpDocsOfUser } from "../mcp/cleanup";
 
 const IN_CHUNK = 30; // Firestore `in` operator limit
 const BATCH_LIMIT = 400;
@@ -352,6 +353,8 @@ export async function eraseSubject(
   const courseLinks = subject.userRef
     ? (await allCourseLinks(deps.db).where("user", "==", subject.userRef).get()).docs
     : [];
+  // Claude connections and their query sessions (ADR-0055).
+  const mcpDocs = subject.userRef ? await mcpDocsOfUser(deps.db, subject.userRef) : [];
   const loginCodes = subject.email
     ? (
         await deps.db
@@ -485,6 +488,7 @@ export async function eraseSubject(
     `delete ${savedPersons.length} saved person(s)`
   );
   record(state, "courses/links", courseLinks.length, `delete ${courseLinks.length} course link(s)`);
+  record(state, "mcp", mcpDocs.length, `delete ${mcpDocs.length} MCP connection doc(s)`);
   record(state, "users", subject.userDocExists ? 1 : 0, "delete users doc");
   record(
     state,
@@ -651,6 +655,7 @@ export async function eraseSubject(
   // Before the users doc: a deleted parent doesn't delete its subcollection.
   await batchedDelete(deps.db, savedPersons.map((d) => d.ref));
   await batchedDelete(deps.db, courseLinks.map((d) => d.ref));
+  await batchedDelete(deps.db, mcpDocs);
 
   // Tokens + users doc in ONE batch (invariant: never a token without its
   // user — a dangling token hard-rejects badge-in but must not linger).

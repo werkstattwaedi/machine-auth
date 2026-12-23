@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { Badge } from "@modules/components/ui/badge"
-import type { BillStatus } from "@/lib/bill-status"
+import type { BillStatus } from "@oww/shared"
 
 const STATUS_BADGE: Record<
   BillStatus,

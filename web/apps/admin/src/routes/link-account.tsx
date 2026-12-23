@@ -1,13 +1,16 @@
 // Copyright Offene Werkstatt Wädenswil
 // SPDX-License-Identifier: MIT
 
+import { useState } from "react"
 import { createFileRoute } from "@tanstack/react-router"
 import { LinkAccountPage } from "@modules/components/auth"
+import { recallReturnPath } from "@/lib/return-path"
 
 export const Route = createFileRoute("/link-account")({
   component: AdminLinkAccountPage,
 })
 
 function AdminLinkAccountPage() {
-  return <LinkAccountPage defaultRedirect="/users" subtitle="Administration" />
+  const [target] = useState(() => recallReturnPath() ?? "/users")
+  return <LinkAccountPage defaultRedirect={target} subtitle="Administration" />
 }

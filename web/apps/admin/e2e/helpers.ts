@@ -15,6 +15,8 @@ export const E2E_PORTS = {
   auth: Number(process.env.EMULATOR_AUTH_PORT ?? 9199),
   firestore: Number(process.env.EMULATOR_FIRESTORE_PORT ?? 8180),
   functions: Number(process.env.EMULATOR_FUNCTIONS_PORT ?? 5101),
+  // The MCP server's own site (ADR-0055), not this app.
+  hosting: Number(process.env.EMULATOR_HOSTING_PORT ?? 5150),
 }
 
 let app: App

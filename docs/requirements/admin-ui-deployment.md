@@ -33,7 +33,7 @@ Before deploying the admin UI to production, these items MUST be addressed:
 
 ```bash
 # Deploy both sites
-firebase deploy --only hosting
+firebase deploy --only hosting:checkout,hosting:admin
 
 # Admin only
 firebase deploy --only hosting:admin

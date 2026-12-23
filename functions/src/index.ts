@@ -221,6 +221,10 @@ export const api = onRequest(
 // Export admin API
 export { admin } from "./admin-api";
 
+// MCP server for Claude (ADR-0055), behind the Hosting target "mcp". Answers
+// 503 until web.mcpOrigin is set in the operations config.
+export { mcp } from "./mcp";
+
 // STAGING-ONLY smoke-test tooling: mints badge taps for virtual tags. The
 // export is `undefined` for every other project, so discovery — which runs
 // with GCLOUD_PROJECT set to the deploy target — never puts it into a

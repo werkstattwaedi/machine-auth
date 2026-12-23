@@ -69,6 +69,10 @@ const FUNCTIONS_PARAMS: VarMapping[] = [
   { envVar: "EDOOBOX_API_BASE_URL", jsonPath: "functions.edooboxApiBaseUrl" },
   { envVar: "EDOOBOX_ATTENDANCE_STATUSES", jsonPath: "functions.edooboxAttendanceStatuses" },
   { envVar: "COURSE_OFFICE_EMAIL", jsonPath: "functions.courseOfficeEmail" },
+  // MCP server for Claude (ADR-0055). Absent key → empty → the server is
+  // off. The staging overlay must set its own origin: it inherits prod's.
+  { envVar: "MCP_ORIGIN", jsonPath: "web.mcpOrigin" },
+  { envVar: "ADMIN_DOMAIN", jsonPath: "web.adminDomain" },
 ];
 
 const FUNCTIONS_SECRETS: VarMapping[] = [
@@ -458,6 +462,10 @@ function main() {
           hosting: {
             checkout: [projectId],
             admin: [`${projectId}-admin`],
+            // Named even where the site doesn't exist yet: the hosting
+            // emulator needs every target of firebase.json, and deploy.sh
+            // leaves this one out until web.mcpOrigin is set.
+            mcp: [`${projectId}-mcp`],
           },
         },
       },
