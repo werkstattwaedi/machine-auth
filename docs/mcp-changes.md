@@ -293,3 +293,142 @@ Needs `people.write`.
   blocked: boolean
 }
 ```
+
+## inventory
+
+Articles people can buy, and the printed price lists. Read them with search_catalog, or with query_data from catalog and price_lists. The prices are worked out in a spreadsheet outside; take finished ones from there and never calculate any yourself. A price counts for what is recorded from then on; what is on an open visit keeps its price.
+
+### replace_catalog
+
+Makes the articles of a workshop, or of one category in it, exactly the given list. Known codes are updated, new ones added, and an article that isn't in the list is switched off. So give all of them, never only the changed ones; for a few use set_catalog_item. Machine time, services, membership and badge are no part of it.
+
+Needs `catalog.write`.
+
+```ts
+{
+  where: {
+    workshop: "holz" | "metall" | "textil" | "keramik" | "schmuck" | "glas" | "stein" | "malen" | "makerspace" | "diverses"
+    // The path from the top, e.g. [Platten]. — 1 to 3 entries
+    category?: string[]
+  }
+  // Workshops whose whole list is in this change, too: their articles may move to this one. — up to 10 entries
+  movedFrom?: ("holz" | "metall" | "textil" | "keramik" | "schmuck" | "glas" | "stein" | "malen" | "makerspace" | "diverses")[]
+  // 1 to 1000 entries
+  items: ({
+    // 4 digits, as on the label
+    code: string
+    // As on the label, e.g. Sperrholz Birke — 1 to 80 characters
+    labelName: string
+    // As on the label, e.g. 4 mm — up to 40 characters
+    labelMass?: string
+    // Path from the top, e.g. [Platten, Sperrholz]. — 1 to 3 entries
+    category: string[]
+    // All ways to buy it; replaces the old ones. The first is the article itself. — 1 to 20 entries
+    variants: ({
+      // Never changes, e.g. default, a3.
+      id: string
+      // Needed for a new variant but the first. Left out, it stays. — up to 60 characters
+      label?: string
+      // What the price is for: m², m, kg, piece, hour, litre of resin, any amount.
+      pricingModel: "area" | "length" | "weight" | "count" | "time" | "sla" | "direct"
+      unitPrice: {
+        // CHF, at most 2 decimals — 0 to 100000
+        default: number
+        // null: members pay the same. Left out: their price stays as it is. — 0 to 100000
+        member?: number | null
+      }
+    })[]
+  })[]
+}
+```
+
+### set_catalog_item
+
+Creates an article (without `item`; needs code, labelName, workshops and variants) or changes one. Leave out what should stay. Of machine time, services, membership and badge only the description and the prices can change.
+
+Needs `catalog.write`.
+
+```ts
+{
+  // Handle or code of the article, or {"new": label} for one that this change creates.
+  item?: Handle
+  // 4 digits; only for a new one. Without it you learn a free one.
+  code?: string
+  // 1 to 80 characters
+  labelName?: string
+  // up to 40 characters
+  labelMass?: string | null
+  // 1 to 10 entries
+  workshops?: ("holz" | "metall" | "textil" | "keramik" | "schmuck" | "glas" | "stein" | "malen" | "makerspace" | "diverses")[]
+  // Path from the top. [Sonstiges] for a new one if left out. — 1 to 3 entries
+  category?: string[]
+  // All ways to buy it; replaces the old ones. The first is the article itself. — 1 to 20 entries
+  variants?: ({
+    // Never changes, e.g. default, a3.
+    id: string
+    // Needed for a new variant but the first. Left out, it stays. — up to 60 characters
+    label?: string
+    // What the price is for: m², m, kg, piece, hour, litre of resin, any amount.
+    pricingModel: "area" | "length" | "weight" | "count" | "time" | "sla" | "direct"
+    unitPrice: {
+      // CHF, at most 2 decimals — 0 to 100000
+      default: number
+      // null: members pay the same. Left out: their price stays as it is. — 0 to 100000
+      member?: number | null
+    }
+  })[]
+  active?: boolean
+  // Whether visitors can pick it themselves.
+  userCanAdd?: boolean
+  // up to 500 characters
+  description?: string | null
+}
+```
+
+### remove_catalog_item
+
+Deletes an article that no visit refers to, such as one made by mistake; any other is switched off. Takes it off the price lists, too.
+
+Needs `catalog.write`.
+
+```ts
+{
+  // Handle or code of the article, or {"new": label} for one that this change creates.
+  item: Handle
+}
+```
+
+### set_price_list
+
+Creates a price list to print (without `priceList`; needs name and addItems) or changes one. All articles have to be of the same workshop. The sheet itself is printed in the admin app.
+
+Needs `catalog.write`.
+
+```ts
+{
+  // the price list to change
+  priceList?: Handle
+  // 1 to 80 characters
+  name?: string
+  // up to 200 characters
+  footer?: string | null
+  active?: boolean
+  // 1 to 300 entries
+  addItems?: Handle[]
+  // 1 to 300 entries
+  removeItems?: Handle[]
+}
+```
+
+### remove_price_list
+
+Deletes a price list. The articles stay.
+
+Needs `catalog.write`.
+
+```ts
+{
+  // the price list
+  priceList: Handle
+}
+```

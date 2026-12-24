@@ -4,7 +4,7 @@
 /**
  * `catalogCall` — grouped callable for the catalog / price-list domain (#277).
  * Routes upsertCatalogItem / getPriceListPdfUrl / previewCatalogImport /
- * applyCatalogImport and the kiosk greetings' admin methods (#872).
+ * applyCatalogImport, previewCatalogUpload / applyCatalogUpload and the kiosk greetings' admin methods (#872).
  */
 
 import { onCall } from "firebase-functions/v2/https";
@@ -15,6 +15,7 @@ import {
   previewCatalogImportHandler,
   applyCatalogImportHandler,
 } from "./import_catalog";
+import { applyCatalogUploadHandler, previewCatalogUploadHandler } from "./upload_catalog";
 import {
   deleteGreetingIllustrationHandler,
   deleteGreetingRuleHandler,
@@ -28,6 +29,8 @@ const HANDLERS: Record<string, RpcHandler> = {
   getPriceListPdfUrl: getPriceListPdfUrlHandler,
   previewCatalogImport: previewCatalogImportHandler,
   applyCatalogImport: applyCatalogImportHandler,
+  previewCatalogUpload: previewCatalogUploadHandler,
+  applyCatalogUpload: applyCatalogUploadHandler,
   saveGreetingRule: saveGreetingRuleHandler,
   deleteGreetingRule: deleteGreetingRuleHandler,
   saveGreetingIllustration: saveGreetingIllustrationHandler,

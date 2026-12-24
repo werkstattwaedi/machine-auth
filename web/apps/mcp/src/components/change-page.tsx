@@ -13,11 +13,12 @@ import { useFunctions } from "@modules/lib/firebase-context"
 import { useAsyncMutation } from "@modules/hooks/use-async-mutation"
 import { formatDate, formatDateTime } from "@modules/lib/format"
 import { ConfirmDialog } from "@modules/components/confirm-dialog"
+import { McpText } from "@modules/components/change-records"
 import { PageHeader } from "@modules/components/page-header"
 import { Button } from "@modules/components/ui/button"
 import { MCP_MESSAGE_CODES, mcpCall, mcpErrorReason, useMcpLoad } from "@/lib/mcp-call"
 import { ChangeItem } from "./change-item"
-import { BackToClaude, McpText } from "./mcp-content"
+import { BackToClaude } from "./mcp-content"
 import { McpExpired, McpPageState } from "./mcp-page-state"
 
 const EXPIRED = (
@@ -144,7 +145,7 @@ function Change({ initial }: { initial: McpChange }) {
       </ul>
 
       {status === "proposed" && (
-        <div className="sticky bottom-0 mt-4 flex flex-wrap items-center justify-end gap-x-4 gap-y-2 border-t bg-background py-4">
+        <div className="sticky bottom-0 mt-4 md:-bottom-8 flex flex-wrap items-center justify-end gap-x-4 gap-y-2 border-t bg-background py-4">
           <Problems of={change} />
           <Button
             disabled={busy || !change.applicable || change.fingerprint === null}

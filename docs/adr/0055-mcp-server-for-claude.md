@@ -223,11 +223,10 @@ How that works is decided in
 - A proposal nobody applied expires with its query session. An applied one
   keeps what undo needs for 30 days.
 
-**The catalog has one source at a time.** While the workbook import is in
-use, Claude may read and check the catalog, but production offers no edits to
-fields the import owns. If chat editing proves itself on staging, we switch
-once: the database becomes the source, the import is turned off and Excel
-becomes an export. That switch gets its own decision.
+**The spreadsheet stays the source of the prices, and only its result comes to
+us.** An admin uploads it or has Claude propose it. How that works, and what
+happens to an article edited by hand, is in
+[ADR-0057](0057-changes-through-the-mcp-server.md).
 
 **Every tool call that runs leaves a line in the log.** It says which account
 called which tool, on which collections, how many rows came back and how it

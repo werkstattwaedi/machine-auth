@@ -336,6 +336,20 @@
   "fieldOverrides": [
     {
       "collectionGroup": "items",
+      "fieldPath": "catalogId",
+      "indexes": [
+        {
+          "queryScope": "COLLECTION",
+          "order": "ASCENDING"
+        },
+        {
+          "queryScope": "COLLECTION_GROUP",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "items",
       "fieldPath": "tokenId",
       "indexes": [
         {

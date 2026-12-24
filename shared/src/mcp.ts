@@ -193,6 +193,8 @@ export interface McpChangeRecord {
   title: string
   kind: "create" | "update" | "delete"
   rows: McpChangeRow[]
+  /** No longer offered afterwards, though it stays. */
+  off?: true
 }
 
 /** What a changed greeting or picture looks like at the kiosk. */

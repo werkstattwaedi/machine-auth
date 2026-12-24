@@ -369,6 +369,8 @@ describe("ClaudePage", () => {
     const shell = container.querySelector("iframe")!
     const inner = document.body.appendChild(document.createElement("iframe")).contentWindow!
     Object.defineProperty(shell, "contentWindow", { value: { 0: inner }, configurable: true })
+    // The page listens from an effect on, which may still be to come.
+    act(() => {})
     act(() => {
       window.dispatchEvent(
         new MessageEvent("message", {

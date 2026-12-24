@@ -45,6 +45,8 @@ function oneValue(value: unknown, rule: FieldRule | undefined, nameOf: NameOf): 
   if (value instanceof DocumentReference) return nameOf(value.path);
   if (rule?.kind === "id" && typeof value === "string") return nameOf(`${rule.to}/${value}`);
   if (isPlainMap(value)) {
+    const words = rule?.kind === "map" ? rule.show?.(value) : null;
+    if (words) return visible(words);
     const fields = rule && "fields" in rule ? rule.fields : {};
     return Object.keys({ ...fields, ...value })
       .filter((key) => hasOwn(value, key) && !isEmpty(value[key]))
@@ -87,6 +89,22 @@ function rowsOf(write: RecordWrite, nameOf: NameOf): McpChangeRecord["rows"] {
       fields = rule && "fields" in rule ? rule.fields : undefined;
       return rule?.label ?? labels?.[key] ?? key;
     });
+    // Of a long list of records only what comes and goes.
+    if (rule?.kind === "id" && rule.list && write.kind === "update") {
+      const [had, has] = [change.before, change.after].map((v) => (Array.isArray(v) ? v : []));
+      const only = (these: unknown[], those: unknown[]) =>
+        shownValue(
+          these.filter((v) => !those.includes(v)),
+          rule,
+          nameOf
+        ) || null;
+      const [gone, added] = [only(had, has), only(has, had)];
+      const label = path.join(" · ");
+      return [
+        ...(added ? [{ label: `${label} dazu`, before: null, after: added }] : []),
+        ...(gone ? [{ label: `${label} weg`, before: gone, after: null }] : []),
+      ];
+    }
     const text = (side: "before" | "after") =>
       isEmpty(change[side]) ? null : shownValue(change[side], rule, nameOf) || null;
     const row = { label: path.join(" · "), before: text("before"), after: text("after") };
@@ -94,6 +112,10 @@ function rowsOf(write: RecordWrite, nameOf: NameOf): McpChangeRecord["rows"] {
     return row.before === null && row.after === null ? [] : [row];
   });
 }
+
+const isSwitchedOff = ({ kind, fields }: RecordWrite) =>
+  kind === "update" &&
+  fields.some(({ path, after }) => path.join() === "active" && after === false);
 
 /** Of a planned item, or of a stored one, which knows less. */
 export type ShownItem = Pick<PlannedItem, "index" | "label" | "writes" | "effects"> &
@@ -123,6 +145,7 @@ export async function itemsForPage(
             title: nameOf(write.ref.path),
             kind: write.kind,
             rows: rowsOf(write, nameOf),
+            ...(isSwitchedOff(write) ? { off: true as const } : {}),
           })),
         effects: item.effects.map(sentence),
         problem: item.problem ? sentence(item.problem) : null,

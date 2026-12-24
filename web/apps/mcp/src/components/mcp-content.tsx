@@ -9,7 +9,8 @@
 
 import type { ReactNode } from "react"
 import { CircleCheck } from "lucide-react"
-import type { McpTable, McpTextPart } from "@oww/shared"
+import type { McpTable } from "@oww/shared"
+import { McpText } from "@modules/components/change-records"
 import {
   Table,
   TableBody,
@@ -19,19 +20,6 @@ import {
   TableRow,
 } from "@modules/components/ui/table"
 import { cn } from "@modules/lib/utils"
-
-/** Our own values stand out, so an invented name does not pass for one. */
-export function McpText({ parts }: { parts: McpTextPart[] }) {
-  return parts.map((part, i) =>
-    part.real ? (
-      <bdi key={i} className="rounded-[3px] bg-cog-teal-light px-0.5 font-medium">
-        {part.text}
-      </bdi>
-    ) : (
-      <bdi key={i}>{part.text}</bdi>
-    ),
-  )
-}
 
 /** Stays on the page: what happens next, happens in another window. */
 export function BackToClaude({ children }: { children: ReactNode }) {

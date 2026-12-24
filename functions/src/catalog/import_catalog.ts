@@ -251,7 +251,7 @@ export async function applyCatalogImport(
 
 // ── Callable wrappers ─────────────────────────────────────────────────────────
 
-function requireAdmin(request: CallableRequest<unknown>): string {
+export function requireAdmin(request: CallableRequest<unknown>): string {
   if (!request.auth) {
     throw new HttpsError("unauthenticated", "Authentication required");
   }
