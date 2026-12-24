@@ -104,7 +104,7 @@ function Change({ initial }: { initial: McpChange }) {
       <PageHeader
         title={change.title}
         action={
-          status === "applied" && (
+          status === "applied" && change.canUndo && (
             <Button variant="outline" disabled={busy} onClick={() => setUndoing(true)}>
               <Undo2 />
               Rückgängig
@@ -147,6 +147,9 @@ function Change({ initial }: { initial: McpChange }) {
       {status === "proposed" && (
         <div className="sticky bottom-0 mt-4 md:-bottom-8 flex flex-wrap items-center justify-end gap-x-4 gap-y-2 border-t bg-background py-4">
           <Problems of={change} />
+          {!change.canUndo && (
+            <p className="text-sm font-medium">Lässt sich nicht rückgängig machen.</p>
+          )}
           <Button
             disabled={busy || !change.applicable || change.fingerprint === null}
             onClick={() =>
@@ -202,7 +205,7 @@ function statusLine(change: McpChange): string {
     case "proposed":
       return `Von Claude vorbereitet · verfügbar bis ${until}`
     case "applied":
-      return `Angewendet ${by(change.appliedBy, change.appliedAtMs)} · rückgängig bis ${until}`
+      return `Angewendet ${by(change.appliedBy, change.appliedAtMs)}${change.canUndo ? ` · rückgängig bis ${until}` : ""}`
     case "undone":
       return `Rückgängig gemacht ${by(change.undoneBy, change.undoneAtMs)}`
   }

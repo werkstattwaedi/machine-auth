@@ -54,6 +54,11 @@ export interface PlanContext {
    * operation that creates several gives each a key of its own.
    */
   create(collection: CollectionReference, key?: string): Promise<DocumentReference>;
+  /**
+   * What can't be part of the transaction, such as a mail: runs once, after
+   * the change is stored. Returns what went wrong; it must not throw for that.
+   */
+  after(step: () => Promise<Phrase | null>, mails?: number): void;
 }
 
 export interface Description {
@@ -82,6 +87,10 @@ export interface Operation {
   /** For the person, e.g. «Gruss ändern». */
   label(input: never): string;
   input: z.ZodObject;
+  /** What it did has left the house, such as a bill: nothing here takes it back. */
+  undo?: false;
+  /** What it leads to says it all; the records are details. */
+  recordsAreDetails?: true;
   plan(ctx: PlanContext, input: never): Promise<Describe>;
 }
 
@@ -102,6 +111,8 @@ export const AREA_NAMES = [
   "permissions",
   "badges",
   "inventory",
+  "visits",
+  "bills",
 ] as const;
 export type AreaName = (typeof AREA_NAMES)[number];
 

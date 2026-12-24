@@ -33,6 +33,8 @@ export const WRITE_CAPABILITIES = [
   "machines.write",
   "people.write",
   "catalog.write",
+  "visits.write",
+  "bills.write",
 ] as const;
 export type WriteCapability = (typeof WRITE_CAPABILITIES)[number];
 export const CAPABILITIES = [...READ_CAPABILITIES, ...WRITE_CAPABILITIES] as const;

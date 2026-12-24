@@ -45,6 +45,15 @@ test.describe("Changes by Claude", () => {
     for (const name of ["greeting_rules", "greeting_illustrations"]) {
       for (const doc of (await db.collection(name).get()).docs) await doc.ref.delete()
     }
+    // The other specs count the bills there are.
+    const person = db.doc("users/e2e-erika")
+    for (const name of ["bills", "checkouts"]) {
+      const theirs = await db.collection(name).where("userId", "==", person).get()
+      for (const doc of theirs.docs) await db.recursiveDelete(doc.ref)
+    }
+    for (const doc of [person, db.doc("config/pricing"), db.doc("config/billing")]) {
+      await doc.delete()
+    }
   })
 
   test("is previewed, applied in part and undone", async ({ page }) => {
@@ -117,5 +126,129 @@ test.describe("Changes by Claude", () => {
     await expect(main).toContainText("Rückgängig gemacht")
     expect((await rule())!.when).toEqual({ weekday: [6] })
     expect((await rule())!.illustration).toBeNull()
+  })
+
+  test("corrects a visit with a bill, and says that it is final", async ({ page }) => {
+    const db = getAdminFirestore()
+    const at = Timestamp.fromDate(new Date("2026-08-12T10:00:00Z"))
+    const [visit, bill, person] = ["checkouts/e2e-v", "bills/e2e-b", "users/e2e-erika"].map(
+      (path) => db.doc(path),
+    )
+    await db
+      .doc("config/pricing")
+      .set(
+        {
+          entryFees: { erwachsen: { regular: 15 } },
+          workshops: { holz: { label: "Holz", order: 1 } },
+        },
+        { merge: true },
+      )
+    await db
+      .doc("config/billing")
+      .set({ nextBillNumber: 100, referenceNumberFormat: "shifted-v1" }, { merge: true })
+    await person.set({
+      firstName: "Erika",
+      lastName: "Muster",
+      email: "erika@example.com",
+      permissions: {},
+      roles: [],
+      created: at,
+    })
+    await visit.set({
+      userId: person,
+      status: "closed",
+      usageType: "regular",
+      created: at,
+      closedAt: at,
+      workshopsVisited: ["holz"],
+      persons: [
+        {
+          name: "Erika Muster",
+          email: "erika@example.com",
+          userType: "erwachsen",
+          usageType: "regular",
+          userRef: person,
+        },
+      ],
+      billRef: bill,
+      paymentMethod: "rechnung",
+      summary: {
+        totalPrice: 25,
+        entryFees: 15,
+        machineCost: 0,
+        materialCost: 10,
+        tip: 0,
+        discountAmount: 0,
+      },
+    })
+    await visit.collection("items").doc("screws").set({
+      workshop: "holz",
+      description: "Schrauben",
+      origin: "manual",
+      type: "material",
+      catalogId: null,
+      pricingModel: "count",
+      created: at,
+      quantity: 5,
+      unitPrice: 2,
+      totalPrice: 10,
+    })
+    await bill.set({
+      userId: person,
+      checkouts: [visit],
+      referenceNumber: 42000010,
+      amount: 25,
+      currency: "CHF",
+      storagePath: "invoices/e2e-b.pdf",
+      created: at,
+      paidAt: null,
+      paidVia: null,
+      pdfGeneratedAt: at,
+      emailSentAt: at,
+      paymentMethodConfirmationTime: at,
+      paymentMethodConfirmationSource: "user",
+      paymentMethod: "rechnung",
+      document: "rechnung",
+      kind: "invoice",
+      aggregatedIntoBillRef: null,
+      source: "checkout",
+      cancelledAt: null,
+    })
+
+    const visits = JSON.parse(await callTool(token, "query_data", { collection: "checkouts" }))
+    const { session } = visits
+    const of = visits.rows[0][0] as string
+    const lines = JSON.parse(
+      await callTool(token, "query_data", { session, collection: "checkouts/items", parent: of }),
+    )
+    const line = lines.rows[0][0] as string
+    const proposed = JSON.parse(
+      await callTool(token, "propose_changes", {
+        session,
+        title: "Weniger Schrauben",
+        operations: [
+          {
+            op: "correct_visit",
+            reason: "wrong_quantity",
+            visits: [{ visit: of, lines: [{ line, quantity: 3 }] }],
+          },
+        ],
+      }),
+    )
+    expect(JSON.stringify(proposed)).not.toContain("Muster")
+
+    await page.goto(proposed.link)
+    const main = page.getByRole("main")
+    await expect(main).toContainText("5 Stk, CHF 10.00 → 3 Stk, CHF 6.00")
+    await expect(main).toContainText("Erika Muster bekommt die neue Rechnung per Mail")
+    await expect(main).toContainText("Lässt sich nicht rückgängig machen.")
+    await main.getByText("Einzelheiten").click()
+
+    await page.getByRole("button", { name: "1 Änderung anwenden" }).click()
+    await expect(page.getByRole("status")).toContainText("angewendet", { timeout: 30_000 })
+    await expect(page.getByRole("button", { name: "Rückgängig" })).toHaveCount(0)
+    const next = await (await bill.get()).get("supersededByBillRef").get()
+    expect(next.get("amount")).toBe(21)
+    expect(next.get("referenceNumber")).toBe(42000011)
   })
 })

@@ -44,7 +44,14 @@ export async function revokeGrant(
 
   const c = mcpCollections(db);
   const refs = await refsWhere(
-    [c.sessions, c.tokens, c.authCodes, c.queries, c.pages, c.changes] as CollectionReference<never>[],
+    [
+      c.sessions,
+      c.tokens,
+      c.authCodes,
+      c.queries,
+      c.pages,
+      c.changes,
+    ] as CollectionReference<never>[],
     "grantRef",
     grantRef
   );
@@ -89,5 +96,9 @@ export async function mcpDocsOfUser(
     .select(FieldPath.documentId())
     .get();
   // An admin who picked themselves is in both lists.
-  return [...new Map([...own, ...picked, ...about.docs.map((d) => d.ref)].map((ref) => [ref.path, ref])).values()];
+  return [
+    ...new Map(
+      [...own, ...picked, ...about.docs.map((d) => d.ref)].map((ref) => [ref.path, ref])
+    ).values(),
+  ];
 }

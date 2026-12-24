@@ -9,7 +9,7 @@
  * Everything happens in ONE transaction — including, when a Beleg inside a
  * sent Sammelrechnung is touched, cancelling that Sammelrechnung and
  * minting its revision from the surviving Belege plus the replacements
- * (`aggregateBelegeIntoInvoice`, shared with the monthly cron). Batching
+ * (`reviseSammelrechnung`). Batching
  * several Beleg fixes into one revision is the admin's choice in the UI:
  * the Sammelrechnung page commits N entries at once.
  *
@@ -26,8 +26,11 @@ import { HttpsError, type CallableRequest } from "firebase-functions/v2/https";
 import {
   getFirestore,
   Timestamp,
+  type CollectionReference,
+  type DocumentData,
   type DocumentReference,
   type Firestore,
+  type Transaction,
 } from "firebase-admin/firestore";
 import {
   CANCEL_REASON_MIN_LENGTH,
@@ -56,9 +59,9 @@ import type {
   UsageType,
 } from "../types/firestore_entities";
 import { formatBillReference, type BillEntity } from "./types";
-import { allocateBillRevision, type BillAck } from "./create_bill";
+import { allocateBillRevision, type BillAck, type BillWriter } from "./create_bill";
 import { isBillCommitted } from "./commit_payment_method";
-import { aggregateBelegeIntoInvoice } from "./monthly_bill_run";
+import { reviseSammelrechnung } from "./monthly_bill_run";
 import {
   isUsageType,
   isValidItem,
@@ -277,7 +280,7 @@ function hasMembershipOrBadge(
     detectMembershipKindForItems(items, membershipCatalogId) !== null;
 }
 
-interface PreparedReplacement {
+export interface PreparedReplacement {
   persons: CheckoutPersonEntity[];
   items: CheckoutItemEntity[];
   summary: CheckoutSummaryEntity;
@@ -333,20 +336,56 @@ export function replacementBilling(
   return { paymentMethod, document: documentFor(paymentMethod) };
 }
 
-// --- Handler --------------------------------------------------------------
+// --- Correcting -----------------------------------------------------------
 
-export const correctCheckoutsHandler = async (
-  request: CallableRequest<unknown>,
-): Promise<CorrectCheckoutsResult> => {
-  if (request.auth?.token?.admin !== true) {
-    throw new HttpsError("permission-denied", "Admin access required");
-  }
-  const adminUid = request.auth.uid;
-  const { reason, corrections } = parseCorrectCheckoutsRequest(request.data);
+/**
+ * Where a correction reads and writes: the callable's transaction, or a change
+ * that is only prepared so far (ADR-0057).
+ */
+export interface CorrectionStore extends BillWriter {
+  get(ref: DocumentReference): Promise<DocumentData | undefined>;
+  itemsOf(checkoutRef: DocumentReference): Promise<CheckoutItemEntity[]>;
+  /** The Belege collected in a Sammelrechnung. */
+  collectedIn(billRef: DocumentReference): Promise<{ ref: DocumentReference; bill: BillEntity }[]>;
+  /** `key`: unique within this correction. */
+  newRef(collection: CollectionReference, key: string): Promise<DocumentReference>;
+}
 
-  const db = getFirestore();
-  const now = Timestamp.now();
+function transactionStore(tx: Transaction, db: Firestore): CorrectionStore {
+  return {
+    get: async (ref) => (await tx.get(ref)).data(),
+    itemsOf: async (ref) =>
+      (await tx.get(ref.collection("items"))).docs.map((d) => d.data() as CheckoutItemEntity),
+    collectedIn: async (ref) =>
+      (await tx.get(db.collection("bills").where("aggregatedIntoBillRef", "==", ref))).docs.map(
+        (d) => ({ ref: d.ref, bill: d.data() as BillEntity }),
+      ),
+    newRef: async (collection) => collection.doc(),
+    set: (ref, data) => tx.set(ref, data),
+    update: (ref, data) => tx.update(ref, data),
+  };
+}
 
+/** What has to go out for a correction once it is stored. */
+export interface CorrectionOutcome {
+  cancelledBillIds: string[];
+  replacementCheckoutIds: string[];
+  replacementBillIds: string[];
+  references: string[];
+  revisionBillId: string | null;
+  /** New bills that mail themselves (everything but Belege inside a revision). */
+  topLevelBillIds: string[];
+  replacementBelegIds: string[];
+  /** Cancelled top-level bills without a replacement → cancellation notice. */
+  noticeBillIds: string[];
+}
+
+/** What each replacement costs; the originals are checked by `correctInStore`. */
+export async function priceReplacements(
+  db: Firestore,
+  corrections: readonly CorrectCheckoutEntry[],
+  now: Timestamp,
+): Promise<Map<string, PreparedReplacement>> {
   // Config reads outside the transaction (infrequently changing, not part
   // of the commit's atomicity) — same as closeExistingCheckout.
   const pricingDoc = await db.doc("config/pricing").get();
@@ -366,7 +405,7 @@ export const correctCheckoutsHandler = async (
     const snap = await db.collection("checkouts").doc(entry.checkoutId).get();
     const original = snap.data() as CheckoutEntity | undefined;
     if (!original) {
-      throw new HttpsError("not-found", `Besuch ${entry.checkoutId} nicht gefunden.`);
+      throw new HttpsError("not-found", "Diesen Besuch gibt es nicht.");
     }
     const r = entry.replacement;
     // Same group rules as the close (CHK-52, CHK-53); the owner is the
@@ -413,295 +452,303 @@ export const correctCheckoutsHandler = async (
       workshopsVisited: workshops.length > 0 ? workshops : original.workshopsVisited ?? [],
     });
   }
+  return prepared;
+}
 
-  const outcome = await db.runTransaction(async (tx) => {
-    // ---- reads (all before any write) ----
-    const loaded: LoadedEntry[] = [];
-    for (const entry of corrections) {
-      const checkoutRef = db.collection("checkouts").doc(entry.checkoutId);
-      const checkoutSnap = await tx.get(checkoutRef);
-      if (!checkoutSnap.exists) {
-        throw new HttpsError("not-found", `Besuch ${entry.checkoutId} nicht gefunden.`);
-      }
-      const checkout = checkoutSnap.data() as CheckoutEntity;
-      const itemsSnap = await tx.get(checkoutRef.collection("items"));
-      const items = itemsSnap.docs.map((d) => d.data() as CheckoutItemEntity);
-      if (!checkout.billRef) {
-        throw new HttpsError(
-          "failed-precondition",
-          `Besuch ${entry.checkoutId} hat keine Rechnung und kann nicht korrigiert werden.`,
-        );
-      }
-      const billSnap = await tx.get(checkout.billRef);
-      if (!billSnap.exists) {
-        throw new HttpsError("failed-precondition", `Rechnung zu Besuch ${entry.checkoutId} nicht gefunden.`);
-      }
-      loaded.push({
-        checkoutId: entry.checkoutId,
-        checkoutRef,
-        checkout,
-        items,
-        billRef: checkout.billRef,
-        bill: billSnap.data() as BillEntity,
-        replacement: prepared.get(entry.checkoutId) ?? null,
-      });
-    }
-
-    // The Sammelrechnung family, if any Beleg in the list is aggregated.
-    const aggregateRefs = new Map<string, DocumentReference>();
-    for (const l of loaded) {
-      if (isCollectedBeleg(l.bill) && l.bill.aggregatedIntoBillRef) {
-        aggregateRefs.set(l.bill.aggregatedIntoBillRef.path, l.bill.aggregatedIntoBillRef);
-      }
-    }
-    if (aggregateRefs.size > 1) {
+/** Cancels, and mints the replacements. Throws `HttpsError`, whose messages name bills by number only. */
+export async function correctInStore(
+  store: CorrectionStore,
+  db: Firestore,
+  {
+    reason,
+    corrections,
+    prepared,
+    adminUid,
+    now,
+  }: {
+    reason: string;
+    corrections: readonly CorrectCheckoutEntry[];
+    prepared: ReadonlyMap<string, PreparedReplacement>;
+    adminUid: string;
+    now: Timestamp;
+  },
+): Promise<CorrectionOutcome> {
+  const membershipCatalogId = await loadMembershipCatalogId(db);
+  // ---- reads (all before any write) ----
+  const loaded: LoadedEntry[] = [];
+  for (const entry of corrections) {
+    const checkoutRef = db.collection("checkouts").doc(entry.checkoutId);
+    const checkout = (await store.get(checkoutRef)) as CheckoutEntity | undefined;
+    if (!checkout) throw new HttpsError("not-found", "Diesen Besuch gibt es nicht.");
+    const items = await store.itemsOf(checkoutRef);
+    if (!checkout.billRef) {
       throw new HttpsError(
         "failed-precondition",
-        "Belege verschiedener Sammelrechnungen können nicht in einem Schritt korrigiert werden.",
+        "Dieser Besuch hat keine Rechnung und kann nicht korrigiert werden.",
       );
     }
-    const aggregateRef = [...aggregateRefs.values()][0] ?? null;
-    let aggregate: BillEntity | null = null;
-    let siblings: Array<{ ref: DocumentReference; bill: BillEntity }> = [];
-    if (aggregateRef) {
-      const aggSnap = await tx.get(aggregateRef);
-      if (!aggSnap.exists) {
-        throw new HttpsError("failed-precondition", "Die Sammelrechnung zu diesem Beleg wurde nicht gefunden.");
-      }
-      aggregate = aggSnap.data() as BillEntity;
-      const siblingSnap = await tx.get(
-        db.collection("bills").where("aggregatedIntoBillRef", "==", aggregateRef),
+    const bill = (await store.get(checkout.billRef)) as BillEntity | undefined;
+    if (!bill) {
+      throw new HttpsError("failed-precondition", "Die Rechnung zu diesem Besuch gibt es nicht.");
+    }
+    loaded.push({
+      checkoutId: entry.checkoutId,
+      checkoutRef,
+      checkout,
+      items,
+      billRef: checkout.billRef,
+      bill,
+      replacement: prepared.get(entry.checkoutId) ?? null,
+    });
+  }
+
+  // The Sammelrechnung family, if any Beleg in the list is aggregated.
+  const aggregateRefs = new Map<string, DocumentReference>();
+  for (const l of loaded) {
+    if (isCollectedBeleg(l.bill) && l.bill.aggregatedIntoBillRef) {
+      aggregateRefs.set(l.bill.aggregatedIntoBillRef.path, l.bill.aggregatedIntoBillRef);
+    }
+  }
+  if (aggregateRefs.size > 1) {
+    throw new HttpsError(
+      "failed-precondition",
+      "Belege verschiedener Sammelrechnungen können nicht in einem Schritt korrigiert werden.",
+    );
+  }
+  const aggregateRef = [...aggregateRefs.values()][0] ?? null;
+  let aggregate: BillEntity | null = null;
+  let siblings: Array<{ ref: DocumentReference; bill: BillEntity }> = [];
+  if (aggregateRef) {
+    aggregate = ((await store.get(aggregateRef)) as BillEntity | undefined) ?? null;
+    if (!aggregate) {
+      throw new HttpsError("failed-precondition", "Die Sammelrechnung zu diesem Beleg wurde nicht gefunden.");
+    }
+    siblings = await store.collectedIn(aggregateRef);
+  }
+
+  // ---- guards ----
+  for (const l of loaded) {
+    const label = refLabel(l.bill);
+    if (l.checkout.status === "cancelled" || l.bill.cancelledAt) {
+      throw new HttpsError("failed-precondition", `${label} wurde bereits storniert.`);
+    }
+    if (l.checkout.status !== "closed") {
+      throw new HttpsError("failed-precondition", "Dieser Besuch ist nicht abgeschlossen.");
+    }
+    if (l.bill.paidAt) {
+      throw new HttpsError(
+        "failed-precondition",
+        `${label} ist bereits bezahlt — bezahlte Rechnungen können in dieser Version nicht korrigiert werden.`,
       );
-      siblings = siblingSnap.docs.map((d) => ({ ref: d.ref, bill: d.data() as BillEntity }));
     }
-
-    // ---- guards ----
-    for (const l of loaded) {
-      const label = refLabel(l.bill);
-      if (l.checkout.status === "cancelled" || l.bill.cancelledAt) {
-        throw new HttpsError("failed-precondition", `${label} wurde bereits storniert.`);
-      }
-      if (l.checkout.status !== "closed") {
-        throw new HttpsError("failed-precondition", `Besuch ${l.checkoutId} ist nicht abgeschlossen.`);
-      }
-      if (l.bill.paidAt) {
-        throw new HttpsError(
-          "failed-precondition",
-          `${label} ist bereits bezahlt — bezahlte Rechnungen können in dieser Version nicht korrigiert werden.`,
-        );
-      }
-      assertNotBeingPaidOnline(l.bill, label);
-      if ((l.bill.source ?? "checkout") === "membership-renewal") {
-        throw new HttpsError(
-          "failed-precondition",
-          `${label} ist eine Mitgliederbeitrags-Rechnung und kann nicht korrigiert werden.`,
-        );
-      }
-      if (hasMembershipOrBadge(l.items, membershipCatalogId)) {
-        throw new HttpsError(
-          "failed-precondition",
-          "Besuche mit Mitgliedschaft oder Badge können nicht korrigiert werden.",
-        );
-      }
+    assertNotBeingPaidOnline(l.bill, label);
+    if ((l.bill.source ?? "checkout") === "membership-renewal") {
+      throw new HttpsError(
+        "failed-precondition",
+        `${label} ist eine Mitgliederbeitrags-Rechnung und kann nicht korrigiert werden.`,
+      );
     }
-    if (aggregate && aggregateRef) {
-      const label = refLabel(aggregate);
-      if (aggregate.cancelledAt) {
-        throw new HttpsError("failed-precondition", `Sammelrechnung ${label} wurde bereits storniert.`);
-      }
-      if (aggregate.paidAt) {
-        throw new HttpsError(
-          "failed-precondition",
-          `Sammelrechnung ${label} ist bereits bezahlt — bezahlte Rechnungen können in dieser Version nicht korrigiert werden.`,
-        );
-      }
-      assertNotBeingPaidOnline(aggregate, `Sammelrechnung ${label}`);
+    if (hasMembershipOrBadge(l.items, membershipCatalogId)) {
+      throw new HttpsError(
+        "failed-precondition",
+        "Besuche mit Mitgliedschaft oder Badge können nicht korrigiert werden.",
+      );
     }
+  }
+  if (aggregate && aggregateRef) {
+    const label = refLabel(aggregate);
+    if (aggregate.cancelledAt) {
+      throw new HttpsError("failed-precondition", `Sammelrechnung ${label} wurde bereits storniert.`);
+    }
+    if (aggregate.paidAt) {
+      throw new HttpsError(
+        "failed-precondition",
+        `Sammelrechnung ${label} ist bereits bezahlt — bezahlte Rechnungen können in dieser Version nicht korrigiert werden.`,
+      );
+    }
+    assertNotBeingPaidOnline(aggregate, `Sammelrechnung ${label}`);
+  }
 
-    // ---- writes ----
-    const revisionRef = aggregateRef ? db.collection("bills").doc() : null;
-    const cancelledPaths = new Set(loaded.map((l) => l.billRef.path));
-    const replacementBelege: Array<{ ref: DocumentReference; bill: BillEntity }> = [];
-    const cancelledBillIds: string[] = [];
-    const replacementCheckoutIds: string[] = [];
-    const replacementBillIds: string[] = [];
-    const references: string[] = [];
-    /** New bills that mail themselves (everything but Belege inside a revision). */
-    const topLevelBillIds: string[] = [];
-    const replacementBelegIds: string[] = [];
-    /** Cancelled top-level bills without a replacement → cancellation notice. */
-    const noticeBillIds: string[] = [];
+  // ---- writes ----
+  const revisionRef = aggregateRef ? await store.newRef(db.collection("bills"), "revision") : null;
+  const cancelledPaths = new Set(loaded.map((l) => l.billRef.path));
+  const replacementBelege: Array<{ ref: DocumentReference; bill: BillEntity }> = [];
+  const cancelledBillIds: string[] = [];
+  const replacementCheckoutIds: string[] = [];
+  const replacementBillIds: string[] = [];
+  const references: string[] = [];
+  /** New bills that mail themselves (everything but Belege inside a revision). */
+  const topLevelBillIds: string[] = [];
+  const replacementBelegIds: string[] = [];
+  /** Cancelled top-level bills without a replacement → cancellation notice. */
+  const noticeBillIds: string[] = [];
 
-    for (const l of loaded) {
-      const isBeleg = isCollectedBeleg(l.bill);
-      // Per bill, not per batch: a standalone Beleg listed next to an
-      // aggregated one must stay standalone (own mail, no re-pointing).
-      const insideRevision =
-        isBeleg &&
-        revisionRef !== null &&
-        aggregateRef !== null &&
-        !!l.bill.aggregatedIntoBillRef &&
-        l.bill.aggregatedIntoBillRef.isEqual(aggregateRef);
-      let newCheckoutRef: DocumentReference | null = null;
-      let newBillRef: DocumentReference | null = null;
+  for (const l of loaded) {
+    const isBeleg = isCollectedBeleg(l.bill);
+    // Per bill, not per batch: a standalone Beleg listed next to an
+    // aggregated one must stay standalone (own mail, no re-pointing).
+    const insideRevision =
+      isBeleg &&
+      revisionRef !== null &&
+      aggregateRef !== null &&
+      !!l.bill.aggregatedIntoBillRef &&
+      l.bill.aggregatedIntoBillRef.isEqual(aggregateRef);
+    let newCheckoutRef: DocumentReference | null = null;
+    let newBillRef: DocumentReference | null = null;
 
-      if (l.replacement) {
-        newCheckoutRef = db.collection("checkouts").doc();
-        newBillRef = db.collection("bills").doc();
-        const r = l.replacement;
-        const billing = replacementBilling(l.bill, l.checkout, r.summary.totalPrice);
-        const replacementCheckout: CheckoutEntity = {
-          userId: (l.checkout.userId ?? null) as DocumentReference,
-          status: "closed",
-          usageType: r.usageType,
-          created: l.checkout.created,
-          closedAt: l.checkout.closedAt ?? l.checkout.created,
-          workshopsVisited: r.workshopsVisited,
-          persons: r.persons,
-          modifiedBy: adminUid,
-          modifiedAt: now,
-          firebaseUid: l.checkout.firebaseUid ?? null,
-          billRef: newBillRef,
-          notes: null,
-          summary: r.summary,
-          paymentMethod: billing.paymentMethod ?? l.checkout.paymentMethod ?? null,
-          supersedesCheckoutRef: l.checkoutRef,
-          supersededByCheckoutRef: null,
-          cancelledAt: null,
-          cancelledBy: null,
-          cancellationReason: null,
-          statsFlushedAt: null,
-        };
-        tx.set(newCheckoutRef, replacementCheckout);
-        for (const item of r.items) {
-          tx.set(newCheckoutRef.collection("items").doc(), item);
-        }
-        // Replacements are pre-acked (copy the original's ack, else auto) so
-        // onBillUpdate never sees an ack transition for them; Belege for the
-        // Sammelrechnung never carry an ack.
-        const ack: BillAck | null = isBeleg
-          ? null
-          : l.bill.paymentMethodConfirmationTime
-            ? {
-                time: l.bill.paymentMethodConfirmationTime,
-                source: l.bill.paymentMethodConfirmationSource ?? "auto",
-              }
-            : { time: now, source: "auto" };
-        const newBill = await allocateBillRevision(tx, {
-          previous: { ref: l.billRef, bill: l.bill },
-          userId: l.checkout.userId ?? null,
-          checkoutRefs: [newCheckoutRef],
-          amount: r.summary.totalPrice,
-          billRef: newBillRef,
-          paymentMethod: billing.paymentMethod,
-          document: billing.document,
-          aggregatedIntoBillRef: insideRevision ? revisionRef : null,
-          ack,
-          correctionReason: reason,
-          modifiedBy: adminUid,
-        });
-        replacementCheckoutIds.push(newCheckoutRef.id);
-        replacementBillIds.push(newBillRef.id);
-        references.push(refLabel(newBill));
-        if (insideRevision) {
-          replacementBelege.push({ ref: newBillRef, bill: newBill });
-          replacementBelegIds.push(newBillRef.id);
-        } else {
-          topLevelBillIds.push(newBillRef.id);
-        }
-      } else if (!insideRevision) {
-        noticeBillIds.push(l.billRef.id);
-      }
-
-      tx.update(l.checkoutRef, {
-        status: "cancelled",
-        cancelledAt: now,
-        cancelledBy: adminUid,
-        cancellationReason: reason,
-        supersededByCheckoutRef: newCheckoutRef,
+    if (l.replacement) {
+      newCheckoutRef = await store.newRef(db.collection("checkouts"), `${l.checkoutId}/checkout`);
+      newBillRef = await store.newRef(db.collection("bills"), `${l.checkoutId}/bill`);
+      const r = l.replacement;
+      const billing = replacementBilling(l.bill, l.checkout, r.summary.totalPrice);
+      const replacementCheckout: CheckoutEntity = {
+        userId: (l.checkout.userId ?? null) as DocumentReference,
+        status: "closed",
+        usageType: r.usageType,
+        created: l.checkout.created,
+        closedAt: l.checkout.closedAt ?? l.checkout.created,
+        workshopsVisited: r.workshopsVisited,
+        persons: r.persons,
+        modifiedBy: adminUid,
+        modifiedAt: now,
+        firebaseUid: l.checkout.firebaseUid ?? null,
+        billRef: newBillRef,
+        notes: null,
+        summary: r.summary,
+        paymentMethod: billing.paymentMethod ?? l.checkout.paymentMethod ?? null,
+        supersedesCheckoutRef: l.checkoutRef,
+        supersededByCheckoutRef: null,
+        cancelledAt: null,
+        cancelledBy: null,
+        cancellationReason: null,
         statsFlushedAt: null,
-        modifiedBy: adminUid,
-        modifiedAt: now,
-      });
-      tx.update(l.billRef, {
-        cancelledAt: now,
-        cancelledBy: adminUid,
-        cancellationReason: reason,
-        supersededByBillRef: newBillRef,
-        modifiedBy: adminUid,
-        modifiedAt: now,
-      });
-      cancelledBillIds.push(l.billRef.id);
-    }
-
-    let revisionBillId: string | null = null;
-    let aggregateCancelledWithoutRevision = false;
-    if (aggregateRef && aggregate && revisionRef) {
-      const surviving = siblings.filter(
-        (s) =>
-          isCollectedBeleg(s.bill) &&
-          !s.bill.cancelledAt &&
-          !cancelledPaths.has(s.ref.path),
-      );
-      const active = [...surviving, ...replacementBelege];
-      if (active.length > 0) {
-        const revision = await aggregateBelegeIntoInvoice(tx, db, {
-          userId: aggregate.userId,
-          belege: active,
-          billRef: revisionRef,
-          supersedes: {
-            previous: { ref: aggregateRef, bill: aggregate },
-            reason,
-            correctedBillRefs: replacementBelege.map((b) => b.ref),
-            modifiedBy: adminUid,
-          },
-        });
-        revisionBillId = revisionRef.id;
-        references.push(refLabel(revision));
-      } else {
-        aggregateCancelledWithoutRevision = true;
+      };
+      await store.set(newCheckoutRef, replacementCheckout);
+      for (const [i, item] of r.items.entries()) {
+        const itemRef = await store.newRef(newCheckoutRef.collection("items"), `${l.checkoutId}/${i}`);
+        await store.set(itemRef, item);
       }
-      tx.update(aggregateRef, {
-        cancelledAt: now,
-        cancelledBy: adminUid,
-        cancellationReason: reason,
-        supersededByBillRef: revisionBillId ? revisionRef : null,
+      // Replacements are pre-acked (copy the original's ack, else auto) so
+      // onBillUpdate never sees an ack transition for them; Belege for the
+      // Sammelrechnung never carry an ack.
+      const ack: BillAck | null = isBeleg
+        ? null
+        : l.bill.paymentMethodConfirmationTime
+          ? {
+              time: l.bill.paymentMethodConfirmationTime,
+              source: l.bill.paymentMethodConfirmationSource ?? "auto",
+            }
+          : { time: now, source: "auto" };
+      const newBill = await allocateBillRevision(store, {
+        previous: { ref: l.billRef, bill: l.bill },
+        userId: l.checkout.userId ?? null,
+        checkoutRefs: [newCheckoutRef],
+        amount: r.summary.totalPrice,
+        billRef: newBillRef,
+        paymentMethod: billing.paymentMethod,
+        document: billing.document,
+        aggregatedIntoBillRef: insideRevision ? revisionRef : null,
+        ack,
+        correctionReason: reason,
         modifiedBy: adminUid,
-        modifiedAt: now,
+        now,
       });
+      replacementCheckoutIds.push(newCheckoutRef.id);
+      replacementBillIds.push(newBillRef.id);
+      references.push(refLabel(newBill));
+      if (insideRevision) {
+        replacementBelege.push({ ref: newBillRef, bill: newBill });
+        replacementBelegIds.push(newBillRef.id);
+      } else {
+        topLevelBillIds.push(newBillRef.id);
+      }
+    } else if (!insideRevision) {
+      noticeBillIds.push(l.billRef.id);
     }
 
-    return {
-      cancelledBillIds,
-      replacementCheckoutIds,
-      replacementBillIds,
-      references,
-      revisionBillId,
-      topLevelBillIds,
-      replacementBelegIds,
-      noticeBillIds: aggregateCancelledWithoutRevision && aggregateRef
-        ? [...noticeBillIds, aggregateRef.id]
-        : noticeBillIds,
-    };
-  });
+    await store.update(l.checkoutRef, {
+      status: "cancelled",
+      cancelledAt: now,
+      cancelledBy: adminUid,
+      cancellationReason: reason,
+      supersededByCheckoutRef: newCheckoutRef,
+      statsFlushedAt: null,
+      modifiedBy: adminUid,
+      modifiedAt: now,
+    });
+    await store.update(l.billRef, {
+      cancelledAt: now,
+      cancelledBy: adminUid,
+      cancellationReason: reason,
+      supersededByBillRef: newBillRef,
+      modifiedBy: adminUid,
+      modifiedAt: now,
+    });
+    cancelledBillIds.push(l.billRef.id);
+  }
 
-  logger.info("correctCheckouts: committed", {
-    adminUid,
-    corrections: corrections.length,
-    cancelledBillIds: outcome.cancelledBillIds,
-    replacementBillIds: outcome.replacementBillIds,
-    revisionBillId: outcome.revisionBillId,
-  });
+  let revisionBillId: string | null = null;
+  let aggregateCancelledWithoutRevision = false;
+  if (aggregateRef && aggregate && revisionRef) {
+    const surviving = siblings.filter(
+      (s) =>
+        isCollectedBeleg(s.bill) &&
+        !s.bill.cancelledAt &&
+        !cancelledPaths.has(s.ref.path),
+    );
+    const active = [...surviving, ...replacementBelege];
+    if (active.length > 0) {
+      const revision = await reviseSammelrechnung(store, {
+        previous: { ref: aggregateRef, bill: aggregate },
+        belege: active,
+        billRef: revisionRef,
+        reason,
+        correctedBillRefs: replacementBelege.map((b) => b.ref),
+        modifiedBy: adminUid,
+        now,
+      });
+      revisionBillId = revisionRef.id;
+      references.push(refLabel(revision));
+    } else {
+      aggregateCancelledWithoutRevision = true;
+    }
+    await store.update(aggregateRef, {
+      cancelledAt: now,
+      cancelledBy: adminUid,
+      cancellationReason: reason,
+      supersededByBillRef: revisionBillId ? revisionRef : null,
+      modifiedBy: adminUid,
+      modifiedAt: now,
+    });
+  }
 
+  return {
+    cancelledBillIds,
+    replacementCheckoutIds,
+    replacementBillIds,
+    references,
+    revisionBillId,
+    topLevelBillIds,
+    replacementBelegIds,
+    noticeBillIds: aggregateCancelledWithoutRevision && aggregateRef
+      ? [...noticeBillIds, aggregateRef.id]
+      : noticeBillIds,
+  };
+}
+
+/** Whether everything went out; the hourly retry covers the rest. */
+export async function sendCorrection(outcome: CorrectionOutcome): Promise<boolean> {
   // Documents + mail, inline like monthlyBillRun: the replacement Belege
   // first (the revision mail attaches their PDFs), then every top-level
   // bill, then the cancellation notices. The pdfGeneratedAt / emailSentAt
   // locks make the race with onBillCreate idempotent; the hourly retry
   // covers anything that fails here.
-  const step = async (label: string, fn: () => Promise<unknown>) => {
+  let allOut = true;
+  const step = async (label: string, fn: () => Promise<boolean>) => {
     try {
-      await fn();
+      if (!(await fn())) allOut = false;
     } catch (err) {
+      allOut = false;
       const message = err instanceof Error ? err.message : String(err);
       logger.error(`correctCheckouts: ${label} threw`, { error: message });
     }
@@ -719,6 +766,38 @@ export const correctCheckoutsHandler = async (
   for (const id of outcome.noticeBillIds) {
     await step(`notice ${id}`, () => trySendCancellationNotice(id));
   }
+  return allOut;
+}
+
+// --- Handler --------------------------------------------------------------
+
+export const correctCheckoutsHandler = async (
+  request: CallableRequest<unknown>,
+): Promise<CorrectCheckoutsResult> => {
+  if (request.auth?.token?.admin !== true) {
+    throw new HttpsError("permission-denied", "Admin access required");
+  }
+  const adminUid = request.auth.uid;
+  const { reason, corrections } = parseCorrectCheckoutsRequest(request.data);
+
+  const db = getFirestore();
+  const now = Timestamp.now();
+
+  // Priced outside the transaction, which reads and checks the originals anew.
+  const prepared = await priceReplacements(db, corrections, now);
+  const outcome = await db.runTransaction((tx) =>
+    correctInStore(transactionStore(tx, db), db, { reason, corrections, prepared, adminUid, now }),
+  );
+
+  logger.info("correctCheckouts: committed", {
+    adminUid,
+    corrections: corrections.length,
+    cancelledBillIds: outcome.cancelledBillIds,
+    replacementBillIds: outcome.replacementBillIds,
+    revisionBillId: outcome.revisionBillId,
+  });
+
+  await sendCorrection(outcome);
 
   return {
     cancelledBillIds: outcome.cancelledBillIds,

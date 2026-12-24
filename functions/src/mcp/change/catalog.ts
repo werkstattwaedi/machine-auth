@@ -129,7 +129,7 @@ const variants = z
   .max(20)
   .describe("All ways to buy it; replaces the old ones. The first is the article itself.");
 
-const articleInput = z
+export const articleInput = z
   .union([
     z
       .string()
@@ -140,7 +140,7 @@ const articleInput = z
   ])
   .describe('Handle or code of the article, or {"new": label} for one that this change creates.');
 
-async function loadArticle(ctx: PlanContext, value: unknown) {
+export async function loadArticle(ctx: PlanContext, value: unknown) {
   if (!isPlainMap(value) || typeof value.code !== "string") return ctx.load(value, "catalog");
   const found = [...(await ctx.draft.all(catalog()))].find(([, data]) => data.code === value.code);
   if (!found) throw refuse`Einen Artikel mit dem Code ${value.code} gibt es nicht.`;

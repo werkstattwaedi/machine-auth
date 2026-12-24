@@ -432,3 +432,177 @@ Needs `catalog.write`.
   priceList: Handle
 }
 ```
+
+## visits
+
+What is on a visit: an open one is changed directly, one with a bill gets a corrected bill. Read checkouts, checkouts/items and bills with query_data first; usage_machine has the machine time. Visits with a membership or a badge on the bill, and paid ones, can't be corrected.
+
+### set_visit
+
+Changes the lines of an open visit, or cancels it. For one that has a bill use correct_visit.
+
+Needs `visits.write`.
+
+```ts
+{
+  // the visit (checkouts)
+  visit: Handle
+  // 1 to 100 entries
+  lines?: {
+    // the line (checkouts/items)
+    line: Handle
+    // In the unit of the price: pieces, m, m², kg or hours. — up to 100000
+    quantity?: number
+    // Instead of quantity where the price is per m².
+    sizeCm?: {
+      // up to 10000
+      length: number
+      // up to 10000
+      width: number
+    }
+    // CHF for the whole line; only where the amount was typed (pricingModel direct) or for resin (sla). — 0 to 100000
+    totalPrice?: number
+    // Nothing else with it.
+    remove?: true
+  }[]
+  // 1 to 30 entries
+  addLines?: {
+    // Handle or code of the article, or {"new": label} for one that this change creates.
+    item: Handle
+    // Id of one of its variants; the first if left out. — up to 40 characters
+    variantId?: string
+    // In the unit of the price: pieces, m, m², kg or hours. — up to 100000
+    quantity?: number
+    // Instead of quantity where the price is per m².
+    sizeCm?: {
+      // up to 10000
+      length: number
+      // up to 10000
+      width: number
+    }
+    // CHF for the whole line; only where the amount was typed (pricingModel direct) or for resin (sla). — 0 to 100000
+    totalPrice?: number
+  }[]
+  // Cancels all of it. Nothing else with it.
+  cancel?: true
+}
+```
+
+### correct_visit
+
+Corrects or cancels visits that have an unpaid bill: the bill is cancelled and, unless `cancel`, replaced by a corrected one, which goes out by mail. Leave out what should stay. Visits on the same Sammelrechnung belong into one operation. A line with another price than in the catalog, and a new person, are only possible in the admin app.
+
+Needs `visits.write`.
+
+```ts
+{
+  // The person reads it in the mail.
+  reason: "wrong_quantity" | "wrong_item" | "not_taken" | "recorded_twice" | "wrong_usage_type" | "wrong_persons" | "on_request"
+  // 1 to 10 entries
+  visits: ({
+    // the visit (checkouts)
+    visit: Handle
+    // 1 to 100 entries
+    lines?: {
+      // the line (checkouts/items)
+      line: Handle
+      // In the unit of the price: pieces, m, m², kg or hours. — up to 100000
+      quantity?: number
+      // Instead of quantity where the price is per m².
+      sizeCm?: {
+        // up to 10000
+        length: number
+        // up to 10000
+        width: number
+      }
+      // CHF for the whole line; only where the amount was typed (pricingModel direct) or for resin (sla). — 0 to 100000
+      totalPrice?: number
+      // Nothing else with it.
+      remove?: true
+    }[]
+    // 1 to 30 entries
+    addLines?: {
+      // Handle or code of the article, or {"new": label} for one that this change creates.
+      item: Handle
+      // Id of one of its variants; the first if left out. — up to 40 characters
+      variantId?: string
+      // In the unit of the price: pieces, m, m², kg or hours. — up to 100000
+      quantity?: number
+      // Instead of quantity where the price is per m².
+      sizeCm?: {
+        // up to 10000
+        length: number
+        // up to 10000
+        width: number
+      }
+      // CHF for the whole line; only where the amount was typed (pricingModel direct) or for resin (sla). — 0 to 100000
+      totalPrice?: number
+    }[]
+    // 1 to 30 entries
+    persons?: ({
+      // Place in `persons` of the visit, from 0. — whole number, 0 to 99
+      person: number
+      usageType?: "regular" | "materialbezug" | "ermaessigt" | "hangenmoos" | "volunteering" | "intern"
+      userType?: "erwachsen" | "kind" | "firma"
+      // true: pays no entry fee, as if already paid that day.
+      feeWaived?: boolean
+      // Nothing else with it.
+      remove?: true
+    })[]
+    // CHF — 0 to 100000
+    tip?: number
+    // Cancels all of it. Nothing else with it.
+    cancel?: true
+  })[]
+}
+```
+
+## bills
+
+Bills that are out: whether they are paid, their mail, and the bill for the next year of a membership. Read them with query_data from bills. If something on a bill is wrong, correct the visit it is for (area visits).
+
+### set_bill_payment
+
+Marks a bill as paid, or as not paid after all. Only for money somebody has seen arrive on the account. A payment that Wallee confirmed can't be taken back.
+
+Needs `bills.write`.
+
+```ts
+{
+  // the bill
+  bill: Handle
+  paid: boolean
+  // Needed with paid: true.
+  paidVia?: "raisenow" | "ebanking"
+  // Booking date, YYYY-MM-DD. Today if left out. — date
+  paidAt?: string
+}
+```
+
+### send_bill
+
+Sends the mail with the bill or receipt (again), only to the address stored for the person. If that is wrong, somebody has to change it in the admin app first.
+
+Needs `bills.write`.
+
+```ts
+{
+  // the bill
+  bill: Handle
+}
+```
+
+### cancel_renewal
+
+Cancels the unpaid bill for the next year of a membership, takes back the year it added, and ends the renewal, so that no other bill follows.
+
+Needs `bills.write`.
+
+```ts
+{
+  // the bill; its source is membership-renewal
+  bill: Handle
+  // The person reads it in the mail.
+  reason: "left" | "on_request"
+}
+```

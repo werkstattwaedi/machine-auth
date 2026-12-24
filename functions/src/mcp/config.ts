@@ -33,8 +33,7 @@ function parseOrigin(value: string): string | null {
   } catch {
     return null;
   }
-  const secure =
-    url.protocol === "https:" || (url.protocol === "http:" && isLocal(url.hostname));
+  const secure = url.protocol === "https:" || (url.protocol === "http:" && isLocal(url.hostname));
   if (!secure || value.replace(/\/$/, "") !== url.origin) return null;
   return url.origin;
 }
