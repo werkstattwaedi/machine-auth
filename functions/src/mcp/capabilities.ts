@@ -165,12 +165,9 @@ export interface PageAccount extends AccountAccess {
 /**
  * The signed-in person of a page of the web app, as an account with rights.
  *
- * The session must be Google's, with the account's own address. A login code
- * reaches whoever reads the mail, and they could then link a Google account
- * of their own. That holds for an address Google hosts; for others the
- * mailbox is enough to open a Google account with the same address (ADR-0055,
- * open before production). Rights come first: someone without any is told
- * just that.
+ * The session must be Google's, with the account's own address: a login code
+ * reaches whoever reads the mail. Rights come first: someone without any is
+ * told just that.
  */
 export async function requirePageAccount(request: CallableRequest<unknown>): Promise<PageAccount> {
   if (!request.auth) throw new HttpsError("unauthenticated", "Nicht angemeldet.");

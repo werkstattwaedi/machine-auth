@@ -36,27 +36,48 @@ export const failure = (text: string): CallToolResult => ({
   isError: true,
 });
 
+/** What the log line of a call says besides the tool. Never a parameter or a value. */
+interface CallNote {
+  collections?: string[];
+  rows?: number;
+}
+export type Note = (more: CallNote) => void;
+
 /**
+ * Wraps the tools of one account. Each call leaves one line in the log.
+ *
  * The SDK would hand the message of any error to Claude, and a database
  * error can name a document. Only our own two kinds may pass.
  */
-export function guarded<A>(
-  tool: string,
-  run: (args: A, ctx: ServerContext) => Promise<CallToolResult | InputRequiredResult>
-) {
-  return async (args: A, ctx: ServerContext): Promise<CallToolResult | InputRequiredResult> => {
-    try {
-      return await run(args, ctx);
-    } catch (err) {
-      if (err instanceof ToolInputError) return failure(err.message);
-      if (err instanceof AccessRefusedError) {
-        logger.warn("MCP tool refused", { tool, reason: err.reason });
-        return failure(err.message);
+export function guardFor({ uid }: McpPrincipal) {
+  return function guarded<A>(
+    tool: string,
+    run: (args: A, ctx: ServerContext, note: Note) => Promise<CallToolResult | InputRequiredResult>
+  ) {
+    return async (args: A, ctx: ServerContext): Promise<CallToolResult | InputRequiredResult> => {
+      const started = Date.now();
+      const line: CallNote & { tool: string; uid: string } = { tool, uid };
+      const called = (outcome: "ok" | "input_mistake" | "refused") =>
+        logger.info("MCP tool called", { ...line, outcome, ms: Date.now() - started });
+      try {
+        const result = await run(args, ctx, (more) => Object.assign(line, more));
+        // Such as a change that can't be made as proposed.
+        called("isError" in result && result.isError ? "refused" : "ok");
+        return result;
+      } catch (err) {
+        if (err instanceof ToolInputError) {
+          called("input_mistake");
+          return failure(err.message);
+        }
+        if (err instanceof AccessRefusedError) {
+          logger.warn("MCP tool refused", { ...line, reason: err.reason });
+          return failure(err.message);
+        }
+        const { name, code } = err as { name?: unknown; code?: unknown };
+        logger.error("MCP tool failed", { ...line, error: name, code });
+        return failure("Something went wrong on the server. Trying once more is fine.");
       }
-      const { name, code } = err as { name?: unknown; code?: unknown };
-      logger.error("MCP tool failed", { tool, error: name, code });
-      return failure("Something went wrong on the server. Trying once more is fine.");
-    }
+    };
   };
 }
 

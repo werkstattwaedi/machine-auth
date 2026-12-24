@@ -8,6 +8,7 @@
 
 import { expect } from "chai";
 import express from "express";
+import * as sinon from "sinon";
 import type { Server } from "http";
 import type { AddressInfo } from "net";
 import { getAuth } from "firebase-admin/auth";
@@ -441,6 +442,36 @@ describe("MCP changes (integration)", function () {
     const page = await load(other.data.change);
     await db.doc("greeting_illustrations/saw").update({ tint: "#000000" });
     expect((await apply(page)).outdated).to.equal(true);
+  });
+
+  it("logs what became of a call, but not what was proposed", async () => {
+    // The module itself: an import by name gives a copy that can't be stubbed.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const logger =
+      require("firebase-functions/logger") as typeof import("firebase-functions/logger");
+    const { of, session } = await handles("greeting_rules");
+    const info = sinon.stub(logger, "info");
+    try {
+      const greeting = of.Samstag;
+      const { data } = await propose(
+        [{ op: "set_greeting", greeting, name: "Geheimer Name" }],
+        session
+      );
+      await propose([{ op: "set_greeting", greeting, rank: 99 }], session);
+      await apply(await load(data.change));
+      await call("get_change", { change: data.change });
+      const lines = info.args
+        .filter(([text]) => text === "MCP tool called")
+        .map(([, line]) => [line.tool, line.outcome, line.collections]);
+      expect(lines).to.deep.equal([
+        ["propose_changes", "ok", ["greeting_rules"]],
+        ["propose_changes", "refused", []],
+        ["get_change", "ok", ["greeting_rules"]],
+      ]);
+      expect(JSON.stringify(info.args)).to.not.contain("Geheimer").and.not.contain(greeting);
+    } finally {
+      info.restore();
+    }
   });
 
   it("asks for the session if a handle doesn't belong to it", async () => {

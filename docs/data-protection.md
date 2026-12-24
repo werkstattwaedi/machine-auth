@@ -74,8 +74,7 @@ erasure**. So:
   is a hidden value Claude copied into the text itself; it is stored there
   encrypted and shown as it was. The page runs in a
   sandbox that blocks network access as far as a browser can. The admin can send
-  Claude a selection from it, which holds handles only. ADR-0055 names the gaps
-  that a script written for them could still use.
+  Claude a selection from it, which holds handles only.
 - An erasure request deletes the connections of the person and every stored
   query in which they were picked. Handles in old transcripts then lead
   nowhere. Their name in another admin's transcript stays encrypted until that

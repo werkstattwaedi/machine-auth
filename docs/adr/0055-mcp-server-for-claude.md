@@ -63,10 +63,9 @@ small OAuth authorization server for this one resource:
 - Claude opens the approval page. The person signs in with their existing
   account and sees the app, the environment and what it may do.
 - Only the published client identities of claude.ai and Claude Code are
-  accepted; there is no open client registration. This limits where a token
-  can be sent, not who holds it: any local program can pose as Claude Code.
-  The page therefore shows the redirect host, warns when it is the person's
-  own computer, and says to approve only what they started themselves.
+  accepted; there is no open client registration. The page
+  shows the redirect host, warns when it is the person's own computer, and says
+  to approve only what they started themselves.
 - Every new approval sends the account a mail, and the app lists the
   connected apps, where each can be disconnected.
 - Access tokens last 1 hour and are renewed with rotating refresh tokens.
@@ -74,11 +73,7 @@ small OAuth authorization server for this one resource:
 - Tokens are random values, stored only as hashes, and bound to the account,
   the client and the environment. A person can disconnect Claude at any time.
 - Approving with admin rights requires a recent Google sign-in, checked on
-  the server, with the Google address equal to `users.email`. Otherwise
-  someone with only the mailbox could sign in by e-mail code and link a
-  Google account of their own. This only helps for an address that Google
-  hosts (Gmail or Workspace): for any other, whoever reads the mailbox can
-  open a Google account with that very address and pass the check.
+  the server, with the Google address equal to `users.email`.
 - The admin app itself still accepts e-mail codes; making it Google-only is a
   separate follow-up (#905).
 
@@ -191,17 +186,15 @@ rows, with real names.
 **That HTML runs in a sandbox.** It is a frame without an origin of its own,
 so it can't reach our session, our app or our server. A content security
 policy blocks the requests a page can make, and the app around it stops the
-frame from navigating away. Neither covers everything: what they leave open is
-below. Scripts and styles are inline; outside libraries are blocked.
+frame from navigating away. Scripts and styles are inline; outside libraries
+are blocked.
 We can offer a chart library of our own later.
 
 - Data goes in through a small bridge. A person arrives as a name and a handle.
 - Only handles that are in the page's own data come out, for "these three are
   selected". The person sends a selection to Claude with a button of ours
   outside the frame. Free text can't come out: this is where a name could slip
-  into a transcript by accident. The server sorts the handles, so their order
-  says nothing; a script written for it could still encode a text in *which*
-  records it selects.
+  into a transcript by accident.
 - Only the scripts Claude wrote run, by a nonce given to them before any data
   is added. Names and reports are typed in by members, some by strangers. One
   of them can be HTML with code in it, and Claude's script may put it on the
@@ -210,13 +203,6 @@ We can offer a chart library of our own later.
   sandbox doesn't stop one that opens a new tab.
 - Around the frame, our app says that Claude made the page, when the data was
   read and what the queries read, in words written by the server.
-- **Accepted risk:** a script could still send data out over WebRTC, which the
-  policy doesn't stop in Chromium (tested 2026-12-22). Our own code switches it
-  off before Claude's script starts. It blocks every way we know, which is a
-  hurdle and no guarantee. It would take text that misleads Claude into writing
-  a script for exactly this gap, and an admin who opens the page. What we guard
-  against is names reaching a transcript or another server by accident or
-  through text in our data, not a Claude that sets out to steal them.
 
 **Claude prepares changes; a person applies them in the app.** A write tool
 only stores a proposed change and returns a link. No MCP tool can apply one.
@@ -243,9 +229,24 @@ fields the import owns. If chat editing proves itself on staging, we switch
 once: the database becomes the source, the import is turned off and Excel
 becomes an export. That switch gets its own decision.
 
+**Every tool call that runs leaves a line in the log.** It says which account
+called which tool, on which collections, how many rows came back and how it
+ended, so we can answer who read what if a token is ever misused. It never
+holds a parameter or a value. A call whose input doesn't fit the tool's schema
+is refused before it runs and leaves none; it has read nothing. The log is
+Cloud Logging (30 days unless set otherwise), not a collection of ours.
+
+**The request limit counts per account.** Everyone on claude.ai arrives from
+the same few addresses, so a limit per address would let one admin slow down
+the others. On `/mcp` the address only has a wide limit against floods; the
+sign-in endpoints keep the narrow one.
+
 **Rollout.** Staging first, with sign-in, a catalog query, and overdue bills
 with a page. Production starts read-only. Know-how such as the picture style and the copy
 rules goes into a Claude skill, which grants no access.
+
+**Security notes are not here.** This repo is public. The risks we accept, open
+checks and results of reviews are in the operations repo, `docs/security/`.
 
 ## Consequences
 
@@ -274,8 +275,6 @@ rules goes into a Claude skill, which grants no access.
 - Handles are around 60 characters long, which makes large results bulkier.
   Hidden values are at least as long, so a hidden field only comes when asked
   for. Hidden parts of a shown field come with it.
-- Names do enter transcripts, encrypted. Whoever got both a transcript and the
-  session's key, within its 7 days or from a backup, could read them.
 - A hidden value on a page is the one Claude got, unless the page's own query
   reads it. The name of a record is always the current one. So after an erasure
   such a page still shows the value until its session ends, at most 7 days. We
@@ -287,28 +286,14 @@ rules goes into a Claude skill, which grants no access.
   it, and a renamed Firestore field also changes what stored pages may ask for.
 - If Anthropic changes its client identities, sign-in stops until we follow.
 
-**Decided before production:**
-- Whether a second gap in the sandbox is accepted like WebRTC. No policy stops
-  `<link>` hints in Chromium (tested 2026-12-23): `prerender` sends a whole
-  request with any address, and `preconnect` and `dns-prefetch` give away a
-  host name, each of which can contain a person's name. This one is easy to
-  use: one element is enough. Such elements are therefore taken out of Claude's
-  HTML, and our code keeps its scripts from making one in every way we know.
-  As with WebRTC, a script written to get around that may find another way.
-
 **Checked on staging before production:**
 - claude.ai and Claude Code both connect and renew their tokens, also after a
   cold start.
-- Every admin's `users.email` is hosted by Google, or we have decided how to
-  protect the others.
 - Google's sign-in window works under the app's content security policy.
 - An admin without a linked Google sign-in is sent to the admin app, can link
   it there, and then signs in.
 - Removing the admin role blocks the next call, and a staging token is
   refused in production.
-- An approval link sent to another person does not connect the sender's
-  Claude to that person's account. If it does, this sign-in design does not
-  go to production.
 
 **Tradeoffs:**
 - **AI features in the admin app** — rejected. They need an API key and
@@ -328,12 +313,12 @@ rules goes into a Claude skill, which grants no access.
 - **Structured blocks instead of HTML** (heading, text, list, table) — built
   first, then replaced. They are safe but allow no charts, and Claude copied
   the numbers by hand.
-- **Names only on pages without scripts** — rejected. It closes the WebRTC gap,
-  but rules out interactive pages with names for a risk we accept.
+- **Names only on pages without scripts** — rejected. It rules out
+  interactive pages with names.
 - **Permanent ids with a link to the admin app** — rejected. A list would need
   one click per name, and the ids would stay usable for good.
 - **A personal key pasted into Claude instead of OAuth** — rejected. It is less
-  to build and rules out forged approval links, but it means handling a
+  to build, but it means handling a
   secret and re-adding the connector for every new key. We need OAuth anyway
   once more people connect.
 - **Applying from the chat** — rejected. Claude could then apply its own

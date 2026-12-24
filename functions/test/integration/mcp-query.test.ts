@@ -13,6 +13,7 @@ import type { AddressInfo } from "net";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore, Timestamp, type Firestore } from "firebase-admin/firestore";
 import type { CallableRequest } from "firebase-functions/v2/https";
+import * as sinon from "sinon";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import type { McpPage, McpQueryPage, McpScope, McpTextPart } from "@oww/shared";
 import {
@@ -286,6 +287,56 @@ describe("MCP queries (integration)", function () {
       principal = { ...principal, scopes: ["offline_access"] };
       expect((await call("query_data", { collection: "bills" })).isError).to.equal(true);
       expect((await call("describe_data")).isError).to.equal(true);
+    });
+  });
+
+  describe("log", () => {
+    afterEach(() => sinon.restore());
+
+    it("has one line per call: who, what and how much, but nothing that was asked", async () => {
+      await bill("billA", "member1", 42000010);
+      await bill("billB", "member1", 42000020);
+      // The module itself: an import by name gives a copy that can't be stubbed.
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const logger =
+        require("firebase-functions/logger") as typeof import("firebase-functions/logger");
+      const info = sinon.stub(logger, "info");
+      const warn = sinon.stub(logger, "warn");
+      const { userId } = records(await call("query_data", { collection: "bills" }))[0];
+      await call("query_data", { collection: "bills", filters: [{ field: "Muster", op: "==" }] });
+      await call("save_page", {
+        title: "Geheimer Titel",
+        html: "x",
+        data: {
+          a: { collection: "bills" },
+          b: { collection: "users" },
+          c: { collection: "bills" },
+        },
+      });
+      const lines = info.args
+        .filter(([text]) => text === "MCP tool called")
+        .map(([, data]) => data);
+      for (const line of lines) {
+        expect(line.ms).to.be.a("number");
+        delete line.ms;
+      }
+      const uid = "admin1";
+      expect(lines).to.deep.equal([
+        { tool: "query_data", uid, collections: ["bills"], rows: 2, outcome: "ok" },
+        { tool: "query_data", uid, outcome: "input_mistake" },
+        { tool: "save_page", uid, collections: ["bills", "users"], outcome: "ok" },
+      ]);
+
+      await person("admin1").update({ roles: [] });
+      await call("query_data", { collection: "bills" });
+      const [text, refused] = warn.lastCall.args;
+      expect(text).to.equal("MCP tool refused");
+      expect(refused).to.include({ tool: "query_data", uid });
+
+      const all = JSON.stringify([info.args, warn.args]);
+      for (const secret of ["Muster", "Geheimer", "42000010", userId as string]) {
+        expect(all).to.not.contain(secret);
+      }
     });
   });
 
@@ -1023,7 +1074,14 @@ describe("MCP queries (integration)", function () {
         },
       });
       expect(saved.isError, saved.text).to.equal(false);
-      expect(saved.data).to.have.all.keys("session", "page", "link", "selectable", "expires", "next");
+      expect(saved.data).to.have.all.keys(
+        "session",
+        "page",
+        "link",
+        "selectable",
+        "expires",
+        "next"
+      );
       expect(saved.data.link).to.equal(`${ORIGIN}/pages/${saved.data.page}`);
 
       // Read on opening, so later changes count.

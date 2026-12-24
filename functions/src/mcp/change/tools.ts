@@ -22,7 +22,7 @@ import {
   READ_ONLY,
   SAVES,
   failure,
-  guarded,
+  guardFor,
   json,
   session,
   sessionOf,
@@ -36,6 +36,11 @@ import type { PlannedOperation } from "./run";
 import { fieldsOf, shapeOf } from "./schema";
 
 const LABEL = /^[A-Za-z][A-Za-z0-9_-]{0,39}$/;
+
+/** For the log. A change's own records only, by collection. */
+const collectionsOf = (
+  items: readonly { writes: readonly { ref: DocumentReference }[] }[]
+): string[] => [...new Set(items.flatMap(({ writes }) => writes.map(({ ref }) => ref.parent.id)))];
 
 /** Handles become references; anywhere else neither they nor hidden values fit. */
 function withReferences(value: unknown, codec: Pick<HandleCodec, "open">): unknown {
@@ -119,6 +124,7 @@ export function registerChangeTools(
   server: McpServer,
   { principal, config }: McpToolContext
 ): void {
+  const guarded = guardFor(principal);
   server.registerTool(
     "describe_changes",
     {
@@ -196,7 +202,11 @@ export function registerChangeTools(
     },
     guarded(
       "propose_changes",
-      async (args: { session?: string; title: string; operations: Record<string, unknown>[] }) => {
+      async (
+        args: { session?: string; title: string; operations: Record<string, unknown>[] },
+        _ctx,
+        note
+      ) => {
         await requireToolAccount(principal);
         const existing = await sessionOf(principal, args.session);
         const codec = existing?.codec ?? NO_HANDLES;
@@ -210,6 +220,7 @@ export function registerChangeTools(
 
         const newIds = newIdsFor(operations);
         const batch = await previewChange(operations, newIds, principal.uid);
+        note({ collections: collectionsOf(batch.items) });
         const refused = batch.items.filter((item) => item.problem);
         if (!batch.applicable) {
           const text = textFor(codec);
@@ -262,7 +273,7 @@ export function registerChangeTools(
       }),
       annotations: READ_ONLY,
     },
-    guarded("get_change", async (args: { change: string }) => {
+    guarded("get_change", async (args: { change: string }, _ctx, note) => {
       await requireToolAccount(principal);
       const change = await openChange(args.change);
       if (change?.data.userId.id !== principal.uid) {
@@ -276,6 +287,7 @@ export function registerChangeTools(
           next: "Nobody has applied it yet. Wait until they say they are done.",
         });
       }
+      note({ collections: collectionsOf(applied ?? []) });
       // The change outlives its session, and with it the handles.
       const s = await openSession(sessionRef as DocumentReference as QuerySession["ref"]);
       return json({
