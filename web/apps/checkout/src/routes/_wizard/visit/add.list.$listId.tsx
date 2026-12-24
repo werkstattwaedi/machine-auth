@@ -69,7 +69,8 @@ function AddListRoute() {
         }
       }}
       scope={{ kind: "list", listId, listName: priceList.name }}
-      catalogItems={catalogItems}
+      // One that is switched off stays on the list it was printed on.
+      catalogItems={catalogItems.filter((item) => item.active !== false)}
       config={ctx.pricingConfig}
       discountLevel={ctx.discountLevel}
       resolveWorkshop={ctx.resolveWorkshop}

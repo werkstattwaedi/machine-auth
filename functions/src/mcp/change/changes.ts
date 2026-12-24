@@ -7,6 +7,7 @@
  * that writes.
  */
 
+import * as logger from "firebase-functions/logger";
 import {
   DocumentReference,
   Timestamp,
@@ -26,7 +27,7 @@ import { isPlainMap } from "../query/read";
 import { saveInSession, type QuerySession } from "../query/sessions";
 import { Draft, revert } from "./draft";
 import { OPERATIONS, isOperation } from "./operations";
-import { PlanRefusal, say } from "./phrase";
+import { PlanRefusal, say, type Phrase } from "./phrase";
 import { shapeOf } from "./schema";
 import {
   beginAreas,
@@ -51,7 +52,7 @@ export interface OpenChange {
 
 /** Expired, or a deploy has changed or removed one of its operations. */
 export class ChangeUnusableError extends Error {
-  constructor(readonly reason: "expired" | "outdated" | "status") {
+  constructor(readonly reason: "expired" | "outdated" | "status" | "final") {
     super("The change can no longer be used");
     this.name = "ChangeUnusableError";
   }
@@ -92,6 +93,10 @@ export function operationsOf(data: McpChangeEntity): string[] {
   if (!usable) throw new ChangeUnusableError("outdated");
   return names;
 }
+
+/** One operation that can't be taken back makes that of the whole change. */
+export const canUndo = (operations: readonly { op: string }[]): boolean =>
+  operations.every(({ op }) => OPERATIONS[op].undo !== false);
 
 const tooLarge = (items: readonly PlannedItem[]): boolean =>
   Buffer.byteLength(plainJson(items.map(({ writes, effects }) => ({ writes, effects })))) >
@@ -224,15 +229,18 @@ export async function applyChange(
   shownFingerprint: string
 ): Promise<{ applied: true } | { applied: false; batch: BatchResult }> {
   const db = getFirestore();
-  return db.runTransaction(async (tx) => {
+  const result = await db.runTransaction(async (tx) => {
     const data = await readAgain(tx, ref, "proposed");
     const batch = await runBatch(tx, parse(data), data.newIds, uid, skip);
     if (batch.fingerprint !== shownFingerprint || !batch.applicable) {
-      return { applied: false, batch };
+      return { applied: false as const, batch };
     }
     if (tooLarge(batch.items)) {
       const problem = say`Das ist zu viel auf einmal. Wähle weniger aus oder lass es aufteilen.`;
-      return { applied: false, batch: { ...batch, applicable: false, problems: [problem] } };
+      return {
+        applied: false as const,
+        batch: { ...batch, applicable: false, problems: [problem] },
+      };
     }
     const applied = batch.items
       .filter((item) => item.selected && item.writes.length > 0)
@@ -256,8 +264,42 @@ export async function applyChange(
       expiresAt: Timestamp.fromMillis(now.toMillis() + UNDO_MS),
     });
     logChange(tx, ref, data, uid, "applied", applied);
-    return { applied: true };
+    return { applied: true as const, stored: applied, items: batch.items };
   });
+  if (!result.applied) return result;
+  await runSteps(ref, result.stored, result.items);
+  return { applied: true };
+}
+
+/** The change is stored: whatever fails here is said, and stops nothing. */
+async function runSteps(
+  ref: ChangeRef,
+  stored: readonly McpAppliedOperation[],
+  items: readonly PlannedItem[]
+): Promise<void> {
+  const failures = new Map<number, Phrase>();
+  for (const { index } of stored) {
+    for (const step of items[index].steps) {
+      try {
+        const failure = await step();
+        if (failure) failures.set(index, failure);
+      } catch (err) {
+        logger.error("A step after an MCP change threw", {
+          change: ref.id,
+          op: items[index].op,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        failures.set(index, say`Ein Teil ist fehlgeschlagen, wahrscheinlich die Mail.`);
+      }
+    }
+  }
+  if (failures.size === 0) return;
+  const applied = stored.map((item) => {
+    const failure = failures.get(item.index);
+    return failure ? { ...item, failure: { parts: failure } } : item;
+  });
+  // It may have been erased meanwhile (ADR-0038).
+  await ref.update({ applied }).catch(() => undefined);
 }
 
 /** Puts back the values from before. Refuses (`PlanRefusal`) if it can't. */
@@ -266,6 +308,7 @@ export async function undoChange({ ref }: OpenChange, uid: string): Promise<void
   await db.runTransaction(async (tx) => {
     const data = await readAgain(tx, ref, "applied");
     const applied = data.applied ?? [];
+    if (!canUndo(applied)) throw new ChangeUnusableError("final");
     const areas = await beginAreas(
       tx,
       applied.map(({ op }) => OPERATIONS[op].area)

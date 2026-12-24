@@ -131,9 +131,14 @@ describe("MCP field lists", () => {
   it("makes nothing plain that names or describes a person", () => {
     const personal =
       /(firstName|lastName|email$|phone|address|notes?$|reason$|message|reporterName|byName|modifiedBy|createdBy|firebaseUid|receipt|iban|token)/i;
-    // A fixed code from our server, not a text; its values are listed. The
+    // Fixed codes from our server, not texts; their values are listed. The
     // parts of the address are hidden one by one.
-    const allowed = ["notBilledReason", "billingAddress", "persons.billingAddress"];
+    const allowed = [
+      "notBilledReason",
+      "emailSkippedReason",
+      "billingAddress",
+      "persons.billingAddress",
+    ];
     for (const [name, spec] of Object.entries(COLLECTIONS)) {
       expect(
         plainPaths(spec.fields).filter((p) => personal.test(p) && !allowed.includes(p)),

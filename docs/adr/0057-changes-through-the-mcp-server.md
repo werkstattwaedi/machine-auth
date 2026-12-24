@@ -61,10 +61,38 @@ code and a test keeps it current, so that a review sees every change of the sche
 | Memberships | `set_membership` (create, end, extend, renewal, owner, type, people) |
 | Permissions | `set_permission`, `remove_permission`, `set_person_permissions`, `set_machine` (what it requires) |
 | Badges | `set_badge` (block, unblock) |
+| Inventory | `replace_catalog` (a workshop or category as a whole), `set_catalog_item`, `remove_catalog_item`, `set_price_list`, `remove_price_list` |
+| Visits | `set_visit` (an open one: lines, cancel), `correct_visit` (one with a bill: lines, people, tip, cancel) |
+| Bills | `set_bill_payment`, `send_bill`, `cancel_renewal` |
 
 Left out on purpose: taking a machine out of service, because nothing outside the
 admin app respects it yet; registering a badge, which takes the badge itself; and
 roles, usage groups and e-mail addresses, on which access itself depends.
+
+**The inventory takes finished data, not modifications.** Prices are worked out
+in a spreadsheet, however its author likes, and stay there. What comes to us is
+the result: every article of a workshop with its prices. We work out what is new,
+changed or no longer there. The same data can come from Claude (`replace_catalog`)
+or as a CSV file in the admin app under Inventar → Import. Both run the same
+operation, so they check and show the same. The upload has no «Rückgängig»: the
+file from before does it.
+
+- An article that is missing in the data is switched off, never deleted: visits
+  refer to it. For the same reason a file with any mistake changes nothing.
+- Machine time, services, membership and badge are not part of such a list. The
+  code refers to them; only their prices and descriptions can be changed.
+- A code is never given to another article. It is on the printed labels.
+- A single article can be changed as well. If it is on the spreadsheet, the next
+  upload wins, and the page says so.
+
+**A visit with a bill is corrected exactly as in the admin app**
+([ADR-0042](0042-bill-cancellation-and-revisions.md)): `correct_visit` runs the
+same code, only that it writes into the plan. So the page can show the new amount
+and what happens to a Sammelrechnung before anybody applies it. Its reason, which
+the person reads in the mail, is one of a fixed list, because a text by Claude
+would go out in our name. Not possible here, only in the admin app: a price that is
+not the catalog's, another person on the visit, and bills that are paid or hold a
+membership or a badge, which the admin app refuses, too.
 
 **All ticked operations are applied in one transaction, or none.** One that
 builds on an unticked one is left out with it.
@@ -80,10 +108,14 @@ the possibility to undo it.
 its query session. An applied one outlives the session and the connection. The
 audit log gets an entry of its own, with who applied it and who had it prepared.
 
-**What does more than change records** (numbering, mails, PDFs) will be a *step*
-that calls the existing server function after the records are written. Its success
-is reported by itself, and so is whether it can be undone. The first operation
-that needs one adds it.
+**A mail or a PDF is a step after the change.** A plan registers it with
+`ctx.after`; it runs once, when the records are stored, by calling the existing
+server function. If it fails, the change stays, and the page and Claude's tool say
+what is missing. One change sends at most 20 mails, since the person waits for them.
+
+**What has left the house can't be undone.** An operation that sends a mail or
+numbers a bill is marked `undo: false`. The page says so before «Anwenden», and a
+change with one such operation has no «Rückgängig» at all.
 
 **Names and other hidden values** never come from Claude. Where an operation needs
 one, it leaves a blank that the person fills in on our page.

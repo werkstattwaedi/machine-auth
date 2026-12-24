@@ -193,6 +193,8 @@ export interface McpChangeRecord {
   title: string
   kind: "create" | "update" | "delete"
   rows: McpChangeRow[]
+  /** No longer offered afterwards, though it stays. */
+  off?: true
 }
 
 /** What a changed greeting or picture looks like at the kiosk. */
@@ -218,9 +220,11 @@ export interface McpChangeItem {
   records: McpChangeRecord[]
   /** What it leads to; also ours. */
   effects: McpTextPart[][]
-  /** Why it can't be done. */
+  /** Why it can't be done or, once applied, what of it went wrong. */
   problem: McpTextPart[] | null
   preview: McpChangePreview | null
+  /** The effects say it all. */
+  recordsAreDetails?: true
 }
 
 /** A change Claude prepared, for the person who decides about it (ADR-0057). */
@@ -233,6 +237,8 @@ export interface McpChange {
   items: McpChangeItem[]
   problems: McpTextPart[][]
   applicable: boolean
+  /** Whether it can be taken back once applied. */
+  canUndo: boolean
   /** Goes back with «Anwenden»: names exactly what is shown here. */
   fingerprint: string | null
   /** Not applied, because the result is no longer the one that was shown. */

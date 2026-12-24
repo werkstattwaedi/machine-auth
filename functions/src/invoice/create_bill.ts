@@ -60,6 +60,12 @@ export interface BillPaid {
   walleePaymentBrand: string | null;
 }
 
+/** What minting a revision needs of a transaction, or of a change that is only prepared (ADR-0057). */
+export interface BillWriter {
+  set(ref: DocumentReference, data: object): unknown;
+  update(ref: DocumentReference, data: object): unknown;
+}
+
 interface BuildBillArgs {
   userId: DocumentReference | null;
   checkoutRefs: DocumentReference[];
@@ -79,6 +85,7 @@ interface BuildBillArgs {
   correctedBillRefs?: DocumentReference[] | null;
   modifiedBy?: string | null;
   paid?: BillPaid | null;
+  now?: Timestamp;
 }
 
 /**
@@ -93,7 +100,7 @@ export function buildBillEntity(args: BuildBillArgs): BillEntity {
   // QR-bill section on `paidAt` already, so the same flag also keeps the
   // payment slip out of the generated invoice.
   const isFree = args.amount === 0;
-  const now = Timestamp.now();
+  const now = args.now ?? Timestamp.now();
   const ack: BillAck | null =
     args.ack ?? (isFree ? { time: now, source: "auto" } : null);
   const paymentMethod = args.paymentMethod ?? null;
@@ -225,7 +232,7 @@ export async function allocateBill(
  * and links `supersededByBillRef` in the same transaction.
  */
 export async function allocateBillRevision(
-  tx: Transaction,
+  tx: BillWriter,
   args: {
     previous: { ref: DocumentReference; bill: BillEntity };
     userId: DocumentReference | null;
@@ -246,6 +253,7 @@ export async function allocateBillRevision(
     /** Sammelrechnung revision only: replacement Belege attached to its mail. */
     correctedBillRefs?: DocumentReference[] | null;
     modifiedBy: string | null;
+    now?: Timestamp;
   },
 ): Promise<BillEntity> {
   const previousNumber = args.previous.bill.referenceNumber;
@@ -270,7 +278,8 @@ export async function allocateBillRevision(
     correctionReason: args.correctionReason,
     correctedBillRefs: args.correctedBillRefs ?? null,
     modifiedBy: args.modifiedBy,
+    now: args.now,
   });
-  tx.set(args.billRef, bill);
+  await tx.set(args.billRef, bill);
   return bill;
 }

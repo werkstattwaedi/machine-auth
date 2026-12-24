@@ -4,20 +4,19 @@
 /** One operation of a change: what is different afterwards, and what it leads to. */
 
 import { useId, useState } from "react"
-import { ArrowRight, ChevronLeft, ChevronRight } from "lucide-react"
+import { ChevronLeft, ChevronRight } from "lucide-react"
 import {
   fillGreetingIllustration,
   type McpChangeItem,
   type McpChangePreview,
-  type McpChangeRecord,
 } from "@oww/shared"
+import { ChangeEffects, ChangeRecords, namesOfRecords } from "@modules/components/change-records"
 import { KioskPreview } from "@modules/components/greeting/kiosk-preview"
 import { Button } from "@modules/components/ui/button"
 import { Card, CardContent } from "@modules/components/ui/card"
 import { Checkbox } from "@modules/components/ui/checkbox"
 import { toKioskGreeting } from "@modules/lib/kiosk-greeting"
 import { cn } from "@modules/lib/utils"
-import { McpText } from "./mcp-content"
 
 export function ChangeItem({
   item,
@@ -32,7 +31,8 @@ export function ChangeItem({
   disabled: boolean
 }) {
   const id = useId()
-  const names = item.records.map((record) => record.title).join(", ")
+  const details = item.recordsAreDetails && item.records.length > 0
+  const names = details ? "" : namesOfRecords(item.records)
   const heading = (
     <>
       <span className="text-muted-foreground">{item.label}</span>
@@ -60,51 +60,21 @@ export function ChangeItem({
         </h2>
         <div className={cn("grid gap-6", item.preview && "lg:grid-cols-2")}>
           <div className="min-w-0 space-y-4">
-            {item.records.map((record, i) => (
-              <Rows key={i} record={record} />
-            ))}
-            {item.effects.length > 0 && (
-              <ul className="list-disc space-y-1 pl-5 text-sm">
-                {item.effects.map((effect, i) => (
-                  <li key={i}>
-                    <McpText parts={effect} />
-                  </li>
-                ))}
-              </ul>
-            )}
-            {item.problem && (
-              <p role="alert" className="text-sm font-medium text-destructive">
-                <McpText parts={item.problem} />
-              </p>
+            {!details && <ChangeRecords records={item.records} />}
+            <ChangeEffects effects={item.effects} problem={item.problem} />
+            {details && (
+              <details className="text-sm">
+                <summary className="cursor-pointer text-muted-foreground">Einzelheiten</summary>
+                <div className="mt-2 space-y-4">
+                  <ChangeRecords records={item.records} />
+                </div>
+              </details>
             )}
           </div>
           {item.preview && <Preview preview={item.preview} />}
         </div>
       </CardContent>
     </Card>
-  )
-}
-
-function Rows({ record }: { record: McpChangeRecord }) {
-  // What is deleted is gone as a whole; its values would only read as changes.
-  if (record.kind === "delete") return null
-  return (
-    <dl className="space-y-2 text-sm">
-      {record.rows.map((row, i) => (
-        <div key={i} className="grid gap-x-4 sm:grid-cols-[9rem_1fr]">
-          <dt className="text-muted-foreground">{row.label}</dt>
-          <dd className="flex min-w-0 flex-wrap items-start gap-x-2 whitespace-pre-line wrap-anywhere">
-            {record.kind === "update" && (
-              <>
-                <del className="min-w-0 text-muted-foreground">{row.before ?? "–"}</del>
-                <ArrowRight className="mt-1 size-3.5 shrink-0" aria-label="neu" />
-              </>
-            )}
-            <ins className="min-w-0 font-medium no-underline">{row.after ?? "–"}</ins>
-          </dd>
-        </div>
-      ))}
-    </dl>
   )
 }
 

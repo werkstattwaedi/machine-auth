@@ -23,6 +23,7 @@ import {
   setupEmulator,
   teardownEmulator,
 } from "../emulator-helper";
+import * as billTriggers from "../../src/invoice/bill_triggers";
 import { mcpDocsOfUser, revokeGrant } from "../../src/mcp/cleanup";
 import { mcpChangeHandlers } from "../../src/mcp/change/page_handlers";
 import { mcpCollections } from "../../src/mcp/entities";
@@ -293,6 +294,120 @@ describe("MCP changes (integration)", function () {
     const gone = await apply(shown);
     expect(gone.applicable).to.equal(false);
     expect(sentences([gone.items[0].problem!])[0]).to.contain("nicht mehr");
+  });
+
+  it("says what failed after it was applied, and doesn't undo what left the house", async () => {
+    const mail = sinon.stub(billTriggers, "trySendEmail").resolves(false);
+    sinon.stub(billTriggers, "tryGeneratePdf").resolves(true);
+    try {
+      await db.doc("checkouts/v1").set({ userId: db.doc("users/member1"), status: "closed" });
+      await db.doc("bills/b1").set({
+        checkouts: [db.doc("checkouts/v1")],
+        userId: db.doc("users/member1"),
+        referenceNumber: 42000010,
+        amount: 25,
+        created: Timestamp.now(),
+        paymentMethod: "rechnung",
+        document: "rechnung",
+        paymentMethodConfirmationTime: Timestamp.now(),
+      });
+      const found = await call("query_data", { collection: "bills", fields: ["amount"] });
+      const { data } = await propose(
+        [{ op: "send_bill", bill: found.data.rows[0][0] }],
+        found.data.session
+      );
+      expect(data.undo).to.contain("Impossible");
+      expect(JSON.stringify(data)).to.not.contain("Erika");
+      const page = await load(data.change);
+      expect(page.canUndo).to.equal(false);
+      expect(mail.called).to.equal(false);
+      const applied = await apply(page);
+      expect(applied.status).to.equal("applied");
+      expect(sentences([applied.items[0].problem!])[0]).to.contain("ging nicht hinaus");
+      expect(mail.callCount).to.equal(1);
+      const { data: after } = await call("get_change", { change: data.change });
+      expect(after.operations[0].failed).to.contain("ging nicht hinaus");
+      expect((await rejected(undo(data.change))).code).to.equal("failed-precondition");
+    } finally {
+      sinon.restore();
+    }
+  });
+
+  it("doesn't undo what the bill or the visit no longer allows", async () => {
+    const user = db.doc("users/member1");
+    const bill = db.doc("bills/b1");
+    await bill.set({
+      checkouts: [],
+      userId: user,
+      referenceNumber: 42000010,
+      amount: 25,
+      created: Timestamp.now(),
+      paidAt: Timestamp.now(),
+      paidVia: "ebanking",
+      paymentMethod: "rechnung",
+      document: "rechnung",
+    });
+    const bills = await call("query_data", { collection: "bills", fields: ["amount"] });
+    const unpaid = (
+      await propose(
+        [{ op: "set_bill_payment", bill: bills.data.rows[0][0], paid: false }],
+        bills.data.session
+      )
+    ).data;
+    await apply(await load(unpaid.change));
+    await bill.update({ cancelledAt: Timestamp.now() });
+    await undo(unpaid.change).catch(() => undefined);
+    expect((await bill.get()).get("paidAt")).to.equal(null);
+
+    const visit = db.doc("checkouts/v1");
+    await visit.set({ userId: user, status: "open", created: Timestamp.now() });
+    const at = visit.collection("items").doc("i1");
+    await at.set({
+      workshop: "holz",
+      description: "Holz",
+      pricingModel: "count",
+      quantity: 1,
+      unitPrice: 5,
+      totalPrice: 5,
+    });
+    const visits = await call("query_data", { collection: "checkouts", fields: ["status"] });
+    const [[of]] = visits.data.rows;
+    const { session } = visits.data;
+    const lines = await call("query_data", { session, collection: "checkouts/items", parent: of });
+    const changed = (
+      await propose(
+        [{ op: "set_visit", visit: of, lines: [{ line: lines.data.rows[0][0], quantity: 2 }] }],
+        session
+      )
+    ).data;
+    await apply(await load(changed.change));
+    expect((await at.get()).get("quantity")).to.equal(2);
+    await visit.update({ terminalAttempts: { 1: { createdAt: Timestamp.now() } } });
+    await undo(changed.change).catch(() => undefined);
+    expect((await at.get()).get("quantity")).to.equal(2);
+    const before = (await visit.get()).data()!;
+    await visit.delete();
+    await undo(changed.change).catch(() => undefined);
+    expect((await at.get()).get("quantity")).to.equal(2);
+    await visit.set({ ...before, terminalAttempts: {} });
+    await undo(changed.change);
+    expect((await at.get()).get("quantity")).to.equal(1);
+  });
+
+  it("reopens a cancelled visit only if there is no other open one", async () => {
+    const open = { userId: db.doc("users/member1"), status: "open", created: Timestamp.now() };
+    await db.doc("checkouts/v1").set(open);
+    const found = await call("query_data", { collection: "checkouts", fields: ["status"] });
+    const operations = [{ op: "set_visit", visit: found.data.rows[0][0], cancel: true }];
+    const { data } = await propose(operations, found.data.session);
+    await apply(await load(data.change));
+    expect((await db.doc("checkouts/v1").get()).get("status")).to.equal("cancelled");
+    await db.doc("checkouts/v2").set(open);
+    await undo(data.change).catch(() => undefined);
+    expect((await db.doc("checkouts/v1").get()).get("status")).to.equal("cancelled");
+    await db.doc("checkouts/v2").delete();
+    await undo(data.change);
+    expect((await db.doc("checkouts/v1").get()).get("status")).to.equal("open");
   });
 
   it("undoes it, but not over a later edit of the same fields", async () => {

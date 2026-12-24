@@ -25,7 +25,7 @@
  */
 
 import { execFileSync } from "child_process";
-import { existsSync } from "fs";
+import { existsSync, readFileSync } from "fs";
 import { dirname, resolve } from "path";
 import { fileURLToPath } from "url";
 import { parseArgs } from "util";
@@ -202,6 +202,34 @@ function main(): void {
   }
   if (!enforcePreflight(component, values["allow-off-main"])) return;
   console.log("\x1b[0;32m[preflight]\x1b[0m machine-auth and the operations repo are on the latest main");
+  if (component === "firebase") {
+    printDossierAdvisory();
+  }
+}
+
+function printDossierAdvisory(): void {
+  const head = tryGit(projectRoot, ["rev-parse", "HEAD"]);
+  const receiptPath = resolve(projectRoot, ".dossier/verified-head.json");
+  if (head && existsSync(receiptPath)) {
+    try {
+      const receipt = JSON.parse(readFileSync(receiptPath, "utf8")) as {
+        commit?: string;
+        verdict?: string;
+      };
+      if (receipt.commit === head) {
+        const color = receipt.verdict === "NOT OK" ? "\x1b[0;31m" : "\x1b[0;32m";
+        console.log(
+          `${color}[preflight]\x1b[0m pre-deploy dossiers verified for HEAD (${receipt.verdict ?? "unknown"})`,
+        );
+        return;
+      }
+    } catch {
+      // fall through to advisory
+    }
+  }
+  console.log(
+    "\x1b[1;33m[preflight]\x1b[0m tip: no verified pre-deploy dossier receipt in .dossier/verified-head.json for HEAD — run /verify-dossiers to build & visually audit domain dossiers before deploying",
+  );
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

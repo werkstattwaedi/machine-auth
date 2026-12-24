@@ -43,7 +43,14 @@ export interface PlannedItem {
   effects: Phrase[];
   problem: Phrase | null;
   preview: McpChangePreview | null;
+  /** See `PlanContext.after`. */
+  steps: (() => Promise<Phrase | null>)[];
+  /** How many the steps send. */
+  mails: number;
 }
+
+/** The person waits while each is made and sent. */
+const MAX_MAILS = 20;
 
 export interface BatchResult {
   draft: Draft;
@@ -68,6 +75,10 @@ function labelsIn(value: unknown): string[] {
   if (keys.length === 1 && typeof value.new === "string") return [value.new];
   return keys.flatMap((key) => labelsIn(value[key]));
 }
+
+/** As long as Firestore's own, and the same every time. */
+const idFor = (id: string, key: string): string =>
+  createHash("sha256").update(`${id}/${key}`).digest("hex").slice(0, 20);
 
 /** Begins every area before anything else is read; the rest of its work follows. */
 export async function beginAreas(
@@ -124,6 +135,8 @@ export async function runBatch(
       effects: [],
       problem: null,
       preview: null,
+      steps: [],
+      mails: 0,
     };
     items.push(item);
 
@@ -147,11 +160,15 @@ export async function runBatch(
         }
         return mustExist(draft, ref);
       },
-      async create(collection) {
-        const ref = collection.doc(newIds[index]);
+      async create(collection, key) {
+        const ref = collection.doc(key === undefined ? newIds[index] : idFor(newIds[index], key));
         if (await draft.get(ref)) throw new Error("The id of a new record is taken");
-        if (as) created.set(as, ref);
+        if (as && key === undefined) created.set(as, ref);
         return ref;
+      },
+      after(step, mails = 1) {
+        item.steps.push(step);
+        item.mails += mails;
       },
     };
 
@@ -183,6 +200,9 @@ export async function runBatch(
   const chosen = items.filter((item) => item.selected);
   sayOnce(chosen);
   const problems = await areas.check(draft);
+  if (chosen.reduce((sum, { mails }) => sum + mails, 0) > MAX_MAILS) {
+    problems.push(say`Das sind mehr als ${MAX_MAILS} Mails auf einmal. Teile es auf.`);
+  }
   const records: BatchResult["records"] = [];
   for (const { ref } of draft.writes()) {
     const data = await draft.get(ref);

@@ -34,7 +34,7 @@ import {
 } from "firebase-admin/firestore";
 import { INVOICE_PAYMENT_METHOD, awaitsSammelrechnung } from "@oww/shared";
 import type { BillEntity } from "./types";
-import { allocateBill, allocateBillRevision } from "./create_bill";
+import { allocateBill, allocateBillRevision, type BillWriter } from "./create_bill";
 import { tryGeneratePdf, trySendEmail } from "./bill_triggers";
 import { getWorkshopTimezone } from "../util/workshop_timezone";
 import { fromZonedTime, toZonedTime } from "date-fns-tz";
@@ -73,77 +73,81 @@ function startOfCurrentZurichMonth(now: Date): Date {
 }
 
 /**
- * Fold `belege` into one Sammelrechnung inside the
- * caller's transaction: sum the amounts, union the checkouts, mint the
- * invoice pre-acked (the member acked by picking monthly on each visit)
- * and re-point every Beleg's `aggregatedIntoBillRef` at it. Shaped like
- * `allocateBill` (transaction first) so both the monthly cron and the
- * correction callable (ADR-0042 — which passes `supersedes` to mint the
- * Sammelrechnung *revision* inside its own, larger transaction) share one
- * implementation. The caller owns the reads: `belege` must already have
- * been re-read inside `tx`.
+ * Fold `belege` into one Sammelrechnung inside the caller's transaction: sum
+ * the amounts, union the checkouts, mint the invoice pre-acked (the member
+ * acked by picking monthly on each visit) and re-point every Beleg's
+ * `aggregatedIntoBillRef` at it. The caller owns the reads: `belege` must
+ * already have been re-read inside `tx`.
  */
 export async function aggregateBelegeIntoInvoice(
   tx: Transaction,
   db: Firestore,
+  args: { userId: DocumentReference; belege: Beleg[]; billRef: DocumentReference },
+): Promise<BillEntity> {
+  const bill = await allocateBill(tx, db, {
+    userId: args.userId,
+    ...collected(args.belege),
+    billRef: args.billRef,
+    // Paid by its QR slip; the Belege it collects keep their method.
+    paymentMethod: INVOICE_PAYMENT_METHOD,
+    isSammelrechnung: true,
+    preAck: { source: "auto" },
+  });
+  await pointAt(tx, args.belege, args.billRef);
+  return bill;
+}
+
+/** The same as a revision of `previous` (ADR-0042) instead of a fresh counter number. */
+export async function reviseSammelrechnung(
+  tx: BillWriter,
   args: {
-    userId: DocumentReference;
-    belege: Array<{ ref: DocumentReference; bill: BillEntity }>;
+    previous: Beleg;
+    belege: Beleg[];
     billRef: DocumentReference;
-    /** Mint a revision of `previous` instead of a fresh counter number. */
-    supersedes?: {
-      previous: { ref: DocumentReference; bill: BillEntity };
-      reason: string;
-      /** Replacement Belege of this commit — attached to the revision's mail. */
-      correctedBillRefs: DocumentReference[];
-      modifiedBy: string | null;
-    };
+    reason: string;
+    /** Replacement Belege of this commit — attached to the revision's mail. */
+    correctedBillRefs: DocumentReference[];
+    modifiedBy: string | null;
+    now: Timestamp;
   },
 ): Promise<BillEntity> {
-  let amount = 0;
-  const checkoutRefs: DocumentReference[] = [];
-  for (const { bill } of args.belege) {
-    amount += bill.amount;
-    checkoutRefs.push(...bill.checkouts);
-  }
-  // Belege amounts are cents-exact individually; the float sum is not.
-  amount = Math.round(amount * 100) / 100;
+  const bill = await allocateBillRevision(tx, {
+    previous: args.previous,
+    userId: args.previous.bill.userId,
+    ...collected(args.belege),
+    billRef: args.billRef,
+    paymentMethod: INVOICE_PAYMENT_METHOD,
+    document: "sammelrechnung",
+    ack: { time: args.now, source: "auto" },
+    correctionReason: args.reason,
+    correctedBillRefs: args.correctedBillRefs,
+    modifiedBy: args.modifiedBy,
+    now: args.now,
+  });
+  await pointAt(tx, args.belege, args.billRef);
+  return bill;
+}
 
-  const bill = args.supersedes
-    ? await allocateBillRevision(tx, {
-        previous: args.supersedes.previous,
-        userId: args.userId,
-        checkoutRefs,
-        amount,
-        billRef: args.billRef,
-        paymentMethod: INVOICE_PAYMENT_METHOD,
-        document: "sammelrechnung",
-        ack: { time: Timestamp.now(), source: "auto" },
-        correctionReason: args.supersedes.reason,
-        correctedBillRefs: args.supersedes.correctedBillRefs,
-        modifiedBy: args.supersedes.modifiedBy,
-      })
-    : await allocateBill(tx, db, {
-        userId: args.userId,
-        checkoutRefs,
-        amount,
-        billRef: args.billRef,
-        // Paid by its QR slip; the Belege it collects keep their method.
-        paymentMethod: INVOICE_PAYMENT_METHOD,
-        isSammelrechnung: true,
-        preAck: { source: "auto" },
-      });
+function collected(belege: Beleg[]): { amount: number; checkoutRefs: DocumentReference[] } {
+  const sum = belege.reduce((total, { bill }) => total + bill.amount, 0);
+  return {
+    // Belege amounts are cents-exact individually; the float sum is not.
+    amount: Math.round(sum * 100) / 100,
+    checkoutRefs: belege.flatMap(({ bill }) => bill.checkouts),
+  };
+}
 
-  for (const { ref, bill: beleg } of args.belege) {
+async function pointAt(tx: BillWriter, belege: Beleg[], billRef: DocumentReference): Promise<void> {
+  for (const { ref, bill } of belege) {
     // Replacement Belege minted in the same commit are created already
     // pointing at this invoice — nothing to re-point. The monthly run's
     // Belege carry null and are re-pointed here.
-    if (beleg.aggregatedIntoBillRef?.isEqual(args.billRef)) continue;
-    tx.update(ref, { aggregatedIntoBillRef: args.billRef });
+    if (bill.aggregatedIntoBillRef?.isEqual(billRef)) continue;
+    await tx.update(ref, { aggregatedIntoBillRef: billRef });
   }
-  return bill;
-
 }
+
+type Beleg = { ref: DocumentReference; bill: BillEntity };
 
 interface MonthlyBillRunSummary {
   scannedBelege: number;

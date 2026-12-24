@@ -118,7 +118,13 @@ export type FieldRule =
         | { kind: "ref"; to: CollectionName; list?: true }
         /** The plain-string id of a record. */
         | { kind: "id"; to: CollectionName; list?: true }
-        | { kind: "map"; fields: FieldRules; list?: true }
+        | {
+            kind: "map";
+            fields: FieldRules;
+            list?: true;
+            /** One entry in words, where a change of it is shown. Null: field by field. */
+            show?(entry: FieldData): string | null;
+          }
         /** A map whose keys are record ids. */
         | { kind: "idMap"; to: CollectionName; fields: FieldRules }
         /** What we compute from the map it is in; only as `_synthetic`. */
@@ -258,6 +264,34 @@ const named =
   (data: FieldData) =>
     typeof data[field] === "string" && data[field] !== "" ? (data[field] as string) : fallback;
 
+const PRICE_UNITS: Readonly<Record<string, string>> = {
+  area: " / m²",
+  length: " / m",
+  weight: " / kg",
+  count: " / Stk",
+  time: " / Std.",
+  sla: " / l",
+};
+
+/** "A3: 5.65 / Stk (Mitglieder 4.50)" */
+function shownVariant({ label, pricingModel, unitPrice }: FieldData): string | null {
+  const price = (unitPrice ?? {}) as { default?: unknown; member?: unknown };
+  if (typeof price.default !== "number") return null;
+  const member = typeof price.member === "number" ? ` (Mitglieder ${price.member.toFixed(2)})` : "";
+  const name = typeof label === "string" && label ? `${label}: ` : "";
+  return `${name}${price.default.toFixed(2)}${PRICE_UNITS[String(pricingModel)] ?? ""}${member}`;
+}
+
+/** How somebody last tried to pay an open visit. */
+function lastAttempt(data: FieldData): { via: string; at: Timestamp } | null {
+  const of = (via: string, attempts: unknown) =>
+    Object.values((attempts ?? {}) as Record<string, { createdAt?: unknown }>).flatMap(
+      ({ createdAt: at }) => (at instanceof Timestamp ? [{ via, at }] : [])
+    );
+  const all = [...of("terminal", data.terminalAttempts), ...of("online", data.webAttempts)];
+  return all.sort((a, b) => b.at.toMillis() - a.at.toMillis())[0] ?? null;
+}
+
 const reference = (data: FieldData) =>
   typeof data.referenceNumber === "number"
     ? formatBillReference(data as unknown as BillReferenceFields)
@@ -340,6 +374,11 @@ export const COLLECTIONS: Readonly<Record<CollectionName, CollectionSpec>> = {
       cancellationReason: hidden("Stornogrund"),
       correctionReason: hidden("Korrekturgrund"),
       emailSentAt: date("Mail gesendet am", EXTRA),
+      emailSkippedReason: text("Keine Mail, weil", {
+        ...EXTRA,
+        values: { "no-recipient": "keine Adresse" },
+      }),
+      mailRequestedAt: date("Mail nochmals verlangt am", EXTRA),
       walleeReceiptText: hidden("Zahlungsbeleg"),
     },
     omitted: [
@@ -350,7 +389,6 @@ export const COLLECTIONS: Readonly<Record<CollectionName, CollectionSpec>> = {
       "currency",
       "storagePath",
       "pdfGeneratedAt",
-      "emailSkippedReason",
       "paymentMethodConfirmationTime",
       "paymentMethodConfirmationSource",
       "walleeTransactionId",
@@ -373,6 +411,24 @@ export const COLLECTIONS: Readonly<Record<CollectionName, CollectionSpec>> = {
       "persons lists everyone on the visit.",
     label: "Besuche",
     fields: {
+      ...synthetic({
+        // Only while it is open: closing it drops the attempts.
+        payment_tried_at: {
+          kind: "derived",
+          type: "date",
+          label: "Zahlung zuletzt versucht",
+          extra: true,
+          compute: (data) => lastAttempt(data)?.at,
+        },
+        payment_tried_with: {
+          kind: "derived",
+          type: "text",
+          label: "Zahlung versucht über",
+          extra: true,
+          values: { terminal: "Zahlterminal", online: "Online" },
+          compute: (data) => lastAttempt(data)?.via,
+        },
+      }),
       status: text("Status", {
         values: {
           open: "offen",
@@ -477,8 +533,31 @@ export const COLLECTIONS: Readonly<Record<CollectionName, CollectionSpec>> = {
         ...EXTRA,
         values: { nfc: "Badge", manual: "von Hand", qr: "QR-Code" },
       }),
+      formInputs: {
+        kind: "map",
+        list: true,
+        extra: true,
+        label: "Eingetippt",
+        fields: {
+          quantity: number("Menge"),
+          // Visitors' browsers write it: anything else could be any text.
+          unit: text("Einheit", {
+            values: {
+              cm: "cm",
+              g: "g",
+              min: "Min.",
+              h: "Std.",
+              "Stk.": "Stk.",
+              Stk: "Stk.",
+              ml: "ml",
+              layers: "Layer",
+            },
+          }),
+        },
+      },
     },
-    omitted: ["variantId", "formInputs", "tokenId", "badgeSdmCounter"],
+    // A visitor's browser writes the variant, too.
+    omitted: ["variantId", "tokenId", "badgeSdmCounter"],
     title: named("Position", "description"),
     readLimit: DEFAULT_READ_LIMIT,
   },
@@ -682,7 +761,7 @@ export const COLLECTIONS: Readonly<Record<CollectionName, CollectionSpec>> = {
     capability: "catalog.read",
     description:
       "What can be bought: material, machine time, memberships. Prices are in CHF per variant. " +
-      "Most of it comes from a price-list workbook, so it cannot be changed here.",
+      "Change it with propose_changes.",
     label: "Katalog",
     fields: {
       code: text("Code"),
@@ -690,10 +769,15 @@ export const COLLECTIONS: Readonly<Record<CollectionName, CollectionSpec>> = {
       workshops: text("Werkstätten", LIST),
       category: text("Kategorie", LIST),
       active: flag("Aktiv"),
+      type: text("Art", {
+        ...EXTRA,
+        values: { material: "Material", machine: "Maschinenzeit", service: "Dienstleistung" },
+      }),
       variants: {
         kind: "map",
         list: true,
-        label: "Varianten",
+        label: "Preise",
+        show: shownVariant,
         fields: {
           id: text("Variante"),
           label: text("Bezeichnung"),
@@ -712,7 +796,7 @@ export const COLLECTIONS: Readonly<Record<CollectionName, CollectionSpec>> = {
       modifiedAt: date("Geändert am", EXTRA),
     },
     omitted: ["modifiedBy"],
-    title: named("Artikel"),
+    title: ({ code, name }) => [code, name].filter(Boolean).join(" ") || "Artikel",
     // Small and public; a search has to look at all of it.
     readLimit: 2000,
   },

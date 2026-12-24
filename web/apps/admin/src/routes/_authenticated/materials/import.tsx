@@ -10,7 +10,9 @@ import { useFunctions } from "@modules/lib/firebase-context"
 import { rpcCallable } from "@modules/lib/rpc"
 import { useAsyncMutation } from "@modules/hooks/use-async-mutation"
 import { PageHeader } from "@modules/components/page-header"
+import { CatalogUploadPreview } from "@/components/admin/catalog-upload"
 import { InventoryTabs } from "@/components/admin/inventory-tabs"
+import { useCatalogUpload } from "@/lib/use-catalog-upload"
 import { Button } from "@modules/components/ui/button"
 import { Badge } from "@modules/components/ui/badge"
 import { Card } from "@modules/components/ui/card"
@@ -111,6 +113,7 @@ function CatalogImportPage() {
   const [preview, setPreview] = useState<PreviewResult | null>(null)
   const [previewError, setPreviewError] = useState<string | null>(null)
   const [previewing, setPreviewing] = useState(false)
+  const csvUpload = useCatalogUpload()
   const [applyRetire, setApplyRetire] = useState(false)
   const [showUnchanged, setShowUnchanged] = useState(false)
 
@@ -120,6 +123,9 @@ function CatalogImportPage() {
     setFileName(file.name)
     setPreview(null)
     setPreviewError(null)
+    const isCsv = /\.(csv|txt)$/i.test(file.name)
+    void csvUpload.choose(isCsv ? file : null)
+    if (isCsv) return
     setPreviewing(true)
     try {
       const base64 = await fileToBase64(file)
@@ -183,7 +189,7 @@ function CatalogImportPage() {
       <PageHeader title="Inventar" />
       <InventoryTabs />
       <p className="text-sm text-muted-foreground">
-        Marios Preislisten-Excel hochladen, Änderungen prüfen (Trockenlauf), dann übernehmen.
+        Preisliste als CSV oder Excel hochladen, Änderungen prüfen, dann übernehmen.
       </p>
 
       <Card className="p-4">
@@ -191,15 +197,17 @@ function CatalogImportPage() {
           <Button asChild variant="outline">
             <span>
               <Upload className="mr-2 h-4 w-4" />
-              Excel auswählen
+              Datei auswählen
             </span>
           </Button>
           <input
             type="file"
-            accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            accept=".csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             className="hidden"
             onChange={(e) => {
               const f = e.target.files?.[0]
+              // The same file again, once it has been corrected.
+              e.target.value = ""
               if (f) void handleFile(f)
             }}
           />
@@ -209,6 +217,8 @@ function CatalogImportPage() {
           {previewing && <Loader2 className="h-4 w-4 animate-spin" />}
         </label>
       </Card>
+
+      <CatalogUploadPreview of={csvUpload} />
 
       {previewError && (
         <Card className="border-destructive p-4 text-sm text-destructive">

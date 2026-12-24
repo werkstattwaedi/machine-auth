@@ -1,0 +1,152 @@
+name: Dossiers
+
+# Pre-deploy full-seam domain verification dossiers.
+#
+# Everyday PRs run fast headless stateful property suites (`*.property.test.ts`)
+# inside `test.yml`. Before a release deploy (`scripts/deploy/deploy.sh`), dispatch
+# this workflow at HEAD (or via `/verify-dossiers`): every registered domain leg in
+# `scripts/dossier/registry.ts` executes in parallel on its own runner (UI ->
+# firestore.rules -> Cloud Functions -> Storage PDF renders -> EMAIL_CONTRACT cards)
+# and merges into a single `release-dossier` artifact for parallel visual auditing.
+on:
+  workflow_dispatch:
+    inputs:
+      property_runs:
+        description: "Number of randomized fast-check sequences per stateful invariant suite"
+        type: number
+        default: 50
+
+permissions:
+  contents: read
+
+jobs:
+  select-legs:
+    name: list dossier legs
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.list.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - id: list
+        run: |
+          set -euo pipefail
+          matrix=$(npx --yes tsx@4 scripts/run-dossier-leg.ts --list-json)
+          echo "Dossier legs: $matrix"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  invariants:
+    name: stateful invariants (${{ inputs.property_runs || 50 }} sequences)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+      - name: Install system dependencies (libpcsclite-dev for kiosk native module)
+        run: sudo apt-get update && sudo apt-get install -y libpcsclite-dev
+      - name: Install Firebase CLI
+        run: npm install -g firebase-tools@16
+      - name: Install dependencies
+        run: npm ci
+      - name: Run deeper stateful property suites
+        env:
+          OPERATIONS_CONFIG_DIR: /nonexistent
+          BILLING_PROPERTY_RUNS: ${{ inputs.property_runs || 50 }}
+        run: npm run test:billing:invariants
+
+  dossier-leg:
+    name: dossier (${{ matrix.legId }})
+    runs-on: ubuntu-latest
+    needs: select-legs
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.select-legs.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+      - name: Install system dependencies (libpcsclite-dev for kiosk native module)
+        run: sudo apt-get update && sudo apt-get install -y libpcsclite-dev
+      - name: Install Firebase CLI
+        run: npm install -g firebase-tools@16
+      - name: Install dependencies
+        run: npm ci
+      - name: Build functions
+        run: cd functions && npm run build
+      - name: Install Playwright Chromium (${{ matrix.app }})
+        run: cd web/apps/${{ matrix.app }} && npx playwright install --with-deps chromium
+      - name: Run dossier leg (${{ matrix.legId }})
+        run: npx tsx scripts/run-dossier-leg.ts --leg "${{ matrix.legId }}" --out-dir .dossier
+      - name: Upload leg output
+        uses: actions/upload-artifact@v7
+        with:
+          name: dossier-leg-${{ matrix.legId }}
+          path: .dossier/${{ matrix.domainId }}/
+          if-no-files-found: error
+          retention-days: 14
+
+  assemble:
+    name: assemble release dossier
+    runs-on: ubuntu-latest
+    needs: [invariants, dossier-leg]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install system dependencies (libpcsclite-dev for kiosk native module)
+        run: sudo apt-get update && sudo apt-get install -y libpcsclite-dev
+      - name: Install dependencies
+        run: npm ci
+      - name: Download all leg outputs
+        uses: actions/download-artifact@v7
+        with:
+          pattern: dossier-leg-*
+          path: .dossier-legs
+      - name: Merge legs into .dossier/<domainId>/
+        run: |
+          set -euo pipefail
+          mkdir -p .dossier
+          for leg_dir in .dossier-legs/dossier-leg-*; do
+            leg_id="${leg_dir#.dossier-legs/dossier-leg-}"
+            domain_id=$(npx tsx -e '
+              import { findDossierLeg } from "./scripts/dossier/registry.ts";
+              const leg = findDossierLeg(process.argv[1]);
+              if (!leg) process.exit(1);
+              process.stdout.write(leg.domainId);
+            ' "$leg_id")
+            mkdir -p ".dossier/$domain_id/assets"
+            cp -r "$leg_dir"/* ".dossier/$domain_id/"
+          done
+      - name: Compile per-domain & unified release-dossier.html
+        run: |
+          npx tsx scripts/compile-release-dossier.ts \
+            --dir .dossier \
+            --commit "${{ github.sha }}" \
+            --property-runs "${{ inputs.property_runs || 50 }}"
+      - name: Upload unified release-dossier artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-dossier
+          path: .dossier/
+          if-no-files-found: error
+          retention-days: 30

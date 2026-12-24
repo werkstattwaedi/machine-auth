@@ -36,6 +36,7 @@
       // present among items in the current workshop scope.
       "category": ["string"], // e.g., ["Holzplatten", "Sperrholz"]
       "active": "boolean",
+      "type": "material | machine | service | undefined", // Billing section; absent = material
       "userCanAdd": "boolean", // true = users can add to checkout, false = system-only (NFC machine hours, memberships)
       "description": "string | null",
 
@@ -523,6 +524,8 @@
       // skipped). Clear it manually to re-arm the send, e.g. after an
       // admin adds an e-mail to a login-less account.
       "emailSkippedReason": "no-recipient | null",
+      // When an admin last had the mail sent (again) through Claude (ADR-0057).
+      "mailRequestedAt": "timestamp | null",
       // The "I'll pay this" ack. Server-only, written when the bill is
       // minted — by the close (source: "user"), a Wallee-confirmed payment
       // ("terminal", "online"; bill born paid) or the server itself ("auto":

@@ -19,6 +19,7 @@ import {
   ChangeUnusableError,
   MAX_OPERATIONS,
   applyChange,
+  canUndo,
   openChange,
   operationsOf,
   planChange,
@@ -35,6 +36,7 @@ const MESSAGES: Record<ChangeUnusableError["reason"], string> = {
   expired: EXPIRED,
   outdated: "Diese Änderung gibt es so nicht mehr. Lass Claude sie neu vorbereiten.",
   status: "Das ist schon geschehen. Lade die Seite neu.",
+  final: "Diese Änderung lässt sich nicht rückgängig machen.",
 };
 
 /** Our own errors as answers. */
@@ -92,6 +94,7 @@ async function changePage(
     (data.applied ?? []).map((item) => ({
       ...item,
       effects: item.effects.map(({ parts }) => parts),
+      problem: item.failure?.parts ?? null,
     }));
   const people = [data.appliedBy, data.undoneBy].flatMap((person) => (person ? [person.path] : []));
   const names = await namesOf(people, [], check);
@@ -103,6 +106,7 @@ async function changePage(
     status: data.status,
     ...(await itemsForPage(items, problems, check)),
     applicable: batch?.applicable ?? false,
+    canUndo: canUndo(batch ? batch.items.filter((item) => item.selected) : items),
     fingerprint: batch?.fingerprint ?? null,
     appliedBy: nameOf(data.appliedBy),
     appliedAtMs: ms(data.appliedAt),

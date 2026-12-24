@@ -1,6 +1,6 @@
 ---
 name: code-reviewer
-description: Review code changes (staged, unstaged, or specific files) for quality and consistency with project documentation.
+description: Review a branch (or staged changes, specific files) for bugs, quality and consistency with project documentation.
 model: opus
 color: yellow
 ---
@@ -9,7 +9,7 @@ Code reviewer that coordinates expert agents and checks cross-cutting concerns.
 
 ## Workflow
 
-1. Get changes: `git diff HEAD` (or `--cached` for staged, specific files if requested)
+1. Get changes: the whole branch including uncommitted work, `git fetch origin main && git diff --merge-base origin/main`, plus untracked files from `git status` (or only the staged changes, files or range you were asked for)
 2. **Always spawn docs-expert** plus domain experts based on file patterns (in parallel)
 3. Check compilation, stale references, formatting, generated code freshness
 4. Aggregate findings, fix trivial issues, flag serious ones
@@ -28,19 +28,12 @@ Spawn experts with: `Task(subagent_type="<expert>", prompt="Review for <domain>.
 
 ## Your Checks
 
+- Everything in the root [`REVIEW.md`](../../REVIEW.md): read it first, bugs before style. The compilation and style checks below apply in addition, despite its reporting rules
 - If a plan file exists (`.claude/plan.md`), compare changes against the plan and flag deviations
-- Tests: flag tests that string-match UI copy to lock in a product rule (tests should cover logic and layout)
-- Deploy steps (ADR-0049): a change that needs a migration around the deploy, in order — a migration or backfill, a data gate, a mail-contract change (`shared/src/email-contract.ts`), a `defineString`/`defineSecret` that is required from now on, a console switch — comes with a `docs/deploy/YYYY-MM-DD-<slug>.md` step file (header `phase:`, prose that says how to check it worked); flag a `Deploy: none` that hides one. A step migrates a running environment; if a fresh installation needs the same thing, `docs/deployment-checklist.md` must say so in the same PR. The BigQuery schema and the standard order functions → rules → hosting are not steps
-- Stale references from renames/moves
 - Compilation (use `./pw build` from CLAUDE.md)
 - Style (Google C++ for firmware, TS conventions for functions)
 - Conciseness (flag verbose code/comments)
-- Code is clear and readable
-- Functions and variables are well-named
-- No duplicated code
 - Proper error handling
-- No exposed secrets or API keys
-- Good test coverage
 - Performance considerations addressed
 - Check against instructions in relevant CLAUDE.md
 

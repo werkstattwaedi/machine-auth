@@ -277,6 +277,15 @@ If an issue requires a significant workaround (global state hacks, skipping func
 
 This allows deciding together whether to accept the workaround, find a better solution, adjust the design, or defer the feature.
 
+**Review before pushing:**
+
+Before the first push of a branch, and before pushing substantial later changes, have a fresh subagent review the full branch diff:
+- **Claude Code:** start a new `general-purpose` agent (never a fork, which inherits the conversation). Give it only the branch, the goal of the change and the planned `Deploy:` line, and have it run the built-in `/code-review medium` (`high` for auth, Firestore rules, payments or the MCP server), which reads [`REVIEW.md`](REVIEW.md) from `origin/main`. Don't run the skill directly instead: it isn't documented to start without the conversation everywhere. If the agent can't run it, it reviews the diff itself against `REVIEW.md`: `git fetch origin main && git diff --merge-base origin/main`, plus untracked files from `git status`.
+- **Antigravity:** use the `code-review` skill.
+- **Also, in Claude Code:** `/security-review` for auth, Firestore rules, payments or the MCP server; the `code-reviewer` agent, which brings in the domain experts, for firmware or NFC changes.
+
+Fix each finding or answer it explicitly, and tell the human which ones you left. Skip the review only for descriptive docs or snapshots; deploy steps (`docs/deploy/`) and agent instructions are always reviewed. `/workqueue` workers skip it: they spawn no subagents, and Phase 4c reviews their PRs.
+
 **GitHub native PR stacks:**
 - Inspect stacks with `gh api repos/werkstattwaedi/machine-auth/stacks/<n>` (`gh pr view` / `gh issue view` cannot resolve stack numbers).
 - Merge stacked PRs bottom-up via `gh api -X PUT repos/werkstattwaedi/machine-auth/pulls/<n>/merge-async -f merge_method=merge -f merge_action=direct_merge` (`gh pr merge` is refused on stacked PRs), waiting for each PR to merge and the next PR to retarget/rebase before merging it.

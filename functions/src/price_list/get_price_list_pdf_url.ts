@@ -61,8 +61,8 @@ export function buildPriceListContentHash(data: PriceListRenderData): string {
 }
 
 /**
- * Fetch catalog items by id. Items that have been deleted are silently
- * skipped.
+ * Fetch catalog items by id. Items that have been deleted or switched off are
+ * silently skipped.
  */
 async function loadCatalogItems(
   itemIds: string[],
@@ -75,7 +75,7 @@ async function loadCatalogItems(
   const refs = itemIds.map((id) => db.doc(`catalog/${id}`));
   const docs = await db.getAll(...refs);
   for (const doc of docs) {
-    if (!doc.exists) continue;
+    if (!doc.exists || doc.get("active") === false) continue;
     result.set(doc.id, doc.data() as PriceListSourceItem);
   }
   return result;

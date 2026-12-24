@@ -151,6 +151,8 @@ export interface McpAppliedOperation {
   label: string;
   /** Sentences; Firestore cannot nest arrays directly. */
   effects: { parts: (string | DocumentReference)[] }[];
+  /** What went wrong after it was stored, such as a mail that isn't out. */
+  failure?: { parts: (string | DocumentReference)[] };
   writes: McpStoredWrite[];
 }
 
