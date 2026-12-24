@@ -250,9 +250,12 @@ async function tierOf(
     asMembership(data).members.some(({ path }) => path === userId.path)
   );
   return theirs.some(({ data }) => {
-    const { created: since, validUntil } = asMembership(data);
+    const { status: now, created: since, validUntil } = asMembership(data);
+    // Nothing says when one was cancelled, and its end stays as it was.
     return (
-      (since?.toMillis() ?? 0) <= created.toMillis() && validUntil.toMillis() > created.toMillis()
+      now !== "cancelled" &&
+      (since?.toMillis() ?? 0) <= created.toMillis() &&
+      validUntil.toMillis() > created.toMillis()
     );
   })
     ? "member"
@@ -520,7 +523,7 @@ const correctVisit = operation({
       const prepared = await priceReplacements(db, corrections, now);
       for (const { visit, at } of charged) {
         if (prepared.get(visit.id)?.persons[at]?.entryFeeWaivedToday) {
-          throw refuse`${visit}: Die Nutzungsgebühr wurde an diesem Tag schon bei einem anderen Besuch bezahlt.`;
+          throw refuse`${visit}: Die Nutzungsgebühr wurde an diesem Tag schon bei einem anderen Besuch bezahlt. Soll auch jener storniert werden, dann zuerst in einer eigenen Änderung.`;
         }
       }
       return correctInStore(draftStore(ctx), db, {
@@ -800,6 +803,8 @@ export const VISITS_AREA: Area = {
         const stored = await draft.before(visit);
         // Null: a correction creates it together with its lines.
         if (stored) (stored.status === "open" ? open : closed).set(visit.path, visit);
+        // Deleted since, such as one a guest left behind.
+        else if (!(await draft.get(visit))) closed.set(visit.path, visit);
       }
       if (ref.parent.path !== checkouts.path) continue;
       const data = await draft.get(ref);

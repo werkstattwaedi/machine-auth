@@ -385,7 +385,11 @@ describe("MCP changes (integration)", function () {
     await visit.update({ terminalAttempts: { 1: { createdAt: Timestamp.now() } } });
     await undo(changed.change).catch(() => undefined);
     expect((await at.get()).get("quantity")).to.equal(2);
-    await visit.update({ terminalAttempts: {} });
+    const before = (await visit.get()).data()!;
+    await visit.delete();
+    await undo(changed.change).catch(() => undefined);
+    expect((await at.get()).get("quantity")).to.equal(2);
+    await visit.set({ ...before, terminalAttempts: {} });
     await undo(changed.change);
     expect((await at.get()).get("quantity")).to.equal(1);
   });

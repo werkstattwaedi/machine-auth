@@ -136,7 +136,9 @@ const sendBill = operation({
     );
     if (!to) throw refuse`Zu ${ref} ist keine Adresse hinterlegt.`;
     const asksForMoney =
-      !!stored.paidAt && ["rechnung", "sammelrechnung"].includes(billDocumentOf(stored));
+      !!stored.paidAt &&
+      stored.paidVia !== "free" &&
+      ["rechnung", "sammelrechnung"].includes(billDocumentOf(stored));
     draft.put(ref, { ...data, emailSentAt: null, emailSkippedReason: null, mailRequestedAt: now });
     after(async () => {
       if ((await tryGeneratePdf(ref.id)) && (await trySendEmail(ref.id))) return null;

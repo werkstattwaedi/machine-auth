@@ -608,6 +608,11 @@ describe("MCP changes of visits and bills (integration)", function () {
       });
       const said = await run([correct({ addLines: [{ item: "catalog/screws", quantity: 4 }] })]);
       expect(texts(said)).to.include("screws kommt dazu (4 Stk, CHF 4.00).");
+      await db.doc("memberships/m1").update({ status: "cancelled" });
+      const cancelled = await run([
+        correct({ addLines: [{ item: "catalog/screws", quantity: 4 }] }),
+      ]);
+      expect(texts(cancelled)).to.include("screws kommt dazu (4 Stk, CHF 8.00).");
     });
 
     it("doesn't send a bill and cancel it in one change", async () => {
