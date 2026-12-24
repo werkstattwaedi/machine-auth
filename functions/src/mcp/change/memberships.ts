@@ -186,7 +186,8 @@ const setMembership = operation({
       after.type !== before?.type ||
       after.status !== before.status ||
       after.ownerUserId.id !== before.ownerUserId.id ||
-      validUntil !== before.validUntil;
+      validUntil !== before.validUntil ||
+      isRenewing(after) !== isRenewing(before);
     if (before?.pendingRenewalBill && billed) {
       throw refuse`Gerade wird eine Verlängerung verrechnet (${before.pendingRenewalBill}). Bitte in ein paar Minuten nochmals.`;
     }
@@ -212,7 +213,8 @@ const setMembership = operation({
           }
         }
         // ADR-0048: membership buys nothing to someone who can't check in.
-        if (added.some((r) => r.id === person.id) && !String(user.email ?? "").trim()) {
+        const isNew = [...added, owner].some((r) => r?.id === person.id);
+        if (isNew && !String(user.email ?? "").trim()) {
           throw refuse`${person} hat kein eigenes Login und kann nicht Mitglied sein.`;
         }
         if (pointer?.id !== ref.id) draft.put(person, { ...user, activeMembership: ref });

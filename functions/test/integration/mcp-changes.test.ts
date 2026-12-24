@@ -621,6 +621,27 @@ describe("MCP changes (integration)", function () {
       expect(data.operations[0].effects.join()).to.contain(handle("users/erika"));
     });
 
+    it("tells of people who lose access until a course to come", async () => {
+      const from = Timestamp.fromMillis(Date.now() + 5 * DAY);
+      const until = Timestamp.fromMillis(Date.now() + 6 * DAY);
+      await db.doc("users/erika").update({
+        "permissions.laser": { permission: db.doc("permission/laser"), source: "legacy" },
+        "permissions.saw": {
+          permission: db.doc("permission/saw"),
+          source: "course",
+          windows: [{ from, until }],
+        },
+      });
+      const machine = handle("machine/lasersaur");
+      const { data } = await propose(
+        [{ op: "set_machine", machine, requiredPermission: [handle("permission/saw")] }],
+        session
+      );
+      const [lost, nobody] = data.operations[0].effects;
+      expect(lost).to.contain("Nicht mehr benutzen").and.to.contain(handle("users/erika"));
+      expect(nobody).to.contain("vorerst niemand");
+    });
+
     it("doesn't undo a new permission that is in use by now", async () => {
       const { data } = await propose([{ op: "set_permission", name: "Laser 2" }], session);
       await apply(await load(data.change));
@@ -638,7 +659,9 @@ describe("MCP changes (integration)", function () {
       const course = db.doc("courses/c1");
       await course.set({ permissions: [db.doc("permission/saw")], closedAt: null });
       const remove = [{ op: "remove_permission", permission: handle("permission/saw") }];
-      expect((await propose(remove, session)).data.problems[0].problem).to.contain("1 Kurse");
+      expect((await propose(remove, session)).data.problems[0].problem).to.contain(
+        "1 Kurs vergibt"
+      );
       await course.update({ closedAt: Timestamp.now() });
       expect((await propose(remove, session)).data.status).to.equal("proposed");
     });
@@ -663,6 +686,22 @@ describe("MCP changes (integration)", function () {
       // Nothing erases this entry together with the person.
       const log = await db.collection("audit_log").where("collection", "==", "mcpChanges").get();
       expect(log.docs[0].get("after.records")).to.deep.equal(["set_badge: update tokens"]);
+    });
+
+    it("promises a free badge only to who is a member afterwards", async () => {
+      await db.doc("memberships/m").set(membership("erika"));
+      await db.doc("users/erika").update({ activeMembership: db.doc("memberships/m") });
+      await db.doc("tokens/04aabbccddeeff").set({ userId: db.doc("users/erika") });
+      const block = { op: "set_badge", badge: handle("tokens/04aabbccddeeff"), blocked: true };
+      const alone = await propose([block], session);
+      expect(alone.data.operations[0].effects.join()).to.contain("gratis");
+      const both = await propose(
+        [block, { op: "set_membership", membership: handle("memberships/m"), status: "cancelled" }],
+        session
+      );
+      expect(both.data.operations[0].effects.join())
+        .to.contain("keinen aktiven Badge")
+        .and.to.not.contain("gratis");
     });
 
     it("creates a membership and moves somebody between two", async () => {
@@ -716,6 +755,13 @@ describe("MCP changes (integration)", function () {
       const problem = async (fields: Args) =>
         (await set(fields)).data.problems.map((p: Args) => p.problem).join();
       expect(await problem({ addMembers: [handle("users/otto")] })).to.contain("nur eine Person");
+      await db.doc("users/otto").update({ email: null });
+      const forOtto = { type: "single", ownerUserId: handle("users/otto") };
+      const noLogin = await propose([{ op: "set_membership", ...forOtto }], session);
+      expect(noLogin.data.problems[0].problem).to.contain("kein eigenes Login");
+      await db.doc("memberships/m").update({ pendingRenewalBill: db.doc("bills/b1") });
+      expect(await problem({ autoRenew: false })).to.contain("wird eine Verlängerung verrechnet");
+      await db.doc("memberships/m").update({ pendingRenewalBill: null });
       expect(await problem({ validUntil: DAY_ISO(-2) })).to.contain("vorbei");
       expect(await problem({ validUntil: DAY_ISO(2000) })).to.contain("3 Jahre");
       expect(await problem({ removeMembers: [handle("users/erika")] })).to.contain(

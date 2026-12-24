@@ -9,7 +9,7 @@ import { isBadgeEligibleFree } from "../../badge/shared";
 import type { UserEntity } from "../../types/firestore_entities";
 import { membershipOf } from "./memberships";
 import { operation, recordInput, type Area } from "./operation";
-import { refuse, say } from "./phrase";
+import { counted, refuse, say } from "./phrase";
 
 const setBadge = operation({
   name: "set_badge",
@@ -24,15 +24,19 @@ const setBadge = operation({
   async plan({ draft, load, now }, { badge, blocked }) {
     const { ref, data } = await load(badge, "tokens");
     const holder = data.userId as DocumentReference;
-    const user = await draft.get(holder);
-    if (!blocked && !user) throw refuse`Zu diesem Badge gibt es keine Person mehr.`;
+    if (!blocked && !(await draft.get(holder)))
+      throw refuse`Zu diesem Badge gibt es keine Person mehr.`;
     if (!!data.deactivated !== blocked) {
       draft.put(ref, { ...data, deactivated: blocked ? now : null });
     }
 
     return async () => {
-      if (!user) return { effects: [] };
-      if (!blocked) return { effects: [say`Wer diesen Badge hat, ist wieder ${holder}.`] };
+      // The whole change, not this operation: a later one may be about them, too.
+      const [stored, final] = [await draft.before(ref), await draft.get(ref)];
+      const user = await draft.get(holder);
+      if (!user || !!stored?.deactivated === !!final?.deactivated) return { effects: [] };
+      if (!final?.deactivated)
+        return { effects: [say`Wer diesen Badge hat, ist wieder ${holder}.`] };
       const tokens = getFirestore().collection("tokens");
       const active = await draft.find(
         tokens,
@@ -40,7 +44,11 @@ const setBadge = operation({
         (token) => (token.userId as DocumentReference).id === holder.id && !token.deactivated
       );
       if (active.length > 0) {
-        return { effects: [say`${holder} hat noch ${active.length} andere aktive Badges.`] };
+        return {
+          effects: [
+            say`${holder} hat noch ${counted(active.length, "anderen aktiven Badge", "andere aktive Badges")}.`,
+          ],
+        };
       }
       const membership = await membershipOf(draft, user, now.toMillis());
       const free = isBadgeEligibleFree(user as unknown as UserEntity, membership !== null);

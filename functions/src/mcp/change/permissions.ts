@@ -9,7 +9,7 @@ import { heldPermissionIds, type StoredPermissions } from "@oww/shared";
 import { toGrantMap } from "../../auth/permission-grants";
 import type { Data, Draft } from "./draft";
 import { operation, recordInput, undescribed, type Area } from "./operation";
-import { PlanRefusal, listed, refuse, say, type Phrase } from "./phrase";
+import { PlanRefusal, counted, listed, refuse, say, type Phrase } from "./phrase";
 
 const collection = (name: string) => getFirestore().collection(name);
 const permissionDoc = (id: string) => collection("permission").doc(id);
@@ -47,11 +47,15 @@ async function usesOf(draft: Draft, ref: DocumentReference): Promise<Phrase | nu
     (course) => !course.closedAt && refsOf(course.permissions).some((r) => r.id === ref.id)
   );
   const uses = [
-    ...(people.length > 0 ? [say`${people.length} Personen haben sie`] : []),
+    ...(people.length > 0
+      ? [say`${counted(people.length, "Person hat", "Personen haben")} sie`]
+      : []),
     ...(machines.length > 0
       ? [say`nötig für ${listed(machines.map(([id]) => collection("machine").doc(id)))}`]
       : []),
-    ...(courses.length > 0 ? [say`${courses.length} Kurse vergeben sie`] : []),
+    ...(courses.length > 0
+      ? [say`${counted(courses.length, "Kurs vergibt", "Kurse vergeben")} sie`]
+      : []),
   ];
   return uses.length > 0
     ? say`Die Berechtigung wird noch gebraucht: ${uses.reduce((a, b) => say`${a}, ${b}`)}.`
@@ -138,8 +142,10 @@ async function accessChange(
   const after = access(await draft.get(person), await draft.get(machine), nowMs);
   return {
     gains: after.now && !before.now,
-    loses: before.ever && !after.ever,
-    keeps: after.ever,
+    // Also today's access where only a course to come is left.
+    loses: (before.now && !after.now) || (before.ever && !after.ever),
+    now: after.now,
+    ever: after.ever,
   };
 }
 
@@ -255,7 +261,9 @@ const setPersonPermissions = operation({
           }),
           ...notes,
           ...(changed.length > 0 && changed.length < who.length
-            ? [say`Bei ${who.length - changed.length} Personen ist es schon so.`]
+            ? [
+                say`Bei ${counted(who.length - changed.length, "Person", "Personen")} ist es schon so.`,
+              ]
             : []),
         ],
       };
@@ -311,17 +319,18 @@ const setMachine = operation({
         if (write.ref.parent.id === "users") people.set(write.ref.id, write.ref);
       }
       const [lose, gain]: DocumentReference[][] = [[], []];
-      let left = 0;
+      let [left, later] = [0, 0];
       for (const person of people.values()) {
         const change = await accessChange(draft, person, ref, now.toMillis());
         if (change.loses) lose.push(person);
         if (change.gains) gain.push(person);
-        if (change.keeps) left++;
+        if (change.now) left++;
+        else if (change.ever) later++;
       }
       if (ids(before).length === 0) {
         return {
           effects: [
-            say`Bisher konnten alle mit einem Badge ${ref} benutzen, neu noch ${left} Personen.`,
+            say`Bisher konnten alle mit einem Badge ${ref} benutzen, neu noch ${counted(left, "Person", "Personen")}.`,
           ],
         };
       }
@@ -329,7 +338,11 @@ const setMachine = operation({
         effects: [
           ...(lose.length > 0 ? [say`Nicht mehr benutzen können sie: ${listed(lose, 5)}.`] : []),
           ...(gain.length > 0 ? [say`Neu benutzen können sie: ${listed(gain, 5)}.`] : []),
-          ...(left === 0 ? [say`Danach kann niemand ${ref} benutzen.`] : []),
+          ...(left > 0
+            ? []
+            : later > 0
+              ? [say`Danach kann ${ref} vorerst niemand benutzen, erst wieder in einem Kurs.`]
+              : [say`Danach kann niemand ${ref} benutzen.`]),
         ],
       };
     };
