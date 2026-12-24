@@ -1,63 +1,11 @@
 ---
-description: Walk the deployed STAGING apps as a visitor, member, kiosk user and admin — following the smoke runbook, looking at every screenshot — and report whether the deploy is fit for production.
+description: Walk the deployed STAGING apps as a visitor, member, kiosk user, and admin — following the smoke runbook, inspecting every screenshot — and report whether the deploy is fit for production.
 ---
 
-# Staging smoke run (agent)
+# Staging Smoke Run
 
-You are the tester. After a staging deploy, use the deployed apps the way real
-people would and judge what you see. This is an **assessment by looking**, not
-a list of assertions — there is deliberately no scripted smoke suite. You are
-here for what works *and* for what nobody thought to check: an uninvited
-dialog, a wrong name, broken layout, odd copy, an invoice that looks off.
+Follow `.agents/skills/smoke-staging/SKILL.md` and `$OPS_DIR/smoke/RUNBOOK.md` (`$OPS_DIR` = `${OPERATIONS_CONFIG_DIR:-$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/../machine-auth-operations}`). If `$OPS_DIR/smoke/RUNBOOK.md` is missing, stop and tell the user.
 
-## Where everything lives
-
-The runbook, the tools and the mailbox credential are in the **private
-operations repo**, a sibling of this one:
-
-- `../machine-auth-operations/smoke/RUNBOOK.md` — **read it first and follow
-  it.** Scenarios, what good looks like, what to check on every screen, the
-  report format.
-- `npm run agent -- …` (run from `../machine-auth-operations`) — your hands: a
-  persistent browser driver (`open`, `goto`, `click`, `fill`, `look`), the
-  smoke mailbox (`mail mark` / `mail show`), virtual badge taps (`tap`) and
-  staging facts (`staging …`). `npm run agent -- help` lists everything.
-
-What *good* means beyond the runbook's scenarios is `docs/adr/` and `docs/requirements/` in this repo.
-
-If that directory does not exist, stop and say so — do not improvise a test
-against staging without the runbook.
-
-## How to work
-
-1. `cd ../machine-auth-operations`. If `gcloud` is not on PATH, export
-   `GCLOUD_BIN` (usually `~/google-cloud-sdk/bin/gcloud`). Then
-   `npm run agent -- start` — note the run id, addresses and evidence dir.
-2. Walk the scenarios in the runbook. **After every acting command, open the
-   screenshot with the Read tool** — the outline tells you what you can click,
-   only the image tells you whether the screen is right. Open rendered mails
-   and invoice PDF pages too.
-3. Take `mail mark` *before* every action that sends a mail.
-4. When something fails, first decide whose failure it is — the app's, the
-   deploy's (secrets, IAM, indexes), or your tooling's. Say which in the
-   report.
-5. Write `REPORT.md` into the evidence directory in the runbook's format, then
-   `npm run agent -- stop`.
-6. Give the user a short summary: verdict, the findings that matter, and the
-   path of the report. Do not paste login codes, the kiosk bearer or mailbox
-   credentials anywhere.
-
-## Boundaries
-
-- Staging only — the tools refuse the production project; never point
-  anything else at production.
-- The only destructive tool is `staging delete-auth`, for smoke accounts.
-  Change nothing else on staging, and fix nothing in the code during the run:
-  findings go into the report, fixes are a separate task the user asks for.
-- Arguments: $ARGUMENTS (e.g. "only H and I", "include the mobile viewport").
-  With none, run all scenarios. A full run is long — say so up front and
-  report scenario by scenario rather than going silent.
-- When the user answers one of your "is this intended?" questions with a
-  product decision, note it for `docs/adr/` or file an issue; put it into
-  the runbook's "Known facts" only if it is about staging or the tooling, not
-  the product.
+- **Scope:** `$ARGUMENTS` (e.g. `"only F and H"`, `"include mobile"`). With no arguments, run all scenarios in `RUNBOOK.md` and report progress scenario by scenario.
+- **Execution:** Work in strict black-box mode (never read app source code). Run `npm run agent -- start` from `$OPS_DIR`, use `batch` only for same-screen form steps (never blind multi-screen chains), open **every** screenshot, rendered email, and PDF page PNG with the Read tool, take `mail mark` before triggering any email, check `staging logs` before finishing, write `REPORT.md` using the runbook's exact template and severity rubric, and run `npm run agent -- stop`.
+- **Guardrails:** Staging only (`oww-maco-staging`); only `staging delete-auth` and `usage add` on smoke accounts; fix no code during the run; never print login codes, the kiosk bearer, or mailbox credentials.
