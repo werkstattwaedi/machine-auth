@@ -2533,6 +2533,7 @@ describe("cross-user rules: mcp* collections (function-only)", () => {
     "mcpSessions",
     "mcpQueries",
     "mcpPages",
+    "mcpChanges",
   ]
 
   // Alice owns the docs, so this also covers "not even your own", and the

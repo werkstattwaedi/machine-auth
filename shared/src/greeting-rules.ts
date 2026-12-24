@@ -184,6 +184,45 @@ function matchesDate(date: GreetingDate, { monthDay, weekday }: Moment): boolean
   }
 }
 
+/**
+ * Whether some badge tap could match both. Different weathers count as
+ * possible together: it can snow in the frost.
+ */
+export function greetingsCanMeet(a: GreetingWhen, b: GreetingWhen): boolean {
+  const onFirstBadge = (when: GreetingWhen) => when.situation === "firstBadge"
+  // On a badge's first screen the others take no part (`matchingGreetingRules`).
+  if (onFirstBadge(a) !== onFirstBadge(b)) return false
+  const same = <T>(x: T | undefined, y: T | undefined) =>
+    x === undefined || y === undefined || x === y
+  const common = (x: number[] | undefined, y: number[] | undefined) =>
+    !x || !y || x.some((entry) => y.includes(entry))
+  return (
+    same(a.situation, b.situation) &&
+    same(a.topWorkshop, b.topWorkshop) &&
+    common(a.dayNumber, b.dayNumber) &&
+    (!a.hour || !b.hour || (a.hour.from < b.hour.to && b.hour.from < a.hour.to)) &&
+    haveCommonDay(a, b)
+  )
+}
+
+/** Over the years every date falls on every weekday. */
+function haveCommonDay(a: GreetingWhen, b: GreetingWhen): boolean {
+  const dates = [a.date, b.date].filter((date) => date !== undefined)
+  const weekdays = [1, 2, 3, 4, 5, 6, 7].filter(
+    (day) => [a.weekday, b.weekday].every((list) => !list || list.includes(day))
+  )
+  if (weekdays.length === 0) return false
+  if (dates.length === 0) return true
+  return DAYS_IN_MONTH.some((days, month) =>
+    Array.from({ length: days }, (_, day) => day + 1).some((day) => {
+      const monthDay = [month + 1, day].map((part) => String(part).padStart(2, "0")).join("-")
+      return weekdays.some((weekday) =>
+        dates.every((date) => matchesDate(date, { monthDay, weekday, hour: 0 }))
+      )
+    })
+  )
+}
+
 /** "a, b oder c" */
 function anyOf(parts: string[]): string {
   if (parts.length < 2) return parts.join("")

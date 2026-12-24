@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from "./routes/index"
 import { Route as AuthenticatedRouteImport } from "./routes/_authenticated"
 import { Route as LoginRouteImport } from "./routes/login"
 import { Route as AuthenticatedConnectionsRouteImport } from "./routes/_authenticated/connections"
+import { Route as AuthenticatedChangesChangeIdRouteImport } from "./routes/_authenticated/changes.$changeId"
 import { Route as AuthenticatedConnectRequestIdRouteImport } from "./routes/_authenticated/connect.$requestId"
 import { Route as AuthenticatedPagesPageIdRouteImport } from "./routes/_authenticated/pages.$pageId"
 import { Route as AuthenticatedQueriesQueryIdRouteImport } from "./routes/_authenticated/queries.$queryId"
@@ -35,6 +36,12 @@ const AuthenticatedConnectionsRoute =
   AuthenticatedConnectionsRouteImport.update({
     id: "/connections",
     path: "/connections",
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
+const AuthenticatedChangesChangeIdRoute =
+  AuthenticatedChangesChangeIdRouteImport.update({
+    id: "/changes/$changeId",
+    path: "/changes/$changeId",
     getParentRoute: () => AuthenticatedRoute,
   } as any)
 const AuthenticatedConnectRequestIdRoute =
@@ -60,6 +67,7 @@ export interface FileRoutesByFullPath {
   "/": typeof IndexRoute
   "/login": typeof LoginRoute
   "/connections": typeof AuthenticatedConnectionsRoute
+  "/changes/$changeId": typeof AuthenticatedChangesChangeIdRoute
   "/connect/$requestId": typeof AuthenticatedConnectRequestIdRoute
   "/pages/$pageId": typeof AuthenticatedPagesPageIdRoute
   "/queries/$queryId": typeof AuthenticatedQueriesQueryIdRoute
@@ -68,6 +76,7 @@ export interface FileRoutesByTo {
   "/": typeof IndexRoute
   "/login": typeof LoginRoute
   "/connections": typeof AuthenticatedConnectionsRoute
+  "/changes/$changeId": typeof AuthenticatedChangesChangeIdRoute
   "/connect/$requestId": typeof AuthenticatedConnectRequestIdRoute
   "/pages/$pageId": typeof AuthenticatedPagesPageIdRoute
   "/queries/$queryId": typeof AuthenticatedQueriesQueryIdRoute
@@ -78,6 +87,7 @@ export interface FileRoutesById {
   "/_authenticated": typeof AuthenticatedRouteWithChildren
   "/login": typeof LoginRoute
   "/_authenticated/connections": typeof AuthenticatedConnectionsRoute
+  "/_authenticated/changes/$changeId": typeof AuthenticatedChangesChangeIdRoute
   "/_authenticated/connect/$requestId": typeof AuthenticatedConnectRequestIdRoute
   "/_authenticated/pages/$pageId": typeof AuthenticatedPagesPageIdRoute
   "/_authenticated/queries/$queryId": typeof AuthenticatedQueriesQueryIdRoute
@@ -88,6 +98,7 @@ export interface FileRouteTypes {
     | "/"
     | "/login"
     | "/connections"
+    | "/changes/$changeId"
     | "/connect/$requestId"
     | "/pages/$pageId"
     | "/queries/$queryId"
@@ -96,6 +107,7 @@ export interface FileRouteTypes {
     | "/"
     | "/login"
     | "/connections"
+    | "/changes/$changeId"
     | "/connect/$requestId"
     | "/pages/$pageId"
     | "/queries/$queryId"
@@ -105,6 +117,7 @@ export interface FileRouteTypes {
     | "/_authenticated"
     | "/login"
     | "/_authenticated/connections"
+    | "/_authenticated/changes/$changeId"
     | "/_authenticated/connect/$requestId"
     | "/_authenticated/pages/$pageId"
     | "/_authenticated/queries/$queryId"
@@ -146,6 +159,13 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof AuthenticatedConnectionsRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    "/_authenticated/changes/$changeId": {
+      id: "/_authenticated/changes/$changeId"
+      path: "/changes/$changeId"
+      fullPath: "/changes/$changeId"
+      preLoaderRoute: typeof AuthenticatedChangesChangeIdRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     "/_authenticated/connect/$requestId": {
       id: "/_authenticated/connect/$requestId"
       path: "/connect/$requestId"
@@ -172,6 +192,7 @@ declare module "@tanstack/react-router" {
 
 interface AuthenticatedRouteChildren {
   AuthenticatedConnectionsRoute: typeof AuthenticatedConnectionsRoute
+  AuthenticatedChangesChangeIdRoute: typeof AuthenticatedChangesChangeIdRoute
   AuthenticatedConnectRequestIdRoute: typeof AuthenticatedConnectRequestIdRoute
   AuthenticatedPagesPageIdRoute: typeof AuthenticatedPagesPageIdRoute
   AuthenticatedQueriesQueryIdRoute: typeof AuthenticatedQueriesQueryIdRoute
@@ -179,6 +200,7 @@ interface AuthenticatedRouteChildren {
 
 const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedConnectionsRoute: AuthenticatedConnectionsRoute,
+  AuthenticatedChangesChangeIdRoute: AuthenticatedChangesChangeIdRoute,
   AuthenticatedConnectRequestIdRoute: AuthenticatedConnectRequestIdRoute,
   AuthenticatedPagesPageIdRoute: AuthenticatedPagesPageIdRoute,
   AuthenticatedQueriesQueryIdRoute: AuthenticatedQueriesQueryIdRoute,

@@ -17,14 +17,24 @@ import { HttpsError, type CallableRequest } from "firebase-functions/v2/https";
 import type { McpErrorReason, McpScope } from "@oww/shared";
 
 /** One per kind of data; names what the account can do, not a collection. */
-export const CAPABILITIES = [
+export const READ_CAPABILITIES = [
   "catalog.read",
   "bills.read",
   "visits.read",
   "usage.read",
   "people.read",
   "machines.read",
+  "greetings.read",
 ] as const;
+/** Needed to propose a change of that kind, and again to apply it (ADR-0057). */
+export const WRITE_CAPABILITIES = [
+  "greetings.write",
+  "memberships.write",
+  "machines.write",
+  "people.write",
+] as const;
+export type WriteCapability = (typeof WRITE_CAPABILITIES)[number];
+export const CAPABILITIES = [...READ_CAPABILITIES, ...WRITE_CAPABILITIES] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
 /**
@@ -134,7 +144,8 @@ export async function requireToolAccount(caller: Caller): Promise<AccountAccess>
 
 /**
  * Gate of an MCP tool: the overlap of what the account may do and what the
- * person approved. Every capability so far only reads.
+ * person approved. Proposing a change needs no scope of its own: it changes
+ * nothing, and applying it is up to a person on our page.
  */
 export async function requireCapability(
   caller: Caller,
@@ -154,16 +165,11 @@ export interface PageAccount extends AccountAccess {
 /**
  * The signed-in person of a page of the web app, as an account with rights.
  *
- * The session must be Google's, with the account's own address. A login code
- * reaches whoever reads the mail, and they could then link a Google account
- * of their own. That holds for an address Google hosts; for others the
- * mailbox is enough to open a Google account with the same address (ADR-0055,
- * open before production). Rights come first: someone without any is told
- * just that.
+ * The session must be Google's, with the account's own address: a login code
+ * reaches whoever reads the mail. Rights come first: someone without any is
+ * told just that.
  */
-export async function requirePageAccount(
-  request: CallableRequest<unknown>
-): Promise<PageAccount> {
+export async function requirePageAccount(request: CallableRequest<unknown>): Promise<PageAccount> {
   if (!request.auth) throw new HttpsError("unauthenticated", "Nicht angemeldet.");
   const { uid, token } = request.auth;
   if (isKioskPrincipal(uid, token)) throw pageRefusal();

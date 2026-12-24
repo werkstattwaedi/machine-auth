@@ -3,7 +3,8 @@
 
 /**
  * `catalogCall` methods behind the admin app's greeting editor (#872,
- * ADM-22 … ADM-27). They are the only writers of `greeting_rules`,
+ * ADM-22 … ADM-27). They and the changes Claude prepares
+ * (mcp/change/greetings.ts) are the only writers of `greeting_rules`,
  * `greeting_illustrations` and `config/greetings`: what they check is more
  * than Firestore rules can.
  *
@@ -33,6 +34,7 @@ import {
   greetingSettingsDoc,
   prepareGreetingsVersionBump,
 } from "./content";
+import { MAX_ILLUSTRATIONS, MAX_RULES } from "./limits";
 import { cleanGreetingSvg } from "./svg_clean";
 
 function requireAdmin(request: CallableRequest<unknown>): string {
@@ -69,10 +71,6 @@ function requireValid<T>(validation: GreetingValidation<T>): T {
     problems: validation.problems,
   });
 }
-
-/** Every instance keeps all of them in memory, and loads them during a tap. */
-const MAX_RULES = 500;
-const MAX_ILLUSTRATIONS = 200;
 
 async function requireRoom(
   tx: Transaction,

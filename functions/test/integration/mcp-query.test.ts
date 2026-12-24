@@ -212,10 +212,13 @@ describe("MCP queries (integration)", function () {
       const { tools } = await client.listTools();
       expect(tools.map((t) => t.name).sort()).to.deep.equal([
         "ask_for_person",
+        "describe_changes",
         "describe_data",
+        "get_change",
         "get_person_query",
         "get_selection",
         "overdue_bills",
+        "propose_changes",
         "query_data",
         "save_page",
         "search_catalog",
@@ -268,6 +271,9 @@ describe("MCP queries (integration)", function () {
         ["ask_for_person", { session, title: "t", collection: "bills", person_field: "userId" }],
         ["save_page", { session, title: "t", html: "x", data: {} }],
         ["get_selection", { page: "abcdefghij" }],
+        ["describe_changes", {}],
+        ["propose_changes", { session, title: "t", operations: [{ op: "remove_greeting" }] }],
+        ["get_change", { change: "abcdefghij" }],
       ] as [string, Args][]) {
         const result = await call(name, args);
         expect(result.isError, name).to.equal(true);
@@ -650,7 +656,7 @@ describe("MCP queries (integration)", function () {
       }
       for (const collection of [
         "audit_log",
-        "tokens",
+        "loginCodes",
         "people",
         "items",
         "mcpSessions",
@@ -1475,6 +1481,17 @@ describe("MCP queries (integration)", function () {
           items: [id("Item")],
           active: true,
         },
+        [`greeting_rules/${id("Rule")}`]: {
+          ...secrets("g"),
+          name: "Samstag",
+          when: { situation: MARK, weather: MARK, future: MARK },
+          rank: 7,
+          layout: MARK,
+          illustration: id("Picture"),
+          texts: [{ title: "Hoi!", line: "", future: MARK }],
+          active: true,
+        },
+        [`greeting_illustrations/${id("Picture")}`]: { ...secrets("gi"), name: "Säge", svg: "<svg/>" },
         // Not queryable at all.
         [`tokens/${id("Token")}`]: { userId: user, label: MARK },
         [`audit_log/${id("Log")}`]: { collection: "users", docId: user.id, after: secrets("a") },

@@ -31,6 +31,7 @@ the map wins on conflict):
 | Badge auth records | `authentications` | Contract | 3 years (in-progress: 5 min TTL) |
 | Login codes | `loginCodes` | Contract | 5 min TTL |
 | Claude connections of admins, their query sessions and saved pages (ADR-0055) | `mcpGrants`, `mcpTokens`, `mcpAuthCodes`, `mcpSessions`, `mcpQueries`, `mcpPages` | Contract / legitimate interest | Connection 30 days, sessions and pages 7 days but not past the connection (TTL), or until disconnected |
+| Changes to the data that Claude prepared, with who applied them and the values before and after (ADR-0057) | `mcpChanges` | Legitimate interest | With the query session; once applied, 30 days (TTL) |
 | Membership invites | `memberships/invites` | Consent | 30 days TTL |
 | Audit copies | `audit_log` | Legitimate interest | 3 years |
 | Ops/error log | `operations_log` | Legitimate interest | 3 years |

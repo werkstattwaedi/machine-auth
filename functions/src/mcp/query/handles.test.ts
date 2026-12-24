@@ -96,7 +96,7 @@ describe("MCP handles", () => {
   it("has no handle for a document that cannot be queried", async () => {
     const codec = await codecOf();
     for (const path of [
-      "tokens/04a1",
+      "authentications/04a1",
       "authentications/x",
       "audit_log/x",
       "users/u/savedPersons/p",

@@ -20,6 +20,7 @@
     "mocha:unit": "mocha --require test/snapshot-normalize-hook.cjs 'lib/src/**/*.test.js' 'lib/test/unit/**/*.test.js'",
     "mocha:integration": "npx tsx ../scripts/port-block.ts -- bash -c 'firebase emulators:exec --project oww-maco --config \"../$FIREBASE_E2E_CONFIG\" --only firestore,auth,storage \"mocha --timeout 10000 lib/test/integration/**/*.test.js\"'",
     "test": "npm run build && npm run mocha:unit && npm run mocha:integration",
+    "mcp:schema": "npm run build && UPDATE_MCP_SCHEMA=1 mocha lib/src/mcp/change/schema.test.js",
     "logs": "firebase functions:log"
   },
   "engines": {

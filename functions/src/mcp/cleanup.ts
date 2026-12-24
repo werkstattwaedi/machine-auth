@@ -44,7 +44,7 @@ export async function revokeGrant(
 
   const c = mcpCollections(db);
   const refs = await refsWhere(
-    [c.sessions, c.tokens, c.authCodes, c.queries, c.pages] as CollectionReference<never>[],
+    [c.sessions, c.tokens, c.authCodes, c.queries, c.pages, c.changes] as CollectionReference<never>[],
     "grantRef",
     grantRef
   );
@@ -58,7 +58,7 @@ export async function revokeGrant(
 
 /**
  * Every MCP document that belongs to an account, and the queries of other
- * people in which it was picked. For the erasure engine. Auth requests name
+ * people in which it was picked, and changes about it, with their undo. For the erasure engine. Auth requests name
  * nobody and are gone within minutes.
  */
 export async function mcpDocsOfUser(
@@ -74,6 +74,7 @@ export async function mcpDocsOfUser(
       c.authCodes,
       c.queries,
       c.pages,
+      c.changes,
     ] as CollectionReference<never>[],
     "userId",
     userRef
@@ -83,6 +84,10 @@ export async function mcpDocsOfUser(
     "filledWith",
     userRef
   );
+  const about = await c.changes
+    .where("subjects", "array-contains", userRef)
+    .select(FieldPath.documentId())
+    .get();
   // An admin who picked themselves is in both lists.
-  return [...new Map([...own, ...picked].map((ref) => [ref.path, ref])).values()];
+  return [...new Map([...own, ...picked, ...about.docs.map((d) => d.ref)].map((ref) => [ref.path, ref])).values()];
 }

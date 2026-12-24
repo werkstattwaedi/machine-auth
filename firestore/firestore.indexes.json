@@ -493,6 +493,12 @@
       "indexes": []
     },
     {
+      "collectionGroup": "mcpChanges",
+      "fieldPath": "expiresAt",
+      "ttl": true,
+      "indexes": []
+    },
+    {
       "collectionGroup": "mcpSessions",
       "fieldPath": "key",
       "indexes": []
@@ -515,6 +521,16 @@
     {
       "collectionGroup": "mcpPages",
       "fieldPath": "selection",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "mcpChanges",
+      "fieldPath": "operations",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "mcpChanges",
+      "fieldPath": "applied",
       "indexes": []
     }
   ]
