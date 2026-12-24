@@ -311,6 +311,8 @@ Needs `catalog.write`.
     // The path from the top, e.g. [Platten]. — 1 to 3 entries
     category?: string[]
   }
+  // Workshops whose whole list is in this change, too: their articles may move to this one. — up to 10 entries
+  movedFrom?: ("holz" | "metall" | "textil" | "keramik" | "schmuck" | "glas" | "stein" | "malen" | "makerspace" | "diverses")[]
   // 1 to 1000 entries
   items: ({
     // 4 digits, as on the label
@@ -325,7 +327,7 @@ Needs `catalog.write`.
     variants: ({
       // Never changes, e.g. default, a3.
       id: string
-      // Needed for every variant but the first. — up to 60 characters
+      // Needed for a new variant but the first. Left out, it stays. — up to 60 characters
       label?: string
       // What the price is for: m², m, kg, piece, hour, litre of resin, any amount.
       pricingModel: "area" | "length" | "weight" | "count" | "time" | "sla" | "direct"
@@ -364,7 +366,7 @@ Needs `catalog.write`.
   variants?: ({
     // Never changes, e.g. default, a3.
     id: string
-    // Needed for every variant but the first. — up to 60 characters
+    // Needed for a new variant but the first. Left out, it stays. — up to 60 characters
     label?: string
     // What the price is for: m², m, kg, piece, hour, litre of resin, any amount.
     pricingModel: "area" | "length" | "weight" | "count" | "time" | "sla" | "direct"

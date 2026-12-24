@@ -7,17 +7,18 @@
  * the same. A workshop that isn't in the file stays as it is.
  */
 
-import { createHash } from "crypto";
+import { randomUUID } from "crypto";
 import * as logger from "firebase-functions/logger";
 import { getFirestore } from "firebase-admin/firestore";
 import { HttpsError, type CallableRequest } from "firebase-functions/v2/https";
 import {
-  nextFreeCode,
+  freeCodeFor,
   parseCatalogCsv,
   type CatalogCsv,
   type CatalogDataProblem,
   type CatalogUpload,
 } from "@oww/shared";
+import { codeOwner } from "../mcp/change/catalog";
 import { OPERATIONS } from "../mcp/change/operations";
 import { itemsForPage } from "../mcp/change/render";
 import { runBatch, type BatchResult, type PlannedOperation } from "../mcp/change/run";
@@ -35,27 +36,20 @@ async function withFreeCodes(
   if (!problems.some(({ codeFor }) => codeFor)) return [...problems];
   const { docs } = await getFirestore()
     .collection("catalog")
-    .select("code", "workshops", "type")
+    .select("code", "workshops", "type", "category")
     .get();
   const articles = [
-    ...docs.map((doc) => ({
-      code: String(doc.get("code")),
-      // Machine time has numbers of its own.
-      workshops: (doc.get("type") ?? "material") === "material" ? (doc.get("workshops") ?? []) : [],
-    })),
+    ...docs.map((doc) => codeOwner(doc.data())),
     ...workshops.flatMap(({ workshop, items }) =>
-      items.map(({ code }) => ({ code, workshops: [workshop] }))
+      items.map(({ code, category }) => codeOwner({ code, category, workshops: [workshop] }))
     ),
   ];
   return problems.map((problem) => {
     const { codeFor, line, message } = problem;
     if (!codeFor) return problem;
-    const free = nextFreeCode(
-      articles.filter((article) => article.workshops.includes(codeFor)).map(({ code }) => code),
-      new Set(articles.map(({ code }) => code))
-    );
+    const free = freeCodeFor(codeFor, articles);
     if (!free) return problem;
-    articles.push({ code: free, workshops: [codeFor] });
+    articles.push({ code: free, workshops: [codeFor.workshop], category: codeFor.category });
     return { line, message: `${message} Frei ist ${free}.` };
   });
 }
@@ -69,7 +63,8 @@ function operationsFor({ workshops }: CatalogCsv): {
   const problems: CatalogDataProblem[] = [];
   const operation = OPERATIONS[OPERATION];
   for (const { workshop, items, lines } of workshops) {
-    const parsed = operation.input.safeParse({ where: { workshop }, items });
+    const movedFrom = workshops.map((other) => other.workshop).filter((id) => id !== workshop);
+    const parsed = operation.input.safeParse({ where: { workshop }, movedFrom, items });
     if (parsed.success) {
       operations.push({
         op: OPERATION,
@@ -121,13 +116,14 @@ async function upload(
     };
   }
 
-  // The same for the same file, so that the preview names the same records.
-  const hash = createHash("sha256").update(csv).digest("hex");
-  const newIds = operations.map((_, i) => `${hash}/${i}`);
+  // New records have the ids of the preview, which carries this back and forth.
+  // It isn't taken from the file: the same one may be uploaded again.
+  const [seed, shown] = fingerprint?.split(":") ?? [randomUUID()];
+  const newIds = operations.map((_, i) => `${seed}/${i}`);
   const { batch, applied } = await getFirestore().runTransaction(
     async (tx): Promise<{ batch: BatchResult; applied: boolean }> => {
       const batch = await runBatch(tx, operations, newIds, uid);
-      const applied = batch.applicable && batch.fingerprint === fingerprint;
+      const applied = batch.applicable && batch.fingerprint === shown;
       if (applied) batch.commit();
       return { batch, applied };
     }
@@ -149,7 +145,7 @@ async function upload(
     items,
     refusals,
     applicable: batch.applicable && !applied,
-    fingerprint: batch.fingerprint,
+    fingerprint: `${seed}:${batch.fingerprint}`,
     ...(applied ? { applied: true } : {}),
   };
 }

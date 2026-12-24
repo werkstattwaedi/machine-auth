@@ -9,7 +9,7 @@ import {
   WORKSHOP_IDS,
   WORKSHOP_LABELS,
   composeName,
-  nextFreeCode,
+  freeCodeFor,
   storedVariants,
   type CatalogDataItem,
   type CatalogDataVariant,
@@ -70,20 +70,24 @@ const inCategory = (data: Data, category: readonly string[]) => {
 };
 
 /** " Der nächste freie ist 6014.", if there is one. */
-function freeCode(all: ReadonlyMap<string, Data>, workshop: string | undefined): string {
-  const codes = (of: (data: Data) => boolean) =>
-    [...all.values()].filter(of).map((data) => String(data.code));
-  const free = nextFreeCode(
-    codes(
-      (data) =>
-        (data.type ?? "material") === "material" &&
-        workshop !== undefined &&
-        textList(data.workshops).includes(workshop)
-    ),
-    new Set(codes(() => true))
-  );
+function freeCode(
+  all: ReadonlyMap<string, Data>,
+  {
+    workshops: [workshop] = [],
+    category: [category] = [],
+  }: { workshops?: string[]; category?: string[] }
+): string {
+  if (!workshop) return "";
+  const free = freeCodeFor({ workshop, category }, [...all.values()].map(codeOwner));
   return free ? ` Der nächste freie ist ${free}.` : "";
 }
+
+/** Machine time has numbers of its own, so it is in no workshop here. */
+export const codeOwner = (data: Data) => ({
+  code: String(data.code),
+  workshops: (data.type ?? "material") === "material" ? textList(data.workshops) : [],
+  category: textList(data.category)[0],
+});
 
 // --- Fields ----------------------------------------------------------------
 
@@ -108,7 +112,7 @@ const variants = z
         .trim()
         .max(60)
         .optional()
-        .describe("Needed for every variant but the first."),
+        .describe("Needed for a new variant but the first. Left out, it stays."),
       pricingModel: z
         .enum(["area", "length", "weight", "count", "time", "sla", "direct"])
         .describe("What the price is for: m², m, kg, piece, hour, litre of resin, any amount."),
@@ -143,19 +147,31 @@ async function loadArticle(ctx: PlanContext, value: unknown) {
   return { ref: catalog().doc(found[0]), data: found[1] };
 }
 
-/** What zod can't say about the ways to buy an article. */
-function checkVariants(of: string, given: readonly CatalogDataVariant[]): void {
-  const ids = given.map(({ id }) => id);
+/** The ways to buy an article as they are stored. Refuses what zod can't say. */
+function checkedVariants(
+  of: string,
+  given: readonly CatalogDataVariant[],
+  current: readonly CatalogVariant[]
+): CatalogVariant[] {
+  const ids = given.map(({ id }) => id.toLowerCase());
   if (new Set(ids).size < ids.length) throw refuse`${of}: Eine Variante kommt mehrmals vor.`;
-  if (given.slice(1).some(({ label }) => !label)) {
-    throw refuse`${of}: Jede weitere Variante braucht eine Bezeichnung.`;
-  }
   const cents = (n: number) => Math.abs(n * 100 - Math.round(n * 100)) < 1e-6;
   for (const { unitPrice } of given) {
     if (!cents(unitPrice.default) || !cents(unitPrice.member ?? 0)) {
       throw refuse`${of}: Preise haben höchstens zwei Stellen nach dem Komma.`;
     }
   }
+  const stored = storedVariants(given, current);
+  if (stored.slice(1).some(({ label }) => !label)) {
+    throw refuse`${of}: Jede weitere Variante braucht eine Bezeichnung.`;
+  }
+  for (const { unitPrice } of stored) {
+    if ((unitPrice.member ?? 0) > unitPrice.default) {
+      const [member, normal] = [unitPrice.member!, unitPrice.default].map((n) => n.toFixed(2));
+      throw refuse`${of}: Mitglieder würden mehr bezahlen (${member} statt ${normal}). Es braucht auch einen neuen Preis für Mitglieder.`;
+    }
+  }
+  return stored;
 }
 
 const labelled = (name: unknown, mass: unknown) => ({
@@ -200,18 +216,36 @@ const printed = ({
 
 /** A slipped decimal point is easy to miss among a hundred new prices. */
 async function priceJumps(draft: Draft, refs: readonly DocumentReference[]): Promise<Phrase[]> {
-  const jumped: DocumentReference[] = [];
+  const [jumped, otherUnit, membersLose, membersPart]: DocumentReference[][] = [[], [], [], []];
   let [higher, lower] = [0, 0];
   for (const ref of refs) {
     const [before, after] = [await draft.before(ref), await draft.get(ref)];
-    if (!before || !after) continue;
+    if (!after) continue;
+    const variants = variantsOf(after);
+    const [first, ...cuts] = variants.map(({ unitPrice }) => unitPrice.member !== undefined);
+    if (cuts.some((has) => has !== first)) membersPart.push(ref);
+    if (!before) continue;
     const [was, is] = [basePrice(before), basePrice(after)];
     if (is > was) higher++;
     if (is < was) lower++;
-    const unit = (data: Data) => variantsOf(data)[0]?.pricingModel;
-    if (was > 0 && unit(before) === unit(after) && (is >= 2 * was || is <= was / 2)) {
-      jumped.push(ref);
+    const pairs = variants.flatMap((now) => {
+      const old = variantsOf(before).find(({ id }) => id === now.id);
+      return old ? [{ old, now }] : [];
+    });
+    if (pairs.some(({ old, now }) => old.pricingModel !== now.pricingModel)) otherUnit.push(ref);
+    if (
+      pairs.some(
+        ({ old, now }) => old.unitPrice.member !== undefined && now.unitPrice.member === undefined
+      )
+    ) {
+      membersLose.push(ref);
     }
+    const jumps = (from = 0, to = 0) => from > 0 && (to >= 2 * from || to <= from / 2);
+    const jumpsBy = ({ old, now }: (typeof pairs)[number]) =>
+      old.pricingModel === now.pricingModel &&
+      (jumps(old.unitPrice.default, now.unitPrice.default) ||
+        (now.unitPrice.member !== undefined && jumps(old.unitPrice.member, now.unitPrice.member)));
+    if (pairs.some(jumpsBy)) jumped.push(ref);
   }
   return [
     ...(refs.length > 1 && higher + lower > 0
@@ -219,6 +253,17 @@ async function priceJumps(draft: Draft, refs: readonly DocumentReference[]): Pro
       : []),
     ...(jumped.length > 0
       ? [say`Mindestens doppelt oder höchstens halb so teuer wie bisher: ${listed(jumped, 10)}.`]
+      : []),
+    ...(otherUnit.length > 0
+      ? [say`Der Preis gilt neu für eine andere Einheit: ${listed(otherUnit, 10)}.`]
+      : []),
+    ...(membersLose.length > 0
+      ? [say`Mitglieder zahlen neu den normalen Preis: ${listed(membersLose, 10)}.`]
+      : []),
+    ...(membersPart.length > 0
+      ? [
+          say`Nur ein Teil der Varianten hat einen Preis für Mitglieder: ${listed(membersPart, 10)}.`,
+        ]
       : []),
   ];
 }
@@ -241,6 +286,13 @@ const replaceCatalog = operation({
       workshop,
       category: category.optional().describe("The path from the top, e.g. [Platten]."),
     }),
+    movedFrom: z
+      .array(workshop)
+      .max(WORKSHOP_IDS.length)
+      .optional()
+      .describe(
+        "Workshops whose whole list is in this change, too: their articles may move to this one."
+      ),
     items: z
       .array(
         z.strictObject({
@@ -254,7 +306,7 @@ const replaceCatalog = operation({
       .min(1)
       .max(1000),
   }),
-  async plan(ctx, { where, items }) {
+  async plan(ctx, { where, movedFrom = [], items }) {
     const { draft } = ctx;
     const special = await isSpecial(draft);
     const all = await draft.all(catalog());
@@ -267,24 +319,34 @@ const replaceCatalog = operation({
     for (const item of items) {
       if (given.has(item.code)) throw refuse`Der Code ${item.code} kommt mehrmals vor.`;
       given.add(item.code);
-      checkVariants(item.code, item.variants);
+      if (item.variants.some((v) => v.unitPrice.default === 0 && v.pricingModel !== "direct")) {
+        throw refuse`${item.code}: Der Preis ist 0.`;
+      }
       if (!inCategory(item, scope)) {
         throw refuse`${item.code} gehört nicht in die Kategorie ${scope.join(" › ")}.`;
       }
       const existing = byCode.get(item.code);
       const ref = existing ? catalog().doc(existing.id) : await ctx.create(catalog(), item.code);
+      let workshops = [where.workshop as string];
       if (existing) {
         const { id, data } = existing;
         if (special(id, data))
           throw refuse`${ref} (${item.code}) ist kein Artikel für diese Liste.`;
-        if (!inWorkshop(data)) {
-          throw refuse`${item.code} ist schon ${ref} in einer anderen Werkstatt.`;
-        }
-        if (!inCategory(data, scope)) {
-          throw refuse`${ref} (${item.code}) ist bisher in einer anderen Kategorie.`;
+        if (inWorkshop(data)) {
+          workshops = textList(data.workshops);
+          if (!inCategory(data, scope)) {
+            throw refuse`${ref} (${item.code}) ist bisher in einer anderen Kategorie.`;
+          }
+        } else if (isActive(data)) {
+          const others = textList(data.workshops);
+          const stays = others.filter((w) => !(movedFrom as string[]).includes(w));
+          if (others.length > 0 && stays.length === others.length) {
+            throw refuse`${item.code} ist schon ${ref} in einer anderen Werkstatt. Zieht er um, muss auch deren Liste dabei sein.`;
+          }
+          workshops = [where.workshop, ...stays];
         }
       }
-      draft.put(ref, article(item, existing?.data ?? null, [where.workshop]));
+      draft.put(ref, article(item, existing?.data ?? null, workshops));
       touched.push(ref);
     }
     for (const [id, data] of all) {
@@ -334,10 +396,11 @@ function article(
   workshops: string[]
 ): Data {
   return {
-    ...(existing ?? { code, description: null, userCanAdd: true, workshops }),
+    ...(existing ?? { code, description: null, userCanAdd: true }),
+    workshops,
     ...labelled(labelName, labelMass),
     category,
-    variants: storedVariants(variants, existing ? variantsOf(existing) : []),
+    variants: checkedVariants(code, variants, existing ? variantsOf(existing) : []),
     active: true,
   };
 }
@@ -371,8 +434,13 @@ const setCatalogItem = operation({
     const { draft } = ctx;
     const existing = item === undefined ? null : await loadArticle(ctx, item);
     const all = await draft.all(catalog());
-    if (fields.variants)
-      checkVariants(existing ? String(existing.data.code) : "Neu", fields.variants);
+    const variants =
+      fields.variants &&
+      checkedVariants(
+        existing ? String(existing.data.code) : "Neu",
+        fields.variants,
+        existing ? variantsOf(existing.data) : []
+      );
 
     let before: Data;
     if (existing) {
@@ -381,14 +449,14 @@ const setCatalogItem = operation({
         throw refuse`Der Code von ${existing.ref} bleibt ${String(before.code)}: Er steht auf den Etiketten.`;
       }
       if ((await isSpecial(draft))(existing.ref.id, before))
-        checkSpecial(existing.ref, before, fields);
+        checkSpecial(existing.ref, before, { ...fields, variants });
     } else {
       if (newCode === undefined) {
-        throw refuse`Ein neuer Artikel braucht einen Code.${freeCode(all, fields.workshops?.[0])}`;
+        throw refuse`Ein neuer Artikel braucht einen Code.${freeCode(all, fields)}`;
       }
       const taken = [...all].find(([, data]) => data.code === newCode);
       if (taken) {
-        throw refuse`Den Code ${newCode} hat schon ${catalog().doc(taken[0])}.${freeCode(all, fields.workshops?.[0])}`;
+        throw refuse`Den Code ${newCode} hat schon ${catalog().doc(taken[0])}.${freeCode(all, fields)}`;
       }
       if (!fields.labelName || !fields.workshops || !fields.variants) {
         throw refuse`Ein neuer Artikel braucht auch labelName, workshops und variants.`;
@@ -413,7 +481,7 @@ const setCatalogItem = operation({
         : {}),
       ...(fields.workshops ? { workshops: fields.workshops } : {}),
       ...(fields.category ? { category: fields.category } : {}),
-      ...(fields.variants ? { variants: storedVariants(fields.variants, variantsOf(before)) } : {}),
+      ...(variants ? { variants } : {}),
       ...(fields.active === undefined ? {} : { active: fields.active }),
       ...(fields.userCanAdd === undefined ? {} : { userCanAdd: fields.userCanAdd }),
       ...(fields.description === undefined ? {} : { description: fields.description || null }),
@@ -452,11 +520,12 @@ function checkSpecial(
     description: _,
     ...others
   }: Record<string, unknown> & {
-    variants?: CatalogDataVariant[];
+    variants?: CatalogVariant[];
   }
 ): void {
-  const shape = (all: readonly Pick<CatalogVariant, "id" | "pricingModel">[]) =>
-    all.map(({ id, pricingModel }) => `${id}:${pricingModel}`).join();
+  // The label is on the bill as well.
+  const shape = (all: readonly CatalogVariant[]) =>
+    all.map(({ id, label, pricingModel }) => `${id}:${pricingModel}:${label ?? ""}`).join();
   if (
     Object.values(others).some((value) => value !== undefined) ||
     (given && shape(given) !== shape(variantsOf(before)))

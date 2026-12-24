@@ -178,6 +178,42 @@ describe("MCP changes of the inventory (integration)", function () {
     }
   });
 
+  it("moves an article only together with the list it leaves", async () => {
+    const metal = {
+      op: "replace_catalog",
+      where: { workshop: "metall" },
+      items: [listed("2001", "Stahl"), listed("1002", "Buche")],
+    };
+    const wood = {
+      op: "replace_catalog",
+      where: { workshop: "holz" },
+      items: [listed("1001", "Birke")],
+    };
+    expect(texts(await run([metal]))[0]).to.contain("in einer anderen Werkstatt");
+    for (const operations of [
+      [{ ...metal, movedFrom: ["holz"] }, wood],
+      [wood, metal],
+    ]) {
+      const { records, applicable } = await run(operations);
+      expect(applicable).to.equal(true);
+      const beech = records.find(({ ref }) => ref.id === "beech")?.data;
+      expect(beech).to.deep.include({ active: true, workshops: ["metall"] });
+    }
+  });
+
+  it("says what becomes of the prices for members", async () => {
+    const of = (variant: Args) =>
+      run([{ op: "set_catalog_item", item: "1001", variants: [variant] }]).then(texts);
+    expect((await of(price(20)))[0]).to.contain("Mitglieder würden mehr bezahlen");
+    const unitPrice = { default: 40, member: null };
+    expect((await of(price(40, { unitPrice })))[0]).to.contain("normalen Preis");
+    const piece = await of(price(40, { pricingModel: "count" }));
+    expect(piece[0]).to.contain("andere Einheit");
+    expect(piece[1]).to.contain("normalen Preis");
+    const cheap = await of(price(40, { unitPrice: { default: 40, member: 3 } }));
+    expect(cheap[0]).to.contain("höchstens halb so teuer");
+  });
+
   it("creates an article with a code nobody has", async () => {
     const fields = {
       op: "set_catalog_item",
@@ -201,6 +237,10 @@ describe("MCP changes of the inventory (integration)", function () {
     expect(await stored("birch")).to.deep.include({ name: "Birke 6 mm", category: ["Platten"] });
     const moved = await run([{ op: "set_catalog_item", item: "BADGE", workshops: ["holz"] }]);
     expect(texts(moved)[0]).to.contain("nur Beschreibung und Preise");
+    const renamed = await run([
+      { op: "set_catalog_item", item: "BADGE", variants: [price(7, { label: "Neu" })] },
+    ]);
+    expect(texts(renamed)[0]).to.contain("nur Beschreibung und Preise");
     await run([{ op: "set_catalog_item", item: "BADGE", variants: [price(7)] }], true);
     expect((await stored("badge"))?.variants[0].unitPrice.default).to.equal(7);
     expect(
@@ -234,6 +274,16 @@ describe("MCP changes of the inventory (integration)", function () {
       });
       expect(await byCode("1010")).to.include({ active: true });
       expect((await stored("steel"))?.active).to.equal(true);
+    });
+
+    it("can be uploaded again after a new article got another code", async () => {
+      const csv = [HEADER, "1010;Ahorn;Holz;Platten;m2;55"].join("\n");
+      const { fingerprint } = await call(previewCatalogUploadHandler, { csv });
+      await call(applyCatalogUploadHandler, { csv, fingerprint });
+      const { docs } = await db.collection("catalog").where("code", "==", "1010").get();
+      await docs[0].ref.update({ code: "1011" });
+      const again = await call(previewCatalogUploadHandler, { csv });
+      expect(again).to.include({ applicable: true });
     });
 
     it("applies nothing if the catalog has changed since", async () => {
