@@ -35,6 +35,9 @@ import type { Phrase } from "./phrase";
 import type { PlannedOperation } from "./run";
 import { fieldsOf, shapeOf } from "./schema";
 
+/** A whole workshop of articles would only fill the chat. */
+const MAX_LISTED = 20;
+
 const LABEL = /^[A-Za-z][A-Za-z0-9_-]{0,39}$/;
 
 /** For the log. A change's own records only, by collection. */
@@ -249,7 +252,10 @@ export function registerChangeTools(
           link: `${config.origin}${MCP_PAGE_PATHS.change(id)}`,
           operations: batch.items.map((item) => ({
             operation: item.index,
-            records: item.writes.map(({ ref }) => s.codec.record(ref.path) ?? "(settings)"),
+            records: item.writes
+              .slice(0, MAX_LISTED)
+              .map(({ ref }) => s.codec.record(ref.path) ?? "(settings)"),
+            ...(item.writes.length > MAX_LISTED ? { recordsInAll: item.writes.length } : {}),
             effects: item.effects.map(text),
           })),
           expires: formatWorkshopDateTime(s.expiresAt.toDate(), "yyyy-MM-dd"),
@@ -294,7 +300,10 @@ export function registerChangeTools(
         status,
         operations: (applied ?? []).map(({ index, writes }) => ({
           operation: index,
-          records: writes.map(({ ref }) => s?.codec.record(ref.path) ?? "(ended session)"),
+          records: writes
+            .slice(0, MAX_LISTED)
+            .map(({ ref }) => s?.codec.record(ref.path) ?? "(ended session)"),
+          ...(writes.length > MAX_LISTED ? { recordsInAll: writes.length } : {}),
         })),
       });
     })

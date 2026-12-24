@@ -36,6 +36,7 @@
       // present among items in the current workshop scope.
       "category": ["string"], // e.g., ["Holzplatten", "Sperrholz"]
       "active": "boolean",
+      "type": "material | machine | service | undefined", // Billing section; absent = material
       "userCanAdd": "boolean", // true = users can add to checkout, false = system-only (NFC machine hours, memberships)
       "description": "string | null",
 

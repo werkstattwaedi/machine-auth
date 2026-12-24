@@ -118,7 +118,13 @@ export type FieldRule =
         | { kind: "ref"; to: CollectionName; list?: true }
         /** The plain-string id of a record. */
         | { kind: "id"; to: CollectionName; list?: true }
-        | { kind: "map"; fields: FieldRules; list?: true }
+        | {
+            kind: "map";
+            fields: FieldRules;
+            list?: true;
+            /** One entry in words, where a change of it is shown. Null: field by field. */
+            show?(entry: FieldData): string | null;
+          }
         /** A map whose keys are record ids. */
         | { kind: "idMap"; to: CollectionName; fields: FieldRules }
         /** What we compute from the map it is in; only as `_synthetic`. */
@@ -257,6 +263,24 @@ const named =
   (fallback: string, field = "name") =>
   (data: FieldData) =>
     typeof data[field] === "string" && data[field] !== "" ? (data[field] as string) : fallback;
+
+const PRICE_UNITS: Readonly<Record<string, string>> = {
+  area: " / m²",
+  length: " / m",
+  weight: " / kg",
+  count: " / Stk",
+  time: " / Std.",
+  sla: " / l",
+};
+
+/** "A3: 5.65 / Stk (Mitglieder 4.50)" */
+function shownVariant({ label, pricingModel, unitPrice }: FieldData): string | null {
+  const price = (unitPrice ?? {}) as { default?: unknown; member?: unknown };
+  if (typeof price.default !== "number") return null;
+  const member = typeof price.member === "number" ? ` (Mitglieder ${price.member.toFixed(2)})` : "";
+  const name = typeof label === "string" && label ? `${label}: ` : "";
+  return `${name}${price.default.toFixed(2)}${PRICE_UNITS[String(pricingModel)] ?? ""}${member}`;
+}
 
 const reference = (data: FieldData) =>
   typeof data.referenceNumber === "number"
@@ -681,7 +705,7 @@ export const COLLECTIONS: Readonly<Record<CollectionName, CollectionSpec>> = {
     capability: "catalog.read",
     description:
       "What can be bought: material, machine time, memberships. Prices are in CHF per variant. " +
-      "Most of it comes from a price-list workbook, so it cannot be changed here.",
+      "Change it with propose_changes.",
     label: "Katalog",
     fields: {
       code: text("Code"),
@@ -689,10 +713,15 @@ export const COLLECTIONS: Readonly<Record<CollectionName, CollectionSpec>> = {
       workshops: text("Werkstätten", LIST),
       category: text("Kategorie", LIST),
       active: flag("Aktiv"),
+      type: text("Art", {
+        ...EXTRA,
+        values: { material: "Material", machine: "Maschinenzeit", service: "Dienstleistung" },
+      }),
       variants: {
         kind: "map",
         list: true,
-        label: "Varianten",
+        label: "Preise",
+        show: shownVariant,
         fields: {
           id: text("Variante"),
           label: text("Bezeichnung"),
@@ -711,7 +740,7 @@ export const COLLECTIONS: Readonly<Record<CollectionName, CollectionSpec>> = {
       modifiedAt: date("Geändert am", EXTRA),
     },
     omitted: ["modifiedBy"],
-    title: named("Artikel"),
+    title: ({ code, name }) => [code, name].filter(Boolean).join(" ") || "Artikel",
     // Small and public; a search has to look at all of it.
     readLimit: 2000,
   },

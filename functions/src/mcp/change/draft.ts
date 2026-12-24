@@ -151,6 +151,11 @@ export class Draft {
     });
   }
 
+  /** Whether the database has any record like that; not for what the change itself writes. */
+  async finds(query: Query): Promise<boolean> {
+    return !(await this.tx.get(query.limit(1).select())).empty;
+  }
+
   /** How many records a collection holds, without reading them. */
   async count(collection: CollectionReference): Promise<number> {
     const { count } = (await this.tx.get(collection.count())).data();

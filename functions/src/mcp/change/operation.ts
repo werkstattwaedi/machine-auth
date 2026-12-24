@@ -49,8 +49,11 @@ export interface PlanContext {
   now: Timestamp;
   /** The record behind a handle or label. Refuses if there is none (any more). */
   load(value: unknown, collection: CollectionName): Promise<{ ref: DocumentReference; data: Data }>;
-  /** The new record of this operation. It has one id from proposal to undo. */
-  create(collection: CollectionReference): Promise<DocumentReference>;
+  /**
+   * The new record of this operation. It has one id from proposal to undo. An
+   * operation that creates several gives each a key of its own.
+   */
+  create(collection: CollectionReference, key?: string): Promise<DocumentReference>;
 }
 
 export interface Description {
@@ -93,7 +96,13 @@ export function operation<S extends z.ZodObject>(
   return definition as unknown as Operation;
 }
 
-export const AREA_NAMES = ["greetings", "memberships", "permissions", "badges"] as const;
+export const AREA_NAMES = [
+  "greetings",
+  "memberships",
+  "permissions",
+  "badges",
+  "inventory",
+] as const;
 export type AreaName = (typeof AREA_NAMES)[number];
 
 export interface Area {

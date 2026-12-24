@@ -69,6 +69,10 @@ function labelsIn(value: unknown): string[] {
   return keys.flatMap((key) => labelsIn(value[key]));
 }
 
+/** As long as Firestore's own, and the same every time. */
+const idFor = (id: string, key: string): string =>
+  createHash("sha256").update(`${id}/${key}`).digest("hex").slice(0, 20);
+
 /** Begins every area before anything else is read; the rest of its work follows. */
 export async function beginAreas(
   tx: Transaction,
@@ -147,10 +151,10 @@ export async function runBatch(
         }
         return mustExist(draft, ref);
       },
-      async create(collection) {
-        const ref = collection.doc(newIds[index]);
+      async create(collection, key) {
+        const ref = collection.doc(key === undefined ? newIds[index] : idFor(newIds[index], key));
         if (await draft.get(ref)) throw new Error("The id of a new record is taken");
-        if (as) created.set(as, ref);
+        if (as && key === undefined) created.set(as, ref);
         return ref;
       },
     };

@@ -61,10 +61,27 @@ code and a test keeps it current, so that a review sees every change of the sche
 | Memberships | `set_membership` (create, end, extend, renewal, owner, type, people) |
 | Permissions | `set_permission`, `remove_permission`, `set_person_permissions`, `set_machine` (what it requires) |
 | Badges | `set_badge` (block, unblock) |
+| Inventory | `replace_catalog` (a workshop or category as a whole), `set_catalog_item`, `remove_catalog_item`, `set_price_list`, `remove_price_list` |
 
 Left out on purpose: taking a machine out of service, because nothing outside the
 admin app respects it yet; registering a badge, which takes the badge itself; and
 roles, usage groups and e-mail addresses, on which access itself depends.
+
+**The inventory takes finished data, not modifications.** Prices are worked out
+in a spreadsheet, however its author likes, and stay there. What comes to us is
+the result: every article of a workshop with its prices. We work out what is new,
+changed or no longer there. The same data can come from Claude (`replace_catalog`)
+or as a CSV file in the admin app under Inventar → Import. Both run the same
+operation, so they check and show the same. The upload has no «Rückgängig»: the
+file from before does it.
+
+- An article that is missing in the data is switched off, never deleted: visits
+  refer to it. For the same reason a file with any mistake changes nothing.
+- Machine time, services, membership and badge are not part of such a list. The
+  code refers to them; only their prices and descriptions can be changed.
+- A code is never given to another article. It is on the printed labels.
+- A single article can be changed as well. If it is on the spreadsheet, the next
+  upload wins, and the page says so.
 
 **All ticked operations are applied in one transaction, or none.** One that
 builds on an unticked one is left out with it.
