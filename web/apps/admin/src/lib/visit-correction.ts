@@ -145,12 +145,13 @@ function knownUsageType(t: unknown): UsageType | null {
 /**
  * A resin print is stored as quantity 1 at the price per litre, while its total
  * is resin plus layers. A correction bills quantity × price, so such a line gets
- * the price that gives its stored total.
+ * the price that gives its stored total. One cent of difference is only the
+ * rounded quantity of a time or an area; its price must stay.
  */
 function draftUnitPrice(
   item: Pick<CheckoutItemDoc, "quantity" | "unitPrice" | "totalPrice">,
 ): number {
-  return item.quantity > 0 && rowTotal(item) !== roundCents(item.totalPrice)
+  return item.quantity > 0 && Math.abs(rowTotal(item) - item.totalPrice) > 0.011
     ? item.totalPrice / item.quantity
     : item.unitPrice
 }
