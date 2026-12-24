@@ -277,6 +277,10 @@ If an issue requires a significant workaround (global state hacks, skipping func
 
 This allows deciding together whether to accept the workaround, find a better solution, adjust the design, or defer the feature.
 
+**Review before pushing:**
+
+Before the first push of a branch, and before pushing substantial later changes, have a fresh subagent review the full branch diff: `/code-review` in Claude Code (built in; it reads [`REVIEW.md`](REVIEW.md) from `origin/main`), the `code-review` skill in Antigravity. Fix each finding or answer it explicitly, and tell the human which ones you left. For auth, Firestore rules, payments or the MCP server, also run `/security-review` in Claude Code. Skip the review for changes to docs or snapshots only. `/workqueue` workers skip it too: they spawn no subagents, and Phase 4c reviews their PRs.
+
 **GitHub native PR stacks:**
 - Inspect stacks with `gh api repos/werkstattwaedi/machine-auth/stacks/<n>` (`gh pr view` / `gh issue view` cannot resolve stack numbers).
 - Merge stacked PRs bottom-up via `gh api -X PUT repos/werkstattwaedi/machine-auth/pulls/<n>/merge-async -f merge_method=merge -f merge_action=direct_merge` (`gh pr merge` is refused on stacked PRs), waiting for each PR to merge and the next PR to retarget/rebase before merging it.
