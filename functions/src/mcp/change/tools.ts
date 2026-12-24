@@ -28,7 +28,14 @@ import {
   sessionOf,
 } from "../query/tool_kit";
 import type { McpToolContext } from "../types";
-import { MAX_OPERATIONS, newIdsFor, openChange, previewChange, saveChange } from "./changes";
+import {
+  MAX_OPERATIONS,
+  canUndo,
+  newIdsFor,
+  openChange,
+  previewChange,
+  saveChange,
+} from "./changes";
 import { AREA_NAMES, type StoredRef } from "./operation";
 import { AREAS, OPERATIONS, isOperation } from "./operations";
 import type { Phrase } from "./phrase";
@@ -258,6 +265,7 @@ export function registerChangeTools(
             ...(item.writes.length > MAX_LISTED ? { recordsInAll: item.writes.length } : {}),
             effects: item.effects.map(text),
           })),
+          ...(canUndo(operations) ? {} : { undo: "Impossible once it is applied. Tell them." }),
           expires: formatWorkshopDateTime(s.expiresAt.toDate(), "yyyy-MM-dd"),
           next:
             "Nothing is changed yet. Say briefly what the change does and what it leads to, and " +
@@ -298,8 +306,9 @@ export function registerChangeTools(
       const s = await openSession(sessionRef as DocumentReference as QuerySession["ref"]);
       return json({
         status,
-        operations: (applied ?? []).map(({ index, writes }) => ({
+        operations: (applied ?? []).map(({ index, writes, failure }) => ({
           operation: index,
+          ...(failure && s ? { failed: textFor(s.codec)(failure.parts) } : {}),
           records: writes
             .slice(0, MAX_LISTED)
             .map(({ ref }) => s?.codec.record(ref.path) ?? "(ended session)"),

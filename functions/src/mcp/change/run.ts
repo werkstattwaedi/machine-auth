@@ -43,7 +43,12 @@ export interface PlannedItem {
   effects: Phrase[];
   problem: Phrase | null;
   preview: McpChangePreview | null;
+  /** See `PlanContext.after`. */
+  steps: (() => Promise<Phrase | null>)[];
 }
+
+/** Each may make a PDF and send a mail while the person waits. */
+const MAX_STEPS = 20;
 
 export interface BatchResult {
   draft: Draft;
@@ -128,6 +133,7 @@ export async function runBatch(
       effects: [],
       problem: null,
       preview: null,
+      steps: [],
     };
     items.push(item);
 
@@ -157,6 +163,7 @@ export async function runBatch(
         if (as && key === undefined) created.set(as, ref);
         return ref;
       },
+      after: (step) => void item.steps.push(step),
     };
 
     const mark = draft.mark();
@@ -187,6 +194,9 @@ export async function runBatch(
   const chosen = items.filter((item) => item.selected);
   sayOnce(chosen);
   const problems = await areas.check(draft);
+  if (chosen.reduce((sum, { steps }) => sum + steps.length, 0) > MAX_STEPS) {
+    problems.push(say`Das sind mehr als ${MAX_STEPS} Mails auf einmal. Teile es auf.`);
+  }
   const records: BatchResult["records"] = [];
   for (const { ref } of draft.writes()) {
     const data = await draft.get(ref);

@@ -282,6 +282,16 @@ function shownVariant({ label, pricingModel, unitPrice }: FieldData): string | n
   return `${name}${price.default.toFixed(2)}${PRICE_UNITS[String(pricingModel)] ?? ""}${member}`;
 }
 
+/** How somebody last tried to pay an open visit. */
+function lastAttempt(data: FieldData): { via: string; at: Timestamp } | null {
+  const of = (via: string, attempts: unknown) =>
+    Object.values((attempts ?? {}) as Record<string, { createdAt?: unknown }>).flatMap(
+      ({ createdAt: at }) => (at instanceof Timestamp ? [{ via, at }] : [])
+    );
+  const all = [...of("terminal", data.terminalAttempts), ...of("online", data.webAttempts)];
+  return all.sort((a, b) => b.at.toMillis() - a.at.toMillis())[0] ?? null;
+}
+
 const reference = (data: FieldData) =>
   typeof data.referenceNumber === "number"
     ? formatBillReference(data as unknown as BillReferenceFields)
@@ -364,6 +374,11 @@ export const COLLECTIONS: Readonly<Record<CollectionName, CollectionSpec>> = {
       cancellationReason: hidden("Stornogrund"),
       correctionReason: hidden("Korrekturgrund"),
       emailSentAt: date("Mail gesendet am", EXTRA),
+      emailSkippedReason: text("Keine Mail, weil", {
+        ...EXTRA,
+        values: { "no-recipient": "keine Adresse" },
+      }),
+      mailRequestedAt: date("Mail nochmals verlangt am", EXTRA),
       walleeReceiptText: hidden("Zahlungsbeleg"),
     },
     omitted: [
@@ -374,7 +389,6 @@ export const COLLECTIONS: Readonly<Record<CollectionName, CollectionSpec>> = {
       "currency",
       "storagePath",
       "pdfGeneratedAt",
-      "emailSkippedReason",
       "paymentMethodConfirmationTime",
       "paymentMethodConfirmationSource",
       "walleeTransactionId",
@@ -397,6 +411,24 @@ export const COLLECTIONS: Readonly<Record<CollectionName, CollectionSpec>> = {
       "persons lists everyone on the visit.",
     label: "Besuche",
     fields: {
+      ...synthetic({
+        // Only while it is open: closing it drops the attempts.
+        payment_tried_at: {
+          kind: "derived",
+          type: "date",
+          label: "Zahlung zuletzt versucht",
+          extra: true,
+          compute: (data) => lastAttempt(data)?.at,
+        },
+        payment_tried_with: {
+          kind: "derived",
+          type: "text",
+          label: "Zahlung versucht über",
+          extra: true,
+          values: { terminal: "Zahlterminal", online: "Online" },
+          compute: (data) => lastAttempt(data)?.via,
+        },
+      }),
       status: text("Status", {
         values: {
           open: "offen",
@@ -501,8 +533,31 @@ export const COLLECTIONS: Readonly<Record<CollectionName, CollectionSpec>> = {
         ...EXTRA,
         values: { nfc: "Badge", manual: "von Hand", qr: "QR-Code" },
       }),
+      formInputs: {
+        kind: "map",
+        list: true,
+        extra: true,
+        label: "Eingetippt",
+        fields: {
+          quantity: number("Menge"),
+          // Visitors' browsers write it: anything else could be any text.
+          unit: text("Einheit", {
+            values: {
+              cm: "cm",
+              g: "g",
+              min: "Min.",
+              h: "Std.",
+              "Stk.": "Stk.",
+              Stk: "Stk.",
+              ml: "ml",
+              layers: "Layer",
+            },
+          }),
+        },
+      },
     },
-    omitted: ["variantId", "formInputs", "tokenId", "badgeSdmCounter"],
+    // A visitor's browser writes the variant, too.
+    omitted: ["variantId", "tokenId", "badgeSdmCounter"],
     title: named("Position", "description"),
     readLimit: DEFAULT_READ_LIMIT,
   },

@@ -15,6 +15,7 @@ import {
 } from "../query/fields";
 import { isEmpty, isPlainMap } from "../query/read";
 import { rawText, visible, type AccessCheck } from "../query/render";
+import { OPERATIONS } from "./operations";
 import { isCopy, wholeRecord, type Data, type RecordWrite } from "./draft";
 import type { Phrase } from "./phrase";
 import type { PlannedItem } from "./run";
@@ -118,7 +119,7 @@ const isSwitchedOff = ({ kind, fields }: RecordWrite) =>
   fields.some(({ path, after }) => path.join() === "active" && after === false);
 
 /** Of a planned item, or of a stored one, which knows less. */
-export type ShownItem = Pick<PlannedItem, "index" | "label" | "writes" | "effects"> &
+export type ShownItem = Pick<PlannedItem, "index" | "op" | "label" | "writes" | "effects"> &
   Partial<PlannedItem>;
 
 const GONE = "(nicht mehr vorhanden)";
@@ -150,6 +151,7 @@ export async function itemsForPage(
         effects: item.effects.map(sentence),
         problem: item.problem ? sentence(item.problem) : null,
         preview: item.preview ?? null,
+        ...(OPERATIONS[item.op].recordsAreDetails ? { recordsAreDetails: true as const } : {}),
       })),
       problems: problems.map(sentence),
     };

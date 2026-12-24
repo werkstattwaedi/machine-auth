@@ -57,6 +57,8 @@ export interface BillEntity {
   // manually to re-arm the send (e.g. after adding an e-mail to a child
   // account).
   emailSkippedReason?: "no-recipient" | null;
+  // When an admin last had the mail sent (again) through Claude (ADR-0057).
+  mailRequestedAt?: Timestamp | null;
   // The "I'll pay this" ack (BillAckSource). Server-only, written when the
   // bill is minted — by the close (source: "user"), a Wallee-confirmed
   // payment ("terminal", "online") or the server itself ("auto"). The email

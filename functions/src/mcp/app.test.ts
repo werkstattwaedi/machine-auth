@@ -106,10 +106,7 @@ describe("MCP protocol", () => {
     ["the older handshake", "legacy", "2025-11-25"],
   ] as const) {
     it(`speaks ${name}`, async () => {
-      const client = new Client(
-        { name: "test", version: "1" },
-        { versionNegotiation: { mode } }
-      );
+      const client = new Client({ name: "test", version: "1" }, { versionNegotiation: { mode } });
       await client.connect(new StreamableHTTPClientTransport(url));
       expect(client.getServerVersion()?.name).to.equal("oww-werkstatt");
       const icons = client.getServerVersion()?.icons?.map((icon) => icon.src);

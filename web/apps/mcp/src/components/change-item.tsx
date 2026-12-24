@@ -31,7 +31,8 @@ export function ChangeItem({
   disabled: boolean
 }) {
   const id = useId()
-  const names = namesOfRecords(item.records)
+  const details = item.recordsAreDetails && item.records.length > 0
+  const names = details ? "" : namesOfRecords(item.records)
   const heading = (
     <>
       <span className="text-muted-foreground">{item.label}</span>
@@ -59,8 +60,16 @@ export function ChangeItem({
         </h2>
         <div className={cn("grid gap-6", item.preview && "lg:grid-cols-2")}>
           <div className="min-w-0 space-y-4">
-            <ChangeRecords records={item.records} />
+            {!details && <ChangeRecords records={item.records} />}
             <ChangeEffects effects={item.effects} problem={item.problem} />
+            {details && (
+              <details className="text-sm">
+                <summary className="cursor-pointer text-muted-foreground">Einzelheiten</summary>
+                <div className="mt-2 space-y-4">
+                  <ChangeRecords records={item.records} />
+                </div>
+              </details>
+            )}
           </div>
           {item.preview && <Preview preview={item.preview} />}
         </div>
