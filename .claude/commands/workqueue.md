@@ -852,15 +852,14 @@ checked out.
 
 ## Goal
 
-Behave exactly like you would in an interactive `/code-review` session:
-fix everything reasonable inline, flag what's beyond "trivial" for the
+Review as if you sat next to the user: fix everything reasonable inline, flag what's beyond "trivial" for the
 human. Your fixes land as a single separate commit on top of the base
 PR commits, so the human can revert with `git revert <sha>` if you
 overreached. The orchestrator re-runs the cheap test suite before
 pushing; if it goes red, your fixes are dropped and only the findings
 are posted.
 
-## Auto-fix scope (your judgement — same as interactive `/code-review`)
+## Auto-fix scope (your judgement)
 
 You SHOULD edit and stage a fix whenever the change is "trivial" by the
 same bar you'd use sitting next to the user: typos, dead code, obvious
