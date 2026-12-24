@@ -409,6 +409,29 @@ describe("MCP changes (integration)", function () {
     );
     expect(data.operations[0].effects.join()).to.not.contain("Wechselt");
 
+    // Two operations on one greeting: neither may show what is true only in between.
+    const twice = await propose(
+      [
+        { op: "set_greeting", greeting: of.Samstag, when: { weekday: [7] }, active: false },
+        {
+          op: "set_greeting",
+          greeting: of.Samstag,
+          active: true,
+          texts: [{ title: "Hoi zäme!", line: "" }],
+        },
+        { op: "set_greeting", greeting: of.Alltag, active: false },
+        { op: "remove_greeting", greeting: of.Alltag },
+      ],
+      session
+    );
+    const effects = twice.data.operations.map((o: Args) => ((o.effects ?? []) as string[]).join());
+    expect(effects.join()).to.not.contain("ausgeschaltet");
+    expect(effects[1]).to.contain("bisher");
+    expect(effects[2]).to.equal("");
+    const shown = await load(twice.data.change);
+    expect(JSON.stringify(shown.items[0].preview)).to.contain("Hoi zäme!");
+    expect(shown.items[2].preview ?? null).to.equal(null);
+
     // The picture is what they saw, though the greeting's own record is the same.
     const pictures = await handles("greeting_illustrations", session);
     const other = await propose(

@@ -210,13 +210,17 @@ const setGreeting = operation({
     ctx.draft.put(ref, { ...rule });
 
     return async () => {
+      // The whole change, not this operation: a later one may be about it, too.
+      const [stored, final] = [await ctx.draft.before(ref), await ctx.draft.get(ref)];
+      if (!final) return { effects: [] };
+      const rule = content(final) as unknown as GreetingRule;
       const shows = describeGreetingWhen(rule.when);
-      const changed = existing && !sameValue(before.when, rule.when);
+      const changed = stored && !sameValue(stored.when, rule.when);
       const shown = await pictureOf(ctx.draft, rule);
       return {
         effects: [
           changed
-            ? say`Erscheint: ${shows} (bisher: ${describeGreetingWhen(before.when)}).`
+            ? say`Erscheint: ${shows} (bisher: ${describeGreetingWhen(stored.when)}).`
             : say`Erscheint: ${shows}.`,
           ...(rule.active
             ? neighbours(ref.id, rule, await ctx.draft.all(rules()))
