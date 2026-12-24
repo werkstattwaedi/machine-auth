@@ -29,7 +29,8 @@ only says what to do with them in a review.
   change (`shared/src/email-contract.ts`), a `defineString`/`defineSecret` that
   is required from now on, a console switch — comes with a
   `docs/deploy/YYYY-MM-DD-<slug>.md` step file (header `phase:`, prose that says
-  how to check it worked). Flag a `Deploy: none` that hides one. A step migrates
+  how to check it worked). Flag a missing step file, or a `Deploy: none` (planned or in the PR
+  description) that hides one. A step migrates
   a running environment; if a fresh installation needs the same thing,
   `docs/deployment-checklist.md` must say so in the same PR. The BigQuery schema
   and the standard order functions → rules → hosting are not steps.

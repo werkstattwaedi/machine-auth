@@ -7,8 +7,8 @@
 // the deploy script can read. Only additions matter: a step runs when its
 // file is added (deploy-steps.ts), so a PR that edits or deletes one names
 // nothing. Whether `none` is honest — and whether the checklist got its
-// fresh-install half — is the reviewer's job (the code-reviewer agent
-// asks); this only keeps the line present and consistent, so it can be a
+// fresh-install half — is the reviewer's job (REVIEW.md
+// asks it); this only keeps the line present and consistent, so it can be a
 // required check.
 //
 // CLI (CI): PR_BODY, PR_AUTHOR and PR_FILES (one JSON object per line,

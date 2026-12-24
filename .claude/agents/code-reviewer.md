@@ -28,7 +28,7 @@ Spawn experts with: `Task(subagent_type="<expert>", prompt="Review for <domain>.
 
 ## Your Checks
 
-- Everything in the root [`REVIEW.md`](../../REVIEW.md): read it first, bugs before style
+- Everything in the root [`REVIEW.md`](../../REVIEW.md): read it first, bugs before style. The compilation and style checks below apply in addition, despite its reporting rules
 - If a plan file exists (`.claude/plan.md`), compare changes against the plan and flag deviations
 - Compilation (use `./pw build` from CLAUDE.md)
 - Style (Google C++ for firmware, TS conventions for functions)

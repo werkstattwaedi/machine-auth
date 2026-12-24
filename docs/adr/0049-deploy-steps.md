@@ -111,7 +111,7 @@ script hands the pending ones to an agent.**
    ADR-0047): the files it names are exactly the step files the PR adds,
    and their headers parse. A PR that edits or deletes a step file names
    nothing, because nothing will run. Whether `none` is honest is the
-   reviewer's call; the `code-reviewer` agent asks it.
+   reviewer's call; `REVIEW.md` asks it.
 
 7. **The idempotent step runs every time, without a file.** `deploy.sh`
    runs `scripts/deploy/setup-bigquery.ts` before every functions deploy. It is
