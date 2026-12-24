@@ -120,3 +120,6 @@ functions/test/unit/*-snapshots/*-actual.png
 # Workqueue review captures (scripts/wq-capture.sh): throwaway specs + output
 web/apps/*/e2e/**/*.capture.ts
 .wq-capture/
+
+# Ephemeral domain verification dossiers (scripts/run-billing-dossier.ts)
+.dossier/
