@@ -44,7 +44,7 @@ export async function revokeGrant(
 
   const c = mcpCollections(db);
   const refs = await refsWhere(
-    [c.sessions, c.tokens, c.authCodes, c.queries, c.pages] as CollectionReference<never>[],
+    [c.sessions, c.tokens, c.authCodes, c.queries, c.pages, c.changes] as CollectionReference<never>[],
     "grantRef",
     grantRef
   );
@@ -74,6 +74,7 @@ export async function mcpDocsOfUser(
       c.authCodes,
       c.queries,
       c.pages,
+      c.changes,
     ] as CollectionReference<never>[],
     "userId",
     userRef

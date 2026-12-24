@@ -9,24 +9,19 @@
  */
 
 import {
-  DEFAULT_GREETING_TINT,
-  GREETING_LAYOUTS,
   MAX_GREETING_DAY_NUMBER,
   builtInGreeting,
-  fillGreeting,
-  fillGreetingIllustration,
   matchingGreetingRules,
   pickGreeting,
   workshopHour,
   type GreetingContext,
   type GreetingIllustration,
-  type GreetingLayoutId,
   type GreetingRuleWithId,
   type GreetingSituation,
-  type GreetingText,
   type GreetingWeather,
   type KioskGreeting,
 } from "@oww/shared"
+import { toKioskGreeting } from "@modules/lib/kiosk-greeting"
 
 /** Same numbers as the kiosk server: `NEWCOMER_DAYS`, `TOP_WORKSHOP_MIN_DAYS`. */
 const NEWCOMER_DAYS = 5
@@ -164,40 +159,5 @@ export function previewGreeting(
     winner,
     // The winner always has the first rank, so moving it up keeps the order.
     matching: winner ? [winner, ...matching.filter((r) => r.id !== winner.id)] : matching,
-  }
-}
-
-/** Texts and picture filled in, as the kiosk gets them. */
-export function toKioskGreeting({
-  layout,
-  text,
-  illustration,
-  name,
-  n,
-  howto,
-  countdownSeconds,
-}: {
-  layout: GreetingLayoutId
-  /** With the stored placeholders. */
-  text: GreetingText
-  illustration: GreetingIllustration | undefined
-  name: string
-  n: number
-} & Pick<KioskGreeting, "howto" | "countdownSeconds">): KioskGreeting {
-  const values = { name, n }
-  return {
-    layout,
-    title: fillGreeting(text.title, values),
-    line: fillGreeting(text.line, values),
-    tiles: GREETING_LAYOUTS[layout].tiles
-      ? (text.tiles ?? []).map((tile) => ({
-          heading: fillGreeting(tile.heading, values),
-          text: fillGreeting(tile.text, values),
-        }))
-      : null,
-    illustrationSvg: illustration ? fillGreetingIllustration(illustration.svg, values) : null,
-    tint: illustration?.tint ?? DEFAULT_GREETING_TINT,
-    howto,
-    countdownSeconds,
   }
 }

@@ -43,10 +43,13 @@ test.describe("Claude, from connecting to disconnecting", () => {
     // --- What Claude can ask
     expect(await claude.toolNames()).toEqual([
       "ask_for_person",
+      "describe_changes",
       "describe_data",
+      "get_change",
       "get_person_query",
       "get_selection",
       "overdue_bills",
+      "propose_changes",
       "query_data",
       "save_page",
       "search_catalog",

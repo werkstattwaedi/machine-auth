@@ -40,6 +40,9 @@ import {
   type BillDocumentType,
   type BillStatusFields,
   type PermissionGrant,
+  GREETING_LAYOUTS,
+  GREETING_SITUATION_LABELS,
+  GREETING_WEATHER_LABELS,
 } from "@oww/shared";
 import { formatBillReference, type BillReferenceFields } from "../../invoice/types";
 import { formatFullName } from "../../util/username-utils";
@@ -65,7 +68,9 @@ export type CollectionName =
   | "machine_reports"
   | "permission"
   | "catalog"
-  | "price_lists";
+  | "price_lists"
+  | "greeting_rules"
+  | "greeting_illustrations";
 
 export type ScalarType = "text" | "number" | "flag" | "date";
 
@@ -710,6 +715,92 @@ export const COLLECTIONS: Readonly<Record<CollectionName, CollectionSpec>> = {
     },
     omitted: ["modifiedBy", "modifiedAt"],
     title: named("Preisliste"),
+    readLimit: DEFAULT_READ_LIMIT,
+  },
+
+  greeting_rules: {
+    capability: "greetings.read",
+    description:
+      "Greetings of the badge kiosk: `when` they show, and their texts. Of the matching ones the " +
+      "lowest rank wins. Change them with propose_changes.",
+    label: "Grüsse",
+    fields: {
+      name: text("Name"),
+      active: flag("Aktiv"),
+      rank: number("Vorrang"),
+      weight: number("Häufigkeit"),
+      layout: text("Layout", {
+        values: Object.fromEntries(
+          Object.entries(GREETING_LAYOUTS).map(([id, layout]) => [id, layout.label])
+        ),
+      }),
+      when: {
+        kind: "map",
+        label: "Wann",
+        fields: {
+          situation: text("Anlass", { values: GREETING_SITUATION_LABELS }),
+          dayNumber: number("Besuchstag", LIST),
+          date: {
+            kind: "map",
+            label: "Datum",
+            fields: {
+              kind: text("Art", {
+                values: { day: "Tag", range: "Zeitraum", nthWeekday: "Wochentag im Monat" },
+              }),
+              day: text("Tag"),
+              from: text("von"),
+              to: text("bis"),
+              nth: number("wievielter"),
+              weekday: number("Wochentag"),
+              month: number("Monat"),
+            },
+          },
+          weekday: number("Wochentag (1 = Montag)", LIST),
+          hour: {
+            kind: "map",
+            label: "Uhrzeit",
+            fields: { from: number("von"), to: number("bis") },
+          },
+          weather: text("Wetter", { values: GREETING_WEATHER_LABELS }),
+          topWorkshop: text("Werkstatt", { values: WORKSHOP_LABELS }),
+        },
+      },
+      texts: {
+        kind: "map",
+        list: true,
+        label: "Texte",
+        fields: {
+          title: text("Titel"),
+          line: text("Zeile"),
+          tiles: {
+            kind: "map",
+            list: true,
+            label: "Felder",
+            fields: { heading: text("Titel"), text: text("Text") },
+          },
+        },
+      },
+      illustration: { kind: "id", to: "greeting_illustrations", label: "Bild" },
+      modifiedAt: date("Geändert am", EXTRA),
+    },
+    omitted: ["modifiedBy"],
+    title: named("Gruss"),
+    readLimit: DEFAULT_READ_LIMIT,
+  },
+
+  greeting_illustrations: {
+    capability: "greetings.read",
+    description:
+      "Pictures of the greetings. svg is up to 100 KB long, so ask for it for one picture only.",
+    label: "Bilder der Grüsse",
+    fields: {
+      name: text("Name"),
+      tint: text("Wandfarbe"),
+      svg: text("Zeichnung", EXTRA),
+      modifiedAt: date("Geändert am", EXTRA),
+    },
+    omitted: ["modifiedBy"],
+    title: named("Bild"),
     readLimit: DEFAULT_READ_LIMIT,
   },
 };

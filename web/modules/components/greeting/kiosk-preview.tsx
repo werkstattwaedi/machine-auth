@@ -3,9 +3,9 @@
 
 import type { KioskGreeting } from "@oww/shared"
 import { ChevronDown } from "lucide-react"
-import { GreetingButtonsPreview } from "@modules/components/greeting/greeting-buttons"
-import { GreetingStage } from "@modules/components/greeting/greeting-stage"
-import { ScaledStage } from "@modules/components/greeting/scaled-stage"
+import { GreetingButtonsPreview } from "./greeting-buttons"
+import { GreetingStage } from "./greeting-stage"
+import { ScaledStage } from "./scaled-stage"
 import { Avatar } from "@modules/components/ui/avatar"
 
 /** The greeting exactly as the kiosk shows it, shrunk to the column. */

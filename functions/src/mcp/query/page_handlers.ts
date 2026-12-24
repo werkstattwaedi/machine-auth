@@ -10,7 +10,7 @@ import { getFirestore, Timestamp } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/v2/https";
 import { MCP_PAGE_LIMITS, type McpQueryPage } from "@oww/shared";
 import {
-  CAPABILITIES,
+  READ_CAPABILITIES,
   pageError,
   requirePageAccount,
   requirePageCapability,
@@ -122,7 +122,7 @@ export const mcpQueryHandlers: McpHandlers<McpQueryMethod> = {
     if (!own) {
       // Claude may have typed anything it read into the page, so the queries
       // alone don't say what somebody else needs to be allowed to see.
-      for (const capability of CAPABILITIES) check(capability, []);
+      for (const capability of READ_CAPABILITIES) check(capability, []);
     }
     let content;
     try {

@@ -13,6 +13,8 @@ import {
   type GreetingText,
 } from "@oww/shared"
 import { Copy, Ellipsis, Loader2, Play, Plus, Trash2 } from "lucide-react"
+import { KioskPreview } from "@modules/components/greeting/kiosk-preview"
+import { toKioskGreeting } from "@modules/lib/kiosk-greeting"
 import { ConfirmDialog } from "@modules/components/confirm-dialog"
 import { Button } from "@modules/components/ui/button"
 import {
@@ -41,7 +43,6 @@ import {
   withLayout,
   type RuleDraft,
 } from "@/lib/greeting-draft"
-import { toKioskGreeting } from "@/lib/greeting-preview"
 import { useMounted } from "@/lib/use-mounted"
 import { useStoredDraft } from "@/lib/use-stored-draft"
 import { ChoiceSelect } from "./choice-select"
@@ -51,7 +52,6 @@ import { useEditorName } from "./use-editor-name"
 import { useGreetingContent, type StoredRule } from "./use-greeting-content"
 import { GreetingThumb } from "./greeting-thumb"
 import { usePlayOnHover } from "./use-play-on-hover"
-import { KioskPreview } from "./kiosk-preview"
 import { LayoutPicker } from "./layout-picker"
 import { PictureChooser } from "./picture-chooser"
 import { Section } from "./section"

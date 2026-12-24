@@ -22,7 +22,7 @@ import { useGreetingContent, type StoredRule } from "@/components/greeting/use-g
 import { GreetingThumb } from "@/components/greeting/greeting-thumb"
 import { usePlayOnHover } from "@/components/greeting/use-play-on-hover"
 import { GreetingsPage } from "@/components/greeting/greetings-page"
-import { KioskPreview } from "@/components/greeting/kiosk-preview"
+import { KioskPreview } from "@modules/components/greeting/kiosk-preview"
 import { Section } from "@/components/greeting/section"
 import { SAMPLE_NAME, sampleNumber } from "@/lib/greeting-draft"
 import {

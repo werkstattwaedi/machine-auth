@@ -4,16 +4,14 @@
 
 **Date:** 2026-12-22
 
-**Applies to:** issue #896. Built so far is the read-only part: sign-in,
-connected apps, queries, "the person fills in names", and pages written by
-Claude with their sandbox and the selection sent back
+**Applies to:** issue #896. Built are sign-in, connected apps, queries, "the
+person fills in names", pages written by Claude with their sandbox and the
+selection sent back, and changes, whose operations are described in
+[ADR-0057](0057-changes-through-the-mcp-server.md)
 (`functions/src/mcp/`, `shared/src/mcp.ts`, the web app `web/apps/mcp/`,
 Hosting target `mcp`, `functions/src/privacy/subject_data_map.ts`,
 [`docs/data-protection.md`](../data-protection.md)). It is off until
-`web.mcpOrigin` is set, and the staging checks below are still open. Not built:
-proposing, applying and undoing changes, which will touch the admin handlers
-behind the grouped callables ([ADR-0028](0028-grouped-callable-dispatchers.md))
-and `functions/src/audit/`.
+`web.mcpOrigin` is set, and the staging checks below are still open.
 
 ## Context
 
@@ -222,20 +220,18 @@ We can offer a chart library of our own later.
 
 **Claude prepares changes; a person applies them in the app.** A write tool
 only stores a proposed change and returns a link. No MCP tool can apply one.
+How that works is decided in
+[ADR-0057](0057-changes-through-the-mcp-server.md). What must stay true:
 
-- Claude may write a page that presents the change, such as the new greetings
-  as the kiosk would show them. It runs in the sandbox like any other page.
-- The number of changes, the list with before and after, and the *Apply*
-  button are ours and sit outside the frame. A page by Claude could say
-  something else than what would be applied, even by an honest mistake.
+- The list with before and after and the button that applies it are ours. A page
+  by Claude could say something else than what would be applied, even by an
+  honest mistake.
 - Applying needs the signed-in person's own right to make the change, checked
-  at that moment. It is refused if the data has changed since the proposal,
-  and it runs through the same validation as the admin app.
-- One click applies the whole batch. The batch can be undone on the same page
-  as long as nobody has edited the items after it.
+  at that moment, and is refused if the outcome is no longer what the page
+  showed.
+- One click applies the whole batch, and one undoes it, as long as nobody has
+  edited the same fields after it.
 - The audit log shows the person who applied it and that Claude prepared it.
-  Deletions record no actor today; that is fixed before a proposal can
-  contain one.
 - A proposal stores real references, not handles: undo has to work after the
   session's key is gone.
 - A proposal nobody applied expires with its query session. An applied one

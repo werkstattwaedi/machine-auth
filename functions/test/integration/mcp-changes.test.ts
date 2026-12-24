@@ -1,0 +1,454 @@
+// Copyright Offene Werkstatt Wädenswil
+// SPDX-License-Identifier: MIT
+
+/**
+ * Changes that Claude proposes and a person applies (ADR-0057), with the
+ * greetings as the first area: through the MCP client and the callables.
+ */
+
+import { expect } from "chai";
+import express from "express";
+import type { Server } from "http";
+import type { AddressInfo } from "net";
+import { getAuth } from "firebase-admin/auth";
+import { getFirestore, Timestamp, type Firestore } from "firebase-admin/firestore";
+import type { CallableRequest } from "firebase-functions/v2/https";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import type { McpChange } from "@oww/shared";
+import {
+  clearFirestore,
+  createGoogleUser,
+  GOOGLE_TOKEN,
+  setupEmulator,
+  teardownEmulator,
+} from "../emulator-helper";
+import { mcpDocsOfUser, revokeGrant } from "../../src/mcp/cleanup";
+import { mcpChangeHandlers } from "../../src/mcp/change/page_handlers";
+import { mcpCollections } from "../../src/mcp/entities";
+
+const ORIGIN = "https://mcp.example.test";
+const DAY = 86_400_000;
+const SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 240"><path d="M0 0h9v9z"/></svg>';
+
+type Args = Record<string, unknown>;
+
+describe("MCP changes (integration)", function () {
+  this.timeout(30000);
+  let db: Firestore;
+  let server: Server;
+  let client: Client;
+
+  before(async () => {
+    await setupEmulator();
+    db = getFirestore();
+    const { serveMcp } = await import("../../src/mcp/server.js");
+    const app = express();
+    app.use(express.json({ limit: "1mb" }));
+    app.all("/mcp", (req, res, next) => {
+      serveMcp(req, res, {
+        principal: { uid: "admin1", clientId: "c", grantId: "grant1", scopes: ["read"] },
+        config: { origin: ORIGIN, resource: `${ORIGIN}/mcp` },
+      }).catch(next);
+    });
+    await new Promise<void>((resolve) => {
+      server = app.listen(0, "127.0.0.1", resolve);
+    });
+  });
+  after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+    await teardownEmulator();
+  });
+
+  const rule = (name: string, data: Args = {}) => ({
+    name,
+    when: {},
+    rank: 7,
+    layout: "standard",
+    illustration: null,
+    texts: [{ title: "Hoi {name}!", line: "" }],
+    active: true,
+    modifiedBy: "seed",
+    modifiedAt: Timestamp.now(),
+    ...data,
+  });
+
+  beforeEach(async () => {
+    await clearFirestore();
+    const { users } = await getAuth().listUsers();
+    await getAuth().deleteUsers(users.map((u) => u.uid));
+    for (const [uid, firstName, roles] of [
+      ["admin1", "Ada", ["admin"]],
+      ["admin2", "Otto", ["admin"]],
+      ["member1", "Erika", []],
+    ] as const) {
+      await db.doc(`users/${uid}`).set({
+        firstName,
+        lastName: "Muster",
+        email: `${uid}@example.com`,
+        permissions: {},
+        roles,
+        created: Timestamp.now(),
+      });
+      await createGoogleUser(uid);
+    }
+    await mcpCollections(db)
+      .grants.doc("grant1")
+      .set({
+        userId: db.doc("users/admin1"),
+        clientId: "c",
+        redirectHost: "claude.ai",
+        scopes: ["read"],
+        resource: `${ORIGIN}/mcp`,
+        created: Timestamp.now(),
+        lastUsedAt: null,
+        revokedAt: null,
+        expiresAt: Timestamp.fromMillis(Date.now() + 30 * DAY),
+      });
+    await db.doc("greeting_rules/saturday").set(rule("Samstag", { when: { weekday: [6] } }));
+    await db.doc("greeting_rules/daily").set(rule("Alltag", { illustration: "saw" }));
+    await db.doc("greeting_illustrations/saw").set({ name: "Säge", tint: "#aabbcc", svg: SVG });
+    client = new Client({ name: "test", version: "1" });
+    const { port } = server.address() as AddressInfo;
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`))
+    );
+  });
+  afterEach(() => client.close());
+
+  async function call(name: string, args: Args = {}) {
+    const result = (await client.callTool({ name, arguments: args })) as {
+      content: { text: string }[];
+      isError?: boolean;
+    };
+    const { text } = result.content[0];
+    let data: any = null;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      // A plain message.
+    }
+    return { text, data, isError: result.isError === true };
+  }
+
+  /** The handles by name, and the session they belong to. */
+  async function handles(collection: string, session?: string) {
+    const { data } = await call("query_data", { session, collection, fields: ["name"] });
+    return {
+      session: data.session as string,
+      of: Object.fromEntries(data.rows.map(([id, name]: string[]) => [name, id])),
+    };
+  }
+
+  async function propose(operations: Args[], session?: string) {
+    return call("propose_changes", { session, title: "Test", operations });
+  }
+
+  const request = (uid: string, data: unknown) =>
+    ({ data, auth: { uid, token: GOOGLE_TOKEN } }) as unknown as CallableRequest<any>;
+  const load = (changeId: string, skip: number[] = [], uid = "admin1") =>
+    mcpChangeHandlers.mcpGetChange(request(uid, { changeId, skip }));
+  const apply = (page: McpChange, skip: number[] = [], uid = "admin1") =>
+    mcpChangeHandlers.mcpApplyChange(
+      request(uid, { changeId: page.changeId, skip, fingerprint: page.fingerprint })
+    );
+  const undo = (changeId: string, uid = "admin1") =>
+    mcpChangeHandlers.mcpUndoChange(request(uid, { changeId }));
+  const greeting = async (id: string) => (await db.doc(`greeting_rules/${id}`).get()).data();
+  const version = async () => (await db.doc("config/greetingsVersion").get()).get("version");
+  const sentences = (parts: { text: string }[][]) =>
+    parts.map((p) => p.map((x) => x.text).join(""));
+
+  async function rejected(promise: Promise<unknown>): Promise<any> {
+    try {
+      await promise;
+    } catch (err) {
+      return err;
+    }
+    throw new Error("Should have been refused");
+  }
+
+  it("describes operations with their fields and the current settings", async () => {
+    const all = await call("describe_changes");
+    expect(all.data.greetings.operations).to.include("set_greeting");
+    const { data } = await call("describe_changes", { area: "greetings" });
+    expect(data.greetings.current.settings.weather).to.have.keys(
+      "rainMm",
+      "snowMaxC",
+      "heatC",
+      "frostC"
+    );
+    const set = data.greetings.operations.find((o: Args) => o.op === "set_greeting");
+    expect(set.fields.properties.when.properties).to.include.keys("weekday", "hour");
+  });
+
+  it("changes nothing until a person applies it, then all of it at once", async () => {
+    const { of, session } = await handles("greeting_rules");
+    const { data } = await propose(
+      [
+        { op: "set_greeting_picture", as: "sun", name: "Sonne", svg: SVG },
+        { op: "set_greeting", greeting: of.Samstag, rank: 6, picture: { new: "sun" } },
+        {
+          op: "set_greeting",
+          name: "Abend",
+          when: { hour: { from: 18, to: 22 } },
+          texts: [{ title: "Guete Abig!", line: "" }],
+        },
+      ],
+      session
+    );
+    expect(data.status).to.equal("proposed");
+    expect(data.operations[1].records).to.deep.equal([of.Samstag]);
+    // What one learns by proposing, with handles in place of records.
+    expect(data.operations[1].effects.join()).to.contain("Samstag").and.to.contain(of.Alltag);
+    expect((await greeting("saturday"))!.rank).to.equal(7);
+    expect(await version()).to.equal(undefined);
+
+    const page = await load(data.change);
+    expect(page.applicable).to.equal(true);
+    expect(page.items[1].records).to.deep.equal([
+      {
+        title: "Samstag",
+        kind: "update",
+        rows: [
+          { label: "Vorrang", before: "7", after: "6" },
+          { label: "Bild", before: null, after: "Sonne" },
+        ],
+      },
+    ]);
+    expect(page.items[1].needs).to.deep.equal([0]);
+    expect(page.items[1].preview).to.include({ kind: "greeting" });
+    expect((await call("get_change", { change: data.change })).data.status).to.equal("proposed");
+
+    const applied = await apply(page);
+    expect(applied).to.include({ status: "applied", appliedBy: "Ada Muster" });
+    expect(applied.items.map((i) => i.records[0].title)).to.deep.equal([
+      "Sonne",
+      "Samstag",
+      "Abend",
+    ]);
+    const saturday = (await greeting("saturday"))!;
+    expect(saturday).to.include({ rank: 6, modifiedBy: "admin1" });
+    expect(
+      (await db.doc(`greeting_illustrations/${saturday.illustration}`).get()).get("name")
+    ).to.equal("Sonne");
+    expect(await version()).to.equal(1);
+
+    const after = await call("get_change", { change: data.change });
+    expect(after.data.status).to.equal("applied");
+    expect(after.data.operations.map((o: Args) => o.operation)).to.deep.equal([0, 1, 2]);
+    const log = await db.collection("audit_log").where("collection", "==", "mcpChanges").get();
+    expect(log.docs[0].data()).to.deep.include({ actorUid: "admin1", docId: data.change });
+    expect(log.docs[0].get("after.preparedBy")).to.equal("Claude");
+    expect((await rejected(apply(page))).code).to.equal("failed-precondition");
+  });
+
+  it("leaves out what is not selected, and what builds on it", async () => {
+    const { of, session } = await handles("greeting_rules");
+    const { data } = await propose(
+      [
+        { op: "set_greeting_picture", as: "sun", name: "Sonne", svg: SVG },
+        { op: "set_greeting", greeting: of.Samstag, picture: { new: "sun" } },
+        { op: "set_greeting", greeting: of.Alltag, active: false },
+      ],
+      session
+    );
+    const page = await load(data.change, [0]);
+    expect(page.items.map((i) => i.selected)).to.deep.equal([false, false, true]);
+    expect(page.applicable).to.equal(true);
+    // Shown with everything, applied with less: that is not what was shown.
+    const outdated = await apply(await load(data.change), [0]);
+    expect(outdated).to.include({ outdated: true, status: "proposed" });
+
+    const applied = await apply(page, [0]);
+    expect(applied.items.map((i) => i.index)).to.deep.equal([2]);
+    expect((await greeting("saturday"))!.illustration).to.equal(null);
+    expect((await greeting("daily"))!.active).to.equal(false);
+    expect((await db.collection("greeting_illustrations").get()).size).to.equal(1);
+
+    const none = (await propose([{ op: "set_greeting", greeting: of.Samstag, rank: 5 }], session))
+      .data;
+    expect((await load(none.change, [0])).applicable).to.equal(false);
+  });
+
+  it("asks again if the result is no longer the one that was shown", async () => {
+    const { of, session } = await handles("greeting_rules");
+    const { data } = await propose(
+      [{ op: "set_greeting", greeting: of.Samstag, rank: 6 }],
+      session
+    );
+    const page = await load(data.change);
+    await db.doc("greeting_rules/saturday").update({ rank: 5 });
+    const again = await apply(page);
+    expect(again.outdated).to.equal(true);
+    expect(again.items[0].records[0].rows[0].before).to.equal("5");
+    expect((await greeting("saturday"))!.rank).to.equal(5);
+    expect((await apply(again)).status).to.equal("applied");
+
+    const next = (await propose([{ op: "remove_greeting", greeting: of.Samstag }], session)).data;
+    const shown = await load(next.change);
+    await db.doc("greeting_rules/saturday").delete();
+    const gone = await apply(shown);
+    expect(gone.applicable).to.equal(false);
+    expect(sentences([gone.items[0].problem!])[0]).to.contain("nicht mehr");
+  });
+
+  it("undoes it, but not over a later edit of the same fields", async () => {
+    const { of, session } = await handles("greeting_rules");
+    const before = await greeting("daily");
+    const operations = [
+      { op: "set_greeting", greeting: of.Samstag, when: { weekday: [7] }, weight: 3 },
+      { op: "remove_greeting", greeting: of.Alltag },
+      { op: "set_greeting", name: "Neu", texts: [{ title: "Hoi!", line: "" }] },
+      { op: "set_greeting_settings", weather: { heatC: 28 } },
+    ];
+    const { data } = await propose(operations, session);
+    const page = await apply(await load(data.change));
+    expect(await greeting("daily")).to.equal(undefined);
+    expect((await db.doc("config/greetings").get()).get("weather.heatC")).to.equal(28);
+    // Shown from what is stored, so also with the name of the deleted one.
+    expect(page.items[1].records[0].title).to.equal("Alltag");
+
+    // Another field than those that were changed.
+    await db.doc("greeting_rules/saturday").update({ name: "Sonntag" });
+    // The connection's end takes the session, but not what undo needs.
+    await revokeGrant(db, mcpCollections(db).grants.doc("grant1"));
+    const undone = await undo(data.change, "admin2");
+    expect(undone).to.include({ status: "undone", undoneBy: "Otto Muster" });
+    const saturday = (await greeting("saturday"))!;
+    expect(saturday.when).to.deep.equal({ weekday: [6] });
+    expect(saturday).to.include({ name: "Sonntag", modifiedBy: "admin2" });
+    expect(saturday).to.not.have.property("weight");
+    const { modifiedBy: _b, modifiedAt: _a, ...content } = (await greeting("daily"))!;
+    expect(before).to.deep.include(content);
+    expect((await db.collection("greeting_rules").get()).size).to.equal(2);
+    expect((await db.doc("config/greetings").get()).exists).to.equal(false);
+    expect(await version()).to.equal(2);
+    expect((await rejected(undo(data.change))).code).to.equal("failed-precondition");
+  });
+
+  it("refuses an undo that would lose an edit or break a greeting", async () => {
+    const { of, session } = await handles("greeting_rules");
+    const one = (await propose([{ op: "set_greeting", greeting: of.Samstag, rank: 6 }], session))
+      .data;
+    await apply(await load(one.change));
+    await db.doc("greeting_rules/saturday").update({ rank: 4 });
+    const refused = await undo(one.change);
+    expect(refused.status).to.equal("applied");
+    expect(sentences(refused.problems)).to.deep.equal(["Samstag wurde seither geändert."]);
+    expect((await greeting("saturday"))!.rank).to.equal(4);
+
+    const two = (await propose([{ op: "set_greeting_picture", name: "Sonne", svg: SVG }], session))
+      .data;
+    await apply(await load(two.change));
+    const [sun] = (await db.collection("greeting_illustrations").where("name", "==", "Sonne").get())
+      .docs;
+    await db.doc("greeting_rules/saturday").update({ illustration: sun.id });
+    expect(sentences((await undo(two.change)).problems)[0]).to.contain("wird noch verwendet");
+    expect((await sun.ref.get()).exists).to.equal(true);
+  });
+
+  it("tells Claude what is wrong, per operation, and saves nothing", async () => {
+    const { of, session } = await handles("greeting_rules");
+    const pictures = await handles("greeting_illustrations", session);
+    const refused = await propose(
+      [
+        { op: "remove_greeting_picture", picture: pictures.of["Säge"] },
+        { op: "set_greeting", greeting: of.Samstag, texts: [{ title: "x".repeat(40), line: "" }] },
+        { op: "remove_greeting", greeting: pictures.of["Säge"] },
+        { op: "set_greeting", greeting: { new: "nothing" }, rank: 1 },
+      ],
+      session
+    );
+    expect(refused.isError).to.equal(true);
+    expect(refused.data.problems.map((p: Args) => p.operation)).to.deep.equal([0, 1, 2, 3]);
+    expect(refused.data.problems[0].problem).to.contain(of.Alltag);
+
+    // An earlier operation can free the picture.
+    const freed = await propose(
+      [
+        { op: "set_greeting", greeting: of.Alltag, picture: null },
+        { op: "remove_greeting_picture", picture: pictures.of["Säge"] },
+      ],
+      session
+    );
+    expect(freed.data.status).to.equal("proposed");
+
+    const same = await propose([{ op: "set_greeting", greeting: of.Samstag, rank: 7 }], session);
+    expect(same.isError).to.equal(true);
+    for (const operations of [
+      [{ op: "delete_everything" }],
+      [{ op: "set_greeting", greeting: of.Samstag, colour: "secret-value" }],
+      [{ op: "set_greeting", greeting: "greeting_rules/saturday", rank: 1 }],
+      [{ op: "set_greeting", greeting: { $ref: "greeting_rules/saturday" }, rank: 1 }],
+      [{ op: "set_greeting", greeting: of.Samstag, name: `x ${of.Alltag}` }],
+      [{ op: "set_greeting_picture", name: "x", svg: of.Alltag }],
+      [{ op: "set_greeting", greeting: of.Samstag, name: `hidden_${"x".repeat(30)}` }],
+      [
+        { op: "remove_greeting", as: "a", greeting: of.Samstag },
+        { op: "remove_greeting", as: "a", greeting: of.Alltag },
+      ],
+    ]) {
+      const result = await propose(operations, session);
+      expect(result.isError, JSON.stringify(operations)).to.equal(true);
+      expect(result.text).to.not.contain("secret-value");
+    }
+    expect((await mcpCollections(db).changes.get()).size).to.equal(1);
+  });
+
+  it("describes the outcome, not what a later operation undoes", async () => {
+    const { of, session } = await handles("greeting_rules");
+    const { data } = await propose(
+      [
+        { op: "set_greeting", name: "Neu", texts: [{ title: "Hoi!", line: "" }] },
+        { op: "remove_greeting", greeting: of.Samstag },
+        { op: "remove_greeting", greeting: of.Alltag },
+      ],
+      session
+    );
+    expect(data.operations[0].effects.join()).to.not.contain("Wechselt");
+
+    // The picture is what they saw, though the greeting's own record is the same.
+    const pictures = await handles("greeting_illustrations", session);
+    const other = await propose(
+      [{ op: "set_greeting", greeting: of.Samstag, picture: pictures.of["Säge"] }],
+      session
+    );
+    const page = await load(other.data.change);
+    await db.doc("greeting_illustrations/saw").update({ tint: "#000000" });
+    expect((await apply(page)).outdated).to.equal(true);
+  });
+
+  it("asks for the session if a handle doesn't belong to it", async () => {
+    const { of } = await handles("greeting_rules");
+    const result = await propose([{ op: "remove_greeting", greeting: of.Samstag }]);
+    expect(result.isError).to.equal(true);
+    expect(result.text).to.contain("Pass the session");
+  });
+
+  it("is not applied once its connection is revoked, whatever was left behind", async () => {
+    const { of, session } = await handles("greeting_rules");
+    const { data } = await propose([{ op: "remove_greeting", greeting: of.Samstag }], session);
+    const page = await load(data.change);
+    await mcpCollections(db).grants.doc("grant1").update({ revokedAt: Timestamp.now() });
+    expect((await rejected(apply(page))).details.reason).to.equal("expired");
+    expect((await rejected(load(data.change))).details.reason).to.equal("expired");
+  });
+
+  it("is for accounts that may make the change, and ends with its session", async () => {
+    const { of, session } = await handles("greeting_rules");
+    const { data } = await propose(
+      [{ op: "set_greeting", greeting: of.Samstag, rank: 6 }],
+      session
+    );
+    expect((await rejected(load(data.change, [], "member1"))).code).to.equal("permission-denied");
+    expect((await load(data.change, [], "admin2")).applicable).to.equal(true);
+    const own = await mcpDocsOfUser(db, db.doc("users/admin1"));
+    expect(own.map((ref) => ref.path)).to.include(`mcpChanges/${data.change}`);
+
+    const page = await load(data.change);
+    await revokeGrant(db, mcpCollections(db).grants.doc("grant1"));
+    expect((await rejected(apply(page))).details.reason).to.equal("expired");
+    expect((await greeting("saturday"))!.rank).to.equal(7);
+  });
+});

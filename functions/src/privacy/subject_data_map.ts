@@ -304,6 +304,14 @@ export const SUBJECT_DATA_MAP: SubjectDataEntry[] = [
       "value itself, encrypted, and is shown until the page expires, as is a name an admin typed into " +
       "the chat. Rows from the page's queries are read on opening and not stored.",
   },
+  {
+    collection: "mcpChanges",
+    piiFields: ["userId", "appliedBy, undoneBy", "title, operations (from Claude)", "applied (field values before and after)"],
+    legalBasis: "Legitimate interest (administration)",
+    retention: "TTL: with its query session; once applied, 30 days (expiresAt)",
+    erasure: "delete",
+    notes: "So far only greetings can be changed this way, which hold no personal data.",
+  },
   // Audited collections without personal data — listed so the coverage
   // test forces an explicit statement rather than an omission.
   {

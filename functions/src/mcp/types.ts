@@ -34,4 +34,5 @@ export type McpOauthMethod =
   | "mcpDenyAuthRequest"
   | "mcpListConnections"
   | "mcpDisconnect";
-export type McpQueryMethod = Exclude<McpMethod, McpOauthMethod>;
+export type McpChangeMethod = "mcpGetChange" | "mcpApplyChange" | "mcpUndoChange";
+export type McpQueryMethod = Exclude<McpMethod, McpOauthMethod | McpChangeMethod>;

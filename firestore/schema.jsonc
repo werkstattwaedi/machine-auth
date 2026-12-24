@@ -452,7 +452,8 @@
       "when": {
         "situation": "firstBadge | newBadge | membership | undefined",
         "dayNumber": ["number"], // Day number in the workshop, today included
-        "date": "{ kind: day, day: MM-DD } | { kind: range, from, to } | { kind: nthWeekday, nth, weekday, month }",
+        // day: day · range: from, to · nthWeekday: nth, weekday, month. Days are MM-DD.
+        "date": { "kind": "day | range | nthWeekday", "day": "string", "from": "string", "to": "string", "nth": "number", "weekday": "number", "month": "number" },
         "weekday": ["number"], // 1 = Monday … 7 = Sunday
         "hour": { "from": "number", "to": "number" }, // Full hours, `to` exclusive
         "weather": "rain | heat | snow | frost | undefined",
@@ -822,6 +823,33 @@
       "selection": "string[] | null", // handles the person sent to Claude last
       "created": "timestamp",
       "expiresAt": "timestamp"       // the session's
+    }
+  },
+  "mcpChanges": { // a change Claude proposes; applied and undone by a person on our page (ADR-0057)
+    "{changeId}": {
+      "userId": "DocumentReference", // /users/{userId} who had it prepared
+      "grantRef": "DocumentReference | null", // /mcpGrants/{grantId}; null once applied
+      "sessionRef": "DocumentReference", // /mcpSessions/{sessionId}
+      "title": "string",
+      "status": "proposed | applied | undone",
+      "operations": "string | null", // JSON, with real references; null once applied
+      "newIds": ["string"],          // id of the record each operation may create
+      "applied": [                   // null until then; without the unticked ones
+        {
+          "index": "number",
+          "op": "string",
+          "label": "string",
+          "effects": [{ "parts": ["string | DocumentReference"] }],
+          // Values from before and after, for undo; missing where the field is
+          "writes": [{ "ref": "DocumentReference", "kind": "create | update | delete", "fields": [{ "path": ["string"], "before": "any?", "after": "any?" }] }]
+        }
+      ],
+      "appliedBy": "DocumentReference | null",
+      "appliedAt": "timestamp | null",
+      "undoneBy": "DocumentReference | null",
+      "undoneAt": "timestamp | null",
+      "created": "timestamp",
+      "expiresAt": "timestamp"       // the session's; once applied, 30 days later
     }
   },
   "terminalPaymentAlerts": {

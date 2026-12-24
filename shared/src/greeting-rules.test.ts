@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest"
 import {
   describeGreetingWhen,
+  greetingsCanMeet,
   isKnownGreetingRule,
   matchesGreetingWhen,
   matchingGreetingRules,
@@ -292,5 +293,36 @@ describe("pickGreeting", () => {
 
   it("repeats a single text", () => {
     expect(walk([rule("a", { weight: 5 })], 3)).toEqual(["a#0", "a#0", "a#0"])
+  })
+})
+
+describe("greetingsCanMeet", () => {
+  const summer = { kind: "range", from: "06-01", to: "08-31" } as const
+  const newYear = { kind: "range", from: "12-20", to: "01-06" } as const
+  const secondSundayInMay = { kind: "nthWeekday", nth: 2, weekday: 7, month: 5 } as const
+
+  it.each<[string, GreetingWhen, GreetingWhen]>([
+    ["no conditions", {}, { weekday: [6] }],
+    ["other kinds of conditions", { hour: { from: 9, to: 12 } }, { topWorkshop: "holz" }],
+    ["a day over the end of the year", { date: newYear }, { date: { kind: "day", day: "01-02" } }],
+    ["a date that moves", { date: secondSundayInMay }, { date: { kind: "day", day: "05-14" } }],
+    ["snow in the frost", { weather: "snow" }, { weather: "frost" }],
+    ["29 February", { date: { kind: "day", day: "02-29" } }, { weekday: [1] }],
+  ])("can: %s", (_name, a, b) => {
+    expect(greetingsCanMeet(a, b)).toBe(true)
+    expect(greetingsCanMeet(b, a)).toBe(true)
+  })
+
+  it.each<[string, GreetingWhen, GreetingWhen]>([
+    ["the first badge and any day", { situation: "firstBadge" }, {}],
+    ["other weekdays", { weekday: [1, 2] }, { weekday: [6] }],
+    ["hours one after the other", { hour: { from: 9, to: 12 } }, { hour: { from: 12, to: 14 } }],
+    ["other seasons", { date: summer }, { date: newYear }],
+    ["a Sunday and a Saturday", { date: secondSundayInMay }, { weekday: [6] }],
+    ["a week that is too late", { date: secondSundayInMay }, { date: { kind: "day", day: "05-15" } }],
+    ["other visits", { dayNumber: [10] }, { dayNumber: [1, 2] }],
+  ])("can't: %s", (_name, a, b) => {
+    expect(greetingsCanMeet(a, b)).toBe(false)
+    expect(greetingsCanMeet(b, a)).toBe(false)
   })
 })

@@ -40,6 +40,7 @@ const MCP_COLLECTIONS = [
   "mcpSessions",
   "mcpQueries",
   "mcpPages",
+  "mcpChanges",
 ]
 
 /** Forgets every connection and everything Claude made. */
