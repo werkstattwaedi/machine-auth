@@ -37,6 +37,7 @@ import { Button } from "@modules/components/ui/button"
 import { useAuth } from "@modules/lib/auth"
 import { useFirebaseAuth, useFunctions } from "@modules/lib/firebase-context"
 import { rpcCallable, prewarm } from "@modules/lib/rpc"
+import type { FeatureFlagValues } from "@oww/shared"
 import { resolveBridgeBearer } from "@modules/lib/use-bridge"
 import {
   establishKioskSession,
@@ -60,6 +61,7 @@ interface VerifyKioskElevationResponse {
   userType?: string
   activeMembership?: boolean
   usageGroups?: string[]
+  featureFlags?: FeatureFlagValues
   elevatedUntil?: number | null
   profileComplete?: boolean
 }
@@ -261,6 +263,7 @@ export function KioskElevationProvider({ children }: { children: ReactNode }) {
         userType: data.userType,
         activeMembership: data.activeMembership,
         usageGroups: data.usageGroups,
+        featureFlags: data.featureFlags,
         elevatedUntil: data.elevatedUntil ?? null,
         profileComplete: data.profileComplete,
       }

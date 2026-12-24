@@ -33,7 +33,7 @@ import { rpcCallable } from "./rpc"
 import { useDb, useFirebaseAuth, useFunctions } from "./firebase-context"
 import { userRef } from "./firestore-helpers"
 import { formatFullName } from "./username-utils"
-import { heldPermissionIds } from "@oww/shared"
+import { featureFlagValuesOf, heldPermissionIds, type FeatureFlagValues } from "@oww/shared"
 import { usageGroupsOf, type UsageGroup, type UserType } from "./pricing"
 import { signInInTurn } from "./token-auth"
 
@@ -98,6 +98,8 @@ export interface UserDoc {
   activeMembership: string | null
   /** Workspace groups (ADR-0053), unknown values dropped. */
   usageGroups?: UsageGroup[]
+  /** Feature flags of this account alone (ADR-0058), for `useFeatureFlags`. */
+  featureFlags?: FeatureFlagValues
   /** edoobox admin id when the account is a course leader (#842, CRS-1). */
   edooboxLeaderId?: string | null
 }
@@ -359,6 +361,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           billingAddress: data.billingAddress ?? null,
           activeMembership: data.activeMembership?.id ?? null,
           usageGroups: usageGroupsOf(data.usageGroups),
+          featureFlags: featureFlagValuesOf(data.featureFlags),
           edooboxLeaderId: typeof data.edooboxLeaderId === "string" ? data.edooboxLeaderId : null,
         })
 

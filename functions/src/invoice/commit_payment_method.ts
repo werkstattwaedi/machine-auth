@@ -21,14 +21,17 @@ import {
   documentFor,
   isCollectedBeleg,
 } from "@oww/shared";
+import { hasFeature } from "../feature_flags/feature_flags";
 import { isPaymentMethodEnabled } from "../payments/config";
 import { resolveVerifiedMembership } from "../membership/verified_membership";
 import type { BillEntity } from "./types";
 import type { PaymentMethod, UserEntity } from "../types/firestore_entities";
 
 /**
- * Refuses a method no client offers, and a members-only method for anyone
- * without an active membership. The client hides such methods already;
+ * Refuses a method no client offers, one whose feature flag is off for the
+ * account holder (ADR-0058), and a members-only method for anyone without an
+ * active membership. Only for starting a payment: a settlement must go
+ * through whatever the flag says by then. The client hides such methods already;
  * the server has to refuse them too, because a Sammelrechnung Beleg of a
  * non-member (or of an anonymous checkout) is never collected — and a
  * membership bought on that Beleg would never activate. "Active
@@ -45,7 +48,14 @@ export async function assertPaymentMethodAllowed(
       `paymentMethod ${method} is not enabled`,
     );
   }
-  if (!PAYMENT_METHOD_INFO[method].requiresMembership) return;
+  const { requiresMembership, featureFlag } = PAYMENT_METHOD_INFO[method];
+  if (featureFlag && !(await hasFeature(featureFlag, accountHolder))) {
+    throw new HttpsError(
+      "failed-precondition",
+      `paymentMethod ${method} is switched off (feature flag ${featureFlag})`,
+    );
+  }
+  if (!requiresMembership) return;
   if (!(await hasVerifiedMembership(accountHolder))) {
     throw new HttpsError(
       "failed-precondition",

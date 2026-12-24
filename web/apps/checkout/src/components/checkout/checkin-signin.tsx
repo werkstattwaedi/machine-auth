@@ -69,7 +69,7 @@ import {
   DialogTitle,
 } from "@modules/components/ui/dialog"
 import { Button } from "@modules/components/ui/button"
-import { isValidEmailAddress } from "@oww/shared"
+import { isValidEmailAddress, type FeatureFlagValues } from "@oww/shared"
 import { CodeEntryDialog, messageFromError } from "./code-entry-dialog"
 import { useKioskSms } from "./use-kiosk-sms"
 
@@ -117,6 +117,7 @@ interface VerifyLoginCodeKioskResponse {
   userType?: string
   activeMembership?: boolean
   usageGroups?: string[]
+  featureFlags?: FeatureFlagValues
   /** Code sign-ins are OTP-elevated at mint (ADR-0041). */
   elevatedUntil?: number | null
   profileComplete?: boolean
@@ -313,6 +314,7 @@ export function CheckinSignin({
       userType: data.userType,
       activeMembership: data.activeMembership,
       usageGroups: data.usageGroups,
+      featureFlags: data.featureFlags,
       elevatedUntil: data.elevatedUntil ?? null,
       profileComplete: data.profileComplete,
     }
@@ -350,6 +352,7 @@ export function CheckinSignin({
       userType: data.userType,
       activeMembership: data.activeMembership,
       usageGroups: data.usageGroups,
+      featureFlags: data.featureFlags,
       elevatedUntil: data.elevatedUntil ?? null,
       profileComplete: data.profileComplete,
     }

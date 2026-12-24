@@ -12,6 +12,8 @@
  * here rather than as string literals at the call sites.
  */
 
+import type { FeatureFlag } from "./feature-flags"
+
 export const PAYMENT_METHODS = [
   "rechnung",
   "monthly",
@@ -47,6 +49,12 @@ export interface PaymentMethodInfo {
    * shared kiosk can never offer it (`parsePaymentMethodList`).
    */
   ownDeviceOnly: boolean
+  /**
+   * The flag that must be on for a person to be offered the method, on top
+   * of the operations config listing it (ADR-0058). It gates starting a
+   * payment only, never settling one.
+   */
+  featureFlag: FeatureFlag | null
 }
 
 export const PAYMENT_METHOD_INFO: Readonly<
@@ -59,6 +67,7 @@ export const PAYMENT_METHOD_INFO: Readonly<
     requiresMembership: false,
     confirmsPayment: false,
     ownDeviceOnly: false,
+    featureFlag: null,
   },
   monthly: {
     label: "Sammelrechnung",
@@ -67,6 +76,7 @@ export const PAYMENT_METHOD_INFO: Readonly<
     requiresMembership: true,
     confirmsPayment: false,
     ownDeviceOnly: false,
+    featureFlag: null,
   },
   raisenow: {
     label: "TWINT",
@@ -75,6 +85,7 @@ export const PAYMENT_METHOD_INFO: Readonly<
     requiresMembership: false,
     confirmsPayment: false,
     ownDeviceOnly: false,
+    featureFlag: null,
   },
   wallee_terminal: {
     label: "Karte / TWINT",
@@ -83,6 +94,7 @@ export const PAYMENT_METHOD_INFO: Readonly<
     requiresMembership: false,
     confirmsPayment: true,
     ownDeviceOnly: false,
+    featureFlag: null,
   },
   wallee_web: {
     label: "Online bezahlen",
@@ -91,6 +103,7 @@ export const PAYMENT_METHOD_INFO: Readonly<
     requiresMembership: false,
     confirmsPayment: true,
     ownDeviceOnly: true,
+    featureFlag: "walleeWeb",
   },
 }
 
@@ -170,21 +183,32 @@ export type PaymentMethodConfig = Readonly<Record<ClientType, readonly PaymentMe
 
 /**
  * The methods one customer may be offered: the client type's configured
- * list minus the ones the customer is not eligible for. The checkout
+ * list minus the ones the customer is not eligible for or whose feature flag
+ * is off for them. The checkout
  * narrows them to its two footer slots (`paymentSlots`, BIL-51); the
  * configured order no longer decides what comes first.
  */
 export function enabledPaymentMethods(
   config: PaymentMethodConfig,
   clientType: ClientType,
-  { isMember }: { isMember: boolean }
+  {
+    isMember,
+    hasFeature,
+  }: { isMember: boolean; hasFeature: (flag: FeatureFlag) => boolean }
 ): PaymentMethod[] {
-  return config[clientType].filter(
-    (m) => isMember || !PAYMENT_METHOD_INFO[m].requiresMembership
-  )
+  return config[clientType].filter((m) => {
+    const { requiresMembership, featureFlag } = PAYMENT_METHOD_INFO[m]
+    return (
+      (isMember || !requiresMembership) &&
+      (featureFlag === null || hasFeature(featureFlag))
+    )
+  })
 }
 
-/** True when any client type offers the method — the server-side gate. */
+/**
+ * True when any client type is configured for the method. The server also
+ * checks its feature flag for the person (`assertPaymentMethodAllowed`).
+ */
 export function isPaymentMethodEnabledAnywhere(
   config: PaymentMethodConfig,
   method: PaymentMethod

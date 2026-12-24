@@ -2157,6 +2157,57 @@ describe("cross-user: usageGroups is sync-only", () => {
   })
 })
 
+// ADR-0058: `featureFlags` switches unfinished features on for one account.
+// Only the setUserFeatureFlag callable writes it, and only setFeatureFlag
+// writes everyone's values.
+describe("cross-user: feature flags are function-only", () => {
+  const RULE = "firestore.rules users create/update (featureFlagsUnchanged, ADR-0058)"
+  const on = { featureFlags: { walleeWeb: true } }
+
+  it("denies creating an account with a flag", async () => {
+    const db = getTestEnvironment()
+      .authenticatedContext("mallory", { email: "mallory@test.com" })
+      .firestore()
+    await assertCrossUserDenied("users/{userId} create with featureFlags", RULE, () =>
+      setDoc(doc(db, "users", "mallory"), {
+        firstName: "Self",
+        lastName: "mallory",
+        email: "mallory@test.com",
+        roles: [],
+        permissions: {},
+        userType: "erwachsen",
+        ...on,
+      }),
+    )
+  })
+
+  it("denies the owner, an elevated kiosk session and an admin switching one", async () => {
+    await seedUser("mallory")
+    for (const db of [authedDb("mallory"), elevatedTagSessionDb("mallory"), adminDb()]) {
+      await assertCrossUserDenied("users/{userId} update sets featureFlags", RULE, () =>
+        updateDoc(doc(db, "users", "mallory"), on),
+      )
+    }
+  })
+
+  it("allows other edits while a flag stays", async () => {
+    await seedUser("alice")
+    await getAdminFirestore().doc("users/alice").update(on)
+    await assertSucceeds(updateDoc(doc(authedDb("alice"), "users", "alice"), { firstName: "Alicia" }))
+    await assertSucceeds(updateDoc(doc(adminDb(), "users", "alice"), { lastName: "Admin" }))
+  })
+
+  it("lets anyone read config/flags and no client write it", async () => {
+    await getAdminFirestore().doc("config/flags").set({ values: {} })
+    await assertSucceeds(getDoc(doc(authedDb("mallory"), "config", "flags")))
+    for (const db of [authedDb("mallory"), adminDb()]) {
+      await assertCrossUserDenied("config/flags write", "firestore.rules config (ADR-0058)", () =>
+        setDoc(doc(db, "config", "flags"), { values: { walleeWeb: true } }),
+      )
+    }
+  })
+})
+
 // #872: which badge and membership the kiosk greeting has welcomed. Only
 // verifyTagCheckout writes the two flags — no client, admins included.
 describe("cross-user: greeting flags are function-only", () => {

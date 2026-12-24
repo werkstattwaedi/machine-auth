@@ -200,6 +200,7 @@ describe("paying an open bill online (ADR-0056)", () => {
       loading: false,
       sessionKind: "real",
     }
+    fakeDb.setDoc(fakeDb.doc("config", "flags"), { values: { walleeWeb: true } })
     fakeDb.setDoc(fakeDb.doc("config", "paymentImport"), {
       reconciledUntil: Timestamp.fromDate(new Date("2026-12-10")),
     })

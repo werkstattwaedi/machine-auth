@@ -5,6 +5,7 @@ import {
   BILL_DOCUMENT_INFO,
   billDocumentOf,
   billOnlinePayability,
+  enabledPaymentMethods,
   isCollectedBeleg,
   isOpenBill,
   type BillOnlinePayability,
@@ -42,6 +43,7 @@ import {
   useBillPayment,
   type BillPaymentPhase,
 } from "@/components/account/use-bill-payment"
+import { useFeatureFlags } from "@modules/hooks/use-feature-flags"
 import { paymentMethodConfig } from "@/lib/payment-config"
 
 const billsSearchSchema = z.object({
@@ -121,7 +123,10 @@ function BillsContent({ userDoc }: { userDoc: UserDoc }) {
   // Wallee's page opens in the person's own browser: never at the kiosk,
   // whose session the server refuses.
   const { sessionKind } = useAuth()
-  const paysOnline = paymentMethodConfig.web.includes("wallee_web") && sessionKind !== "tag"
+  const hasFeature = useFeatureFlags(userDoc.featureFlags)
+  const paysOnline =
+    enabledPaymentMethods(paymentMethodConfig, "web", { isMember: false, hasFeature })
+      .includes("wallee_web") && sessionKind !== "tag"
   const { data: paymentImport, loading: paymentImportLoading } = useDocument(
     paysOnline ? paymentImportRef(db) : null,
   )

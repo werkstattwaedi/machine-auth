@@ -19,11 +19,12 @@ If `$OPS_DIR/smoke/RUNBOOK.md` does not exist, stop and tell the user — do not
 ## How to work
 
 1. Work from `$OPS_DIR`. If `gcloud` is not on `PATH`, export `GCLOUD_BIN` (usually `~/google-cloud-sdk/bin/gcloud`). Start with `npm run agent -- start` and note the run id, addresses, and evidence dir.
-2. Walk the scenarios in the runbook. **After every acting command, open the screenshot with `read_file`** — inspect rendered mails and invoice PDF pages too.
-3. Run `mail mark` *before* every action that sends an email.
-4. When something fails, classify whose failure it is: app, deploy (secrets/IAM/indexes), or tooling.
-5. Write `REPORT.md` into the evidence directory in the runbook's format, then run `npm run agent -- stop`.
-6. Report verdict, key findings, and report path. Never print login codes, the kiosk bearer, or mailbox credentials.
+2. Compare the feature flags with production from the machine-auth checkout: `npx tsx scripts/compare-feature-flags.ts` (ADR-0058). If they differ, say so at the top of the report: the run then doesn't show what production will do. Test a feature that is off for everyone with an account that has its flag on, and report it separately from the verdict.
+3. Walk the scenarios in the runbook. **After every acting command, open the screenshot with `read_file`** — inspect rendered mails and invoice PDF pages too.
+4. Run `mail mark` *before* every action that sends an email.
+5. When something fails, classify whose failure it is: app, deploy (secrets/IAM/indexes), or tooling.
+6. Write `REPORT.md` into the evidence directory in the runbook's format, then run `npm run agent -- stop`.
+7. Report verdict, key findings, and report path. Never print login codes, the kiosk bearer, or mailbox credentials.
 
 ## Boundaries
 

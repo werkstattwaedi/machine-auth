@@ -7,7 +7,7 @@
 // lives in the operations repo's STATE.md; this page is the live view.
 
 import { useEffect, useMemo, useState } from "react"
-import { createFileRoute } from "@tanstack/react-router"
+import { createFileRoute, Link } from "@tanstack/react-router"
 import { useCollection } from "@modules/lib/firestore"
 import { useDb, useFunctions } from "@modules/lib/firebase-context"
 import { deviceStatusGroup, macosCollection } from "@modules/lib/firestore-helpers"
@@ -18,6 +18,7 @@ import { versionStanding, type VersionStanding } from "@oww/shared"
 import { PageLoading } from "@modules/components/page-loading"
 import { PageHeader } from "@modules/components/page-header"
 import { EmptyState } from "@modules/components/empty-state"
+import { Button } from "@modules/components/ui/button"
 import { Badge } from "@modules/components/ui/badge"
 import { Card, CardContent, CardHeader, CardTitle } from "@modules/components/ui/card"
 import {
@@ -28,7 +29,7 @@ import {
   TableHeader,
   TableRow,
 } from "@modules/components/ui/table"
-import { Cpu } from "lucide-react"
+import { Cpu, Flag } from "lucide-react"
 import {
   deviceRows,
   isQuiet,
@@ -124,7 +125,17 @@ function VersionsPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Versionen" />
+      <PageHeader
+        title="Versionen"
+        action={
+          <Button variant="outline" asChild>
+            <Link to="/flags">
+              <Flag className="size-4" aria-hidden />
+              Feature-Flags
+            </Link>
+          </Button>
+        }
+      />
       <p className="text-sm text-muted-foreground">
         {target ? (
           <>

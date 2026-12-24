@@ -22,6 +22,7 @@ import type {
   BillDocumentType,
   CatalogVariant,
   DiscountLevel,
+  FeatureFlagValues,
   GreetingIllustration,
   GreetingRule,
   GreetingSettings,
@@ -102,6 +103,8 @@ export interface UserDoc extends AuditFields {
    * may claim. Absent = neither.
    */
   usageGroups?: UsageGroup[]
+  /** Feature flags of this account alone (ADR-0058); written only by setUserFeatureFlag. */
+  featureFlags?: FeatureFlagValues
   /**
    * Postal address. Required for every registered user (street/zip/city);
    * `company` is only set for `userType === "firma"`. Stored under the
@@ -712,6 +715,15 @@ export interface GreetingIllustrationDoc extends GreetingIllustration, AuditFiel
  */
 export interface PaymentImportDoc {
   reconciledUntil?: Timestamp
+}
+
+/**
+ * Doc at `config/flags`, function-written: the feature flags for everyone
+ * (ADR-0058). Read through `useFeatureFlags`. Absent = all off.
+ */
+export interface FeatureFlagsDoc {
+  values?: FeatureFlagValues
+  modifiedAt?: Timestamp
 }
 
 export type ConfigDoc =

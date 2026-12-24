@@ -1,6 +1,6 @@
 # ADR-0056: Online Payment on Wallee's Payment Page
 
-**Status:** Accepted
+**Status:** Accepted (amended 2026-12-24 by [ADR-0058](0058-feature-flags.md): offered only where the feature flag `walleeWeb` is on)
 
 **Date:** 2026-12-22
 

@@ -72,19 +72,30 @@ describe("enabledPaymentMethods", () => {
   } as const
 
   it("returns the client type's list in configured order", () => {
-    expect(enabledPaymentMethods(config, "web", { isMember: true })).toEqual([
+    expect(enabledPaymentMethods(config, "web", { isMember: true, hasFeature: () => false })).toEqual([
       "raisenow",
       "rechnung",
       "monthly",
     ])
-    expect(enabledPaymentMethods(config, "kiosk", { isMember: true })).toEqual([
+    expect(enabledPaymentMethods(config, "kiosk", { isMember: true, hasFeature: () => false })).toEqual([
       "rechnung",
       "monthly",
     ])
   })
 
+  it("hides a method while its feature flag is off for the person", () => {
+    const online = { kiosk: ["rechnung"], web: ["wallee_web", "rechnung"] } as const
+    const offered = (on: boolean) =>
+      enabledPaymentMethods(online, "web", {
+        isMember: false,
+        hasFeature: (flag) => on && flag === "walleeWeb",
+      })
+    expect(offered(false)).toEqual(["rechnung"])
+    expect(offered(true)).toEqual(["wallee_web", "rechnung"])
+  })
+
   it("hides membership-only methods from non-members", () => {
-    expect(enabledPaymentMethods(config, "kiosk", { isMember: false })).toEqual([
+    expect(enabledPaymentMethods(config, "kiosk", { isMember: false, hasFeature: () => false })).toEqual([
       "rechnung",
     ])
   })

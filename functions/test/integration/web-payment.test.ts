@@ -294,6 +294,7 @@ describe("Wallee online payment (Integration)", () => {
       workshops: { holz: { label: "Holzwerkstatt", order: 1 } },
       entryFees: { erwachsen: { regular: 15 }, kind: { regular: 7.5 }, firma: { regular: 30 } },
     });
+    await db.doc("config/flags").set({ values: { walleeWeb: true } });
     await db.doc("config/paymentImport").set({
       reconciledUntil: Timestamp.fromMillis(Date.now() - 7 * DAY_MS),
     });
@@ -316,6 +317,38 @@ describe("Wallee online payment (Integration)", () => {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
+  });
+
+  describe("its feature flag (ADR-0058)", () => {
+    const flags = () => getFirestore().doc("config/flags");
+    const setOwn = (walleeWeb: boolean) =>
+      getFirestore().doc(`users/${OWNER}`).update({ featureFlags: { walleeWeb } });
+
+    it("refuses to start while off, unless on for the person", async () => {
+      await seedVisit();
+      await flags().delete();
+      await expectRejects(prepare(), "failed-precondition");
+      expect(wallee.created).to.have.length(0);
+      await setOwn(true);
+      expect(await prepare()).to.deep.equal(page(9001));
+    });
+
+    it("refuses a person it is off for while everyone has it", async () => {
+      await seedBill();
+      await setOwn(false);
+      await expectRejects(prepareBill(), "failed-precondition");
+      expect(wallee.created).to.have.length(0);
+    });
+
+    it("still settles a payment started before it was switched off", async () => {
+      await seedVisit();
+      await prepare();
+      await flags().set({ values: { walleeWeb: false } });
+      wallee.pay(9001);
+      await deliver(9001);
+      expect((await checkout()).status).to.equal("closed");
+      expect(await bills()).to.have.length(1);
+    });
   });
 
   describe("a visit", () => {

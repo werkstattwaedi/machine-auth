@@ -110,7 +110,7 @@ function CheckoutOpen() {
   const configured = enabledPaymentMethods(
     paymentMethodConfig,
     ctx.kiosk ? "kiosk" : "web",
-    { isMember: ctx.isMember },
+    { isMember: ctx.isMember, hasFeature: ctx.hasFeature },
   )
   // The terminal needs a kiosk build that drives a terminal; without
   // one (the web, an older kiosk, a kiosk with no terminal configured) it

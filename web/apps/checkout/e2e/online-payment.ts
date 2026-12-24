@@ -43,7 +43,8 @@ export function serverOffersOnlinePayment(): boolean {
 }
 
 /**
- * Switches the method on in the page only: it is off by default, and the
+ * Switches the method on: its feature flag (ADR-0058), and its entry in the
+ * method list, that one in the page only: it is off by default, and the
  * other specs and their screenshots show the default. Also answers for
  * Wallee's payment page, which must never be reached.
  */
@@ -51,6 +52,7 @@ export async function enableOnlinePayment(
   context: BrowserContext,
   methods = "rechnung,monthly,wallee_web",
 ) {
+  await getAdminFirestore().doc("config/flags").set({ values: { walleeWeb: true } })
   await context.route(/\/src\/lib\/payment-config\.ts/, async (route) => {
     const response = await route.fetch()
     const source = await response.text()

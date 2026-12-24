@@ -335,7 +335,8 @@ export const prepareWebPaymentHandler = async (
   const { ref, checkout: before } = await loadOwnVisit(request, checkoutId, callerUid);
   if (paidOnline(before)) return { status: "paid" };
   const db = getFirestore();
-  // Also refuses the method while the ops config offers it nowhere.
+  // Also refuses the method while the ops config offers it nowhere, or its
+  // feature flag is off for the person.
   await assertPaymentMethodAllowed("wallee_web", before.userId ?? null);
 
   const asked = await askWalleeOrRefuse(ref, before.webAttempts);
