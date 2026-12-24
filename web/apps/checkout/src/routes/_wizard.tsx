@@ -266,12 +266,13 @@ function WizardChrome({
     webPayment,
     webPaymentShown,
     clearWebPayment,
+    forgetWebPayment,
     kiosk,
   } = useWizardContext()
   const { canContinue, goForward } = useStepNav()
   const { phase: greetingPhase, startScreen } = useKioskGreeting()
   // A finished checkout's confirmation must not greet the next visit: a
-  // signed-in person leaves it via "Fertig" without a reset, so forget it
+  // signed-in person leaves it via "Mein Konto" without a reset, so forget it
   // as soon as the wizard is anywhere but /checkout.
   useEffect(() => {
     if ((paymentData || paymentChoice || terminal) && !pathname.startsWith("/checkout")) {
@@ -284,8 +285,8 @@ function WizardChrome({
   useEffect(() => {
     const left = lastPath.current.startsWith("/checkout") && !pathname.startsWith("/checkout")
     lastPath.current = pathname
-    if (left && webPayment) clearWebPayment()
-  }, [pathname, webPayment, clearWebPayment])
+    if (left && webPayment) forgetWebPayment()
+  }, [pathname, webPayment, forgetWebPayment])
   const leavingForWallee = webPayment?.phase === "starting"
   const gateState = {
     pathname,

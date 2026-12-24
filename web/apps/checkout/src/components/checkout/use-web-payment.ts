@@ -193,6 +193,10 @@ export function useWebPayment(args: UseWebPaymentArgs) {
   const note = useMemo(() => (enabled ? readWebPaymentNote(uid) : null), [enabled, uid])
   const ready = enabled && !authLoading && !!uid && !openCheckoutLoading
   const withAttempt = openCheckout?.webAttemptCount ? openCheckout.id : null
+  // That visit was never paid online, so there is nothing to show at all.
+  const outlived =
+    returned && ready && !!note?.seen && !!openCheckout && !withAttempt &&
+    note.checkoutId !== openCheckout.id
   const target = returned
     ? // The address outlives the payment it was for: a result already shown
       // must not hide the visit open now.
@@ -207,22 +211,23 @@ export function useWebPayment(args: UseWebPaymentArgs) {
     if (target) {
       setAskedFor(uid)
       void check(target, targetAmount, !returned)
-    } else if (!returned) {
+    } else if (!returned || outlived) {
       setAskedFor(uid)
+      if (outlived) void latest.current.dropReturn()
     }
-  }, [ready, askedFor, uid, target, targetAmount, returned, check])
+  }, [ready, askedFor, uid, target, targetAmount, returned, outlived, check])
 
   // What the page shows before that effect has run, or when it can't: nothing
   // that offers to pay (again) before the answer is in.
   const arriving: WebPaymentState | null = useMemo(() => {
-    if (!enabled || (uid && askedFor === uid)) return null
+    if (!enabled || outlived || (uid && askedFor === uid)) return null
     const blank = { checkoutId: target, amount: targetAmount, payerEmail: "" }
     if (returned) {
       const lost = !authLoading && (!uid || (ready && !target))
       return { ...blank, phase: lost ? "elsewhere" : "checking" }
     }
     return ready && target ? { ...blank, phase: "checking" } : null
-  }, [enabled, uid, askedFor, target, targetAmount, returned, authLoading, ready])
+  }, [enabled, uid, askedFor, target, targetAmount, returned, outlived, authLoading, ready])
 
   // ── The visit closes under the page ───────────────────────────────────
   // Paid in another tab or app, and settled by the webhook.
@@ -319,12 +324,18 @@ export function useWebPayment(args: UseWebPaymentArgs) {
     if (state?.checkoutId) void check(state.checkoutId, state.amount, false)
   }, [state, check])
 
-  /** Done with the result (or with waiting for it): back to the visit. */
-  const clear = useCallback(() => {
+  /** The person has left the page: forgets the payment, and leaves the
+   * address alone, or it would take them back. */
+  const forget = useCallback(() => {
     runRef.current++
     show(null)
-    void latest.current.dropReturn()
   }, [show])
+
+  /** Done with the result (or with waiting for it): back to the visit. */
+  const clear = useCallback(() => {
+    forget()
+    void latest.current.dropReturn()
+  }, [forget])
 
   // A watch must not outlive the page.
   useEffect(
@@ -343,5 +354,6 @@ export function useWebPayment(args: UseWebPaymentArgs) {
     start,
     recheck,
     clear,
+    forget,
   }
 }

@@ -31,6 +31,7 @@ const show = (phase: WebPaymentPhase, more: object = {}) =>
       payment={{ phase, checkoutId: "co1", amount: 25, payerEmail: "max@example.com", ...more }}
     />,
   )
+const CLOSE_LINE = "Du kannst dieses Fenster jetzt schliessen."
 const buttons = () => screen.queryAllByRole<HTMLButtonElement>("button")
 
 afterEach(() => {
@@ -104,6 +105,18 @@ describe("WebPaymentResult", () => {
     show("unreachable")
     fireEvent.click(buttons()[1])
     expect(ctx.clearWebPayment).not.toHaveBeenCalled()
+    expect(screen.queryByText(CLOSE_LINE)).toBeNull()
+  })
+
+  it("only an outcome that needs nothing more says the window can be closed", () => {
+    show("pending")
+    expect(screen.getByText(CLOSE_LINE)).toBeTruthy()
+    cleanup()
+    ctx.isAccountLoggedIn = false
+    ctx.checkoutId = null
+    show("unreachable")
+    expect(screen.queryByText(CLOSE_LINE)).toBeNull()
+    expect(buttons()).toHaveLength(1)
   })
 
   it("elsewhere shows nothing of the payment", () => {

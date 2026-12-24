@@ -119,6 +119,32 @@ test.describe("Paying a visit online", () => {
     expect((await checkout(visitId)).summary).toMatchObject({ totalPrice: 25, tip: 4 })
   })
 
+  test("the paid visit is left for the account, not for an empty checkout", async ({ page, isMobile }) => {
+    await signIn(page)
+    await seedVisit()
+    await page.goto("/checkout")
+    await chooseOnline(page)
+    await returnFromWallee(page, await arriveAtWallee(page), "FULFILL")
+    await expect(page.getByTestId("payment-confirmation")).toBeVisible({ timeout: 20_000 })
+
+    const staysInAccount = async () => {
+      await expect(page.getByTestId("bills")).toBeVisible()
+      // The page used to take the person back right after they arrived.
+      await page.waitForTimeout(500)
+      await expect(page).toHaveURL(/\/account\/bills$/)
+      await expect(page.getByText("Kein offener Besuch")).toBeHidden()
+    }
+    await page.getByRole("button", { name: "Mein Konto" }).click()
+    await staysInAccount()
+
+    // Back shows the same payment again; the menu is the other way out.
+    await page.goBack()
+    await expect(page.getByTestId("payment-confirmation")).toBeVisible({ timeout: 20_000 })
+    await page.getByTestId("app-menu-trigger").click()
+    await page.getByRole(isMobile ? "link" : "menuitem", { name: "Rechnungen" }).click()
+    await staysInAccount()
+  })
+
   test("an unfinished payment goes on where it was", async ({ page }) => {
     await signIn(page)
     await seedVisit()

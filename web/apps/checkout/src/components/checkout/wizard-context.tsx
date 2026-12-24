@@ -347,6 +347,8 @@ export interface WizardContextValue {
   recheckWebPayment: () => void
   /** Leaves the payment's result for the visit. */
   clearWebPayment: () => void
+  /** The same once the person is on another page already. */
+  forgetWebPayment: () => void
   submitError: string | null
   // ----- item callbacks (shared with picker sub-routes) -----
   addItem: (item: CheckoutItemLocal) => Promise<void>
@@ -1483,6 +1485,7 @@ export function WizardProvider({
     startWebPayment: webPayment.start,
     recheckWebPayment: webPayment.recheck,
     clearWebPayment: webPayment.clear,
+    forgetWebPayment: webPayment.forget,
     submitError: submit.error?.message ?? null,
     addItem,
     updateItem,

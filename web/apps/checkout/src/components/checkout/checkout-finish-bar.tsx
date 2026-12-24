@@ -7,12 +7,12 @@
  *    person (KIO-8). While held (the QR slip was unfolded — someone is
  *    scanning it; a TWINT payment still runs in the overlay) "Fertig"
  *    waits for a tap instead;
- *  - own device, signed in: "Fertig" without a countdown, to "Rechnungen";
- *  - own device without an account: nothing to go to, just a line saying
- *    the window can be closed.
+ *  - own device: nothing left to do, so a line saying the window can be
+ *    closed; signed in also "Mein Konto", for whoever wants to go on.
  */
 
 import { toastsAboveFooter } from "@modules/lib/toast-clearance"
+import { cn } from "@modules/lib/utils"
 import { AutoActionButton } from "./auto-action-button"
 
 // 8 s: the person already paid and is leaving — the terminal should free
@@ -24,6 +24,9 @@ interface CheckoutFinishBarProps {
   signedIn: boolean
   /** The kiosk waits for a tap instead of counting down. */
   holdCountdown: boolean
+  /** False while the outcome is unknown: nobody is told they are done. */
+  done?: boolean
+  /** Kiosk: hands it to the next person. Own device: opens the account. */
   onFinish: () => void
 }
 
@@ -31,6 +34,7 @@ export function CheckoutFinishBar({
   kiosk,
   signedIn,
   holdCountdown,
+  done = true,
   onFinish,
 }: CheckoutFinishBarProps) {
   return (
@@ -43,23 +47,40 @@ export function CheckoutFinishBar({
             Fertig
           </AutoActionButton>
         )
-      ) : signedIn ? (
-        <FinishButton onClick={onFinish} />
       ) : (
-        <p className="text-sm text-muted-foreground">
-          Du kannst dieses Fenster jetzt schliessen.
-        </p>
+        <>
+          {done && (
+            <p className="text-sm text-muted-foreground">
+              Du kannst dieses Fenster jetzt schliessen.
+            </p>
+          )}
+          {signedIn && (
+            <button
+              type="button"
+              onClick={onFinish}
+              className={cn(
+                BUTTON,
+                "text-cog-teal border border-cog-teal bg-white hover:bg-cog-teal-light",
+              )}
+            >
+              Mein Konto
+            </button>
+          )}
+        </>
       )}
     </div>
   )
 }
+
+const BUTTON =
+  "inline-flex shrink-0 items-center gap-2 px-5 py-2 text-sm font-bold rounded-[3px] transition-colors"
 
 function FinishButton({ onClick }: { onClick: () => void }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="inline-flex items-center gap-2 px-5 py-2 text-sm font-bold text-white bg-cog-teal rounded-[3px] hover:bg-cog-teal-dark transition-colors"
+      className={cn(BUTTON, "text-white bg-cog-teal hover:bg-cog-teal-dark")}
     >
       Fertig
     </button>
