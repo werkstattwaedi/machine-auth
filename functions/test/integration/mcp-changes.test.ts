@@ -333,6 +333,63 @@ describe("MCP changes (integration)", function () {
     }
   });
 
+  it("doesn't undo what the bill or the visit no longer allows", async () => {
+    const user = db.doc("users/member1");
+    const bill = db.doc("bills/b1");
+    await bill.set({
+      checkouts: [],
+      userId: user,
+      referenceNumber: 42000010,
+      amount: 25,
+      created: Timestamp.now(),
+      paidAt: Timestamp.now(),
+      paidVia: "ebanking",
+      paymentMethod: "rechnung",
+      document: "rechnung",
+    });
+    const bills = await call("query_data", { collection: "bills", fields: ["amount"] });
+    const unpaid = (
+      await propose(
+        [{ op: "set_bill_payment", bill: bills.data.rows[0][0], paid: false }],
+        bills.data.session
+      )
+    ).data;
+    await apply(await load(unpaid.change));
+    await bill.update({ cancelledAt: Timestamp.now() });
+    await undo(unpaid.change).catch(() => undefined);
+    expect((await bill.get()).get("paidAt")).to.equal(null);
+
+    const visit = db.doc("checkouts/v1");
+    await visit.set({ userId: user, status: "open", created: Timestamp.now() });
+    const at = visit.collection("items").doc("i1");
+    await at.set({
+      workshop: "holz",
+      description: "Holz",
+      pricingModel: "count",
+      quantity: 1,
+      unitPrice: 5,
+      totalPrice: 5,
+    });
+    const visits = await call("query_data", { collection: "checkouts", fields: ["status"] });
+    const [[of]] = visits.data.rows;
+    const { session } = visits.data;
+    const lines = await call("query_data", { session, collection: "checkouts/items", parent: of });
+    const changed = (
+      await propose(
+        [{ op: "set_visit", visit: of, lines: [{ line: lines.data.rows[0][0], quantity: 2 }] }],
+        session
+      )
+    ).data;
+    await apply(await load(changed.change));
+    expect((await at.get()).get("quantity")).to.equal(2);
+    await visit.update({ terminalAttempts: { 1: { createdAt: Timestamp.now() } } });
+    await undo(changed.change).catch(() => undefined);
+    expect((await at.get()).get("quantity")).to.equal(2);
+    await visit.update({ terminalAttempts: {} });
+    await undo(changed.change);
+    expect((await at.get()).get("quantity")).to.equal(1);
+  });
+
   it("reopens a cancelled visit only if there is no other open one", async () => {
     const open = { userId: db.doc("users/member1"), status: "open", created: Timestamp.now() };
     await db.doc("checkouts/v1").set(open);

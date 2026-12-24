@@ -6,7 +6,7 @@
 import { Timestamp, getFirestore, type DocumentReference } from "firebase-admin/firestore";
 import { fromZonedTime } from "date-fns-tz";
 import { z } from "zod";
-import { ADMIN_PAID_VIA, isCollectedBeleg } from "@oww/shared";
+import { ADMIN_PAID_VIA, billDocumentOf, isCollectedBeleg } from "@oww/shared";
 import {
   isFreeCheckoutBeleg,
   tryGeneratePdf,
@@ -38,6 +38,17 @@ export async function recipientOf(draft: Draft, checkout: Data | null): Promise<
 export function refuseWhilePaying(ref: DocumentReference, attempts: BillEntity["webAttempts"]) {
   if (Object.values(attempts ?? {}).some(mayJustBePaid)) {
     throw refuse`${ref} wird vielleicht gerade online bezahlt. Bitte in einer Stunde nochmals.`;
+  }
+}
+
+/** `send_bill` of the same change: it would send nothing, and nobody would hear of the rest. */
+export function refuseIfSending(
+  ref: DocumentReference,
+  { mailRequestedAt }: Pick<BillEntity, "mailRequestedAt">,
+  now: Timestamp
+) {
+  if (mailRequestedAt?.isEqual(now)) {
+    throw refuse`Diese Änderung schickt ${ref} schon nochmals. Beides zusammen geht nicht.`;
   }
 }
 
@@ -108,6 +119,7 @@ const sendBill = operation({
     const { ref, data } = await load(bill, "bills");
     const stored = asBill(data);
     if (stored.cancelledAt) throw refuse`${ref} ist storniert.`;
+    refuseIfSending(ref, stored, now);
     const collected = isCollectedBeleg(stored);
     if (collected && stored.supersedesBillRef && stored.aggregatedIntoBillRef) {
       throw refuse`${ref} geht nur zusammen mit der Sammelrechnung hinaus: ${stored.aggregatedIntoBillRef}.`;
@@ -123,19 +135,27 @@ const sendBill = operation({
       stored.checkouts[0] && (await draft.get(stored.checkouts[0]))
     );
     if (!to) throw refuse`Zu ${ref} ist keine Adresse hinterlegt.`;
+    const asksForMoney =
+      !!stored.paidAt && ["rechnung", "sammelrechnung"].includes(billDocumentOf(stored));
     draft.put(ref, { ...data, emailSentAt: null, emailSkippedReason: null, mailRequestedAt: now });
     after(async () => {
       if ((await tryGeneratePdf(ref.id)) && (await trySendEmail(ref.id))) return null;
       // A cancellation is only told to whoever got the bill.
-      await getFirestore().runTransaction(async (tx) => {
+      const isSent = await getFirestore().runTransaction(async (tx) => {
         const sent = (await tx.get(ref)).get("emailSentAt");
         if (!sent && stored.emailSentAt) tx.update(ref, { emailSentAt: stored.emailSentAt });
+        return !!sent;
       });
+      // The hourly retry was faster.
+      if (isSent) return null;
       return say`Die Mail mit ${ref} ging nicht hinaus. Versuche es später nochmals.`;
     });
     return async () => ({
       effects: [
         say`${to} bekommt eine Mail mit ${ref}${stored.emailSentAt ? `, wie schon am ${shownDay(stored.emailSentAt)}` : ""}.`,
+        ...(asksForMoney
+          ? [say`${ref} ist schon bezahlt. Die Mail bittet trotzdem um die Zahlung.`]
+          : []),
       ],
     });
   },
@@ -167,6 +187,7 @@ const cancelRenewal = operation({
     if (stored.cancelledAt) throw refuse`${ref} ist schon storniert.`;
     if (stored.paidAt) throw refuse`${ref} ist schon bezahlt.`;
     refuseWhilePaying(ref, stored.webAttempts);
+    refuseIfSending(ref, stored, now);
     const cancelled = {
       cancelledAt: now,
       cancelledBy: uid,
@@ -260,4 +281,18 @@ export const BILLS_AREA: Area = {
     "Bills that are out: whether they are paid, their mail, and the bill for the next year of a " +
     "membership. Read them with query_data from bills. If something on a bill is wrong, correct " +
     "the visit it is for (area visits).",
+  // For undoing: the bill may have been replaced or paid since.
+  async check(draft) {
+    const problems: Phrase[] = [];
+    for (const { ref, kind, fields } of draft.writes()) {
+      if (ref.parent.id !== "bills" || kind !== "update") continue;
+      const bill = asBill((await draft.get(ref))!);
+      if (!bill.paidAt || !fields.some(({ path }) => path[0] === "paidAt")) continue;
+      if (bill.cancelledAt) problems.push(say`${ref} ist inzwischen storniert.`);
+      else if (Object.values(bill.webAttempts ?? {}).some(mayJustBePaid)) {
+        problems.push(say`${ref} wird vielleicht gerade online bezahlt.`);
+      }
+    }
+    return problems;
+  },
 };

@@ -21,7 +21,11 @@ import {
 import { isBadgeItem } from "../../badge/shared";
 import { hasPendingTerminalAttempt } from "../../checkout/cancel_visit";
 import { sessionsOfVisit } from "../../checkout/machine_time";
-import { isUsageType, isValidItem } from "../../invoice/close_checkout_and_get_payment";
+import {
+  isUsageType,
+  isValidItem,
+  mayJustBePaid,
+} from "../../invoice/close_checkout_and_get_payment";
 import {
   correctInStore,
   isValidAdminItem,
@@ -36,8 +40,9 @@ import {
   type CatalogEntity,
   type CheckoutEntity,
   type CheckoutItemEntity,
+  type MembershipEntity,
 } from "../../types/firestore_entities";
-import { chf, noticeOf, recipientOf, refuseWhilePaying } from "./bills";
+import { chf, noticeOf, recipientOf, refuseIfSending, refuseWhilePaying } from "./bills";
 import { articleInput, loadArticle } from "./catalog";
 import type { Data, Draft } from "./draft";
 import { membershipOf } from "./memberships";
@@ -45,6 +50,7 @@ import { operation, recordInput, type Area, type PlanContext } from "./operation
 import { counted, refuse, say, type Phrase } from "./phrase";
 
 const asCheckout = (data: Data) => data as unknown as CheckoutEntity;
+const asMembership = (data: Data) => data as unknown as MembershipEntity;
 const asItem = (data: Data) => data as unknown as CheckoutItemEntity;
 const cents = (n: number) => Math.round(n * 100) / 100;
 
@@ -113,7 +119,28 @@ const cancelInput = z.literal(true).optional().describe("Cancels all of it. Noth
 async function loadLine(ctx: PlanContext, visit: DocumentReference, value: unknown) {
   const { ref, data } = await ctx.load(value, "checkouts/items");
   if (ref.parent.parent?.path !== visit.path) throw refuse`${ref} gehört nicht zu ${visit}.`;
-  return { ref, item: asItem(data) };
+  const item = asItem(data);
+  return { ref, item, model: item.pricingModel ?? (await modelOf(ctx.draft, item)) };
+}
+
+/** A corrected visit's lines don't say how they were measured, the article does. */
+async function modelOf(
+  draft: Draft,
+  { catalogId, variantId }: CheckoutItemEntity
+): Promise<PricingModel | null> {
+  const article = catalogId && ((await draft.get(catalogId)) as unknown as CatalogEntity | null);
+  const variant = variantId
+    ? article?.variants.find(({ id }) => id === variantId)
+    : article?.variants[0];
+  return variant?.pricingModel ?? null;
+}
+
+/** The articles a visit gets a membership or a badge by, not only a line. */
+async function isSpecial(draft: Draft, article: DocumentReference | null | undefined) {
+  const references = await draft.get(getFirestore().doc("config/catalog-references"));
+  return [references?.membership, references?.badge].some(
+    (special) => !!article && (special as DocumentReference | undefined)?.path === article.path
+  );
 }
 
 interface Measured {
@@ -123,6 +150,12 @@ interface Measured {
   formInputs?: CheckoutItemEntity["formInputs"];
 }
 
+/** What rounds to nothing would be dropped from the bill. */
+function positive(of: DocumentReference, quantity: number): number {
+  if (quantity <= 0) throw refuse`${of}: Das ist zu wenig, um es zu verrechnen.`;
+  return quantity;
+}
+
 /** Null: no other amount is given. */
 function measured(
   of: DocumentReference,
@@ -130,7 +163,9 @@ function measured(
   { quantity, sizeCm, totalPrice }: Amount
 ): Measured | null {
   if (quantity === undefined && !sizeCm && totalPrice === undefined) return null;
-  if (model === "direct" || model === "sla") {
+  // Without an article somebody typed it, and either will do.
+  const isAmount = model === null && quantity === undefined && !sizeCm;
+  if (model === "direct" || model === "sla" || isAmount) {
     if (totalPrice === undefined || quantity !== undefined || sizeCm) {
       throw refuse`${of} hat keine Menge, sondern einen Betrag (totalPrice).`;
     }
@@ -142,11 +177,11 @@ function measured(
     if (model !== "area") throw refuse`${of} wird nicht nach Fläche verrechnet.`;
     const { length, width } = sizeCm;
     return {
-      quantity: Math.round(length * width * 100) / 1e6,
+      quantity: positive(of, Math.round(length * width * 100) / 1e6),
       formInputs: [length, width].map((n) => ({ quantity: n, unit: "cm" })),
     };
   }
-  const q = Math.round(quantity! * 1e6) / 1e6;
+  const q = positive(of, Math.round(quantity! * 1e6) / 1e6);
   if (model === "count" && !Number.isInteger(q)) throw refuse`${of} gibt es nur in ganzen Stücken.`;
   const typed: Partial<Record<PricingModel, [number, string]>> = {
     length: [100, "cm"],
@@ -168,15 +203,10 @@ async function newLine(
   { item, variantId, ...given }: NewLine
 ): Promise<{ article: DocumentReference; line: CheckoutItemEntity }> {
   const { ref, data } = await loadArticle(ctx, item);
-  const references = await ctx.draft.get(getFirestore().doc("config/catalog-references"));
-  if (
-    [references?.membership, references?.badge].some(
-      (special) => (special as DocumentReference | undefined)?.path === ref.path
-    )
-  ) {
-    throw refuse`${ref} lässt sich hier nicht verkaufen.`;
-  }
-  const { name, variants, workshops, type } = data as unknown as CatalogEntity;
+  if (await isSpecial(ctx.draft, ref)) throw refuse`${ref} lässt sich hier nicht verkaufen.`;
+  const { name, variants, workshops, type, active } = data as unknown as CatalogEntity;
+  // A bill from before may well need one that is gone by now.
+  if (!active && checkout.status === "open") throw refuse`${ref} ist ausgeschaltet.`;
   const variant = variantId ? variants.find(({ id }) => id === variantId) : variants[0];
   if (!variant) {
     throw refuse`${ref} gibt es nur als ${variants.map(({ id }) => id).join(", ")} (variantId).`;
@@ -205,16 +235,28 @@ async function newLine(
   };
 }
 
-/** Prices for members go to whoever was one when the visit began. */
+/** On an open visit today's price; on a billed one that of the day of the visit. */
 async function tierOf(
   { draft, now }: PlanContext,
   { userId, created, status }: CheckoutEntity
 ): Promise<"member" | "none"> {
   const user = userId && (await draft.get(userId));
-  const membership = user && (await membershipOf(draft, user, now.toMillis()));
-  if (!membership) return "none";
-  const { created: since } = membership.data;
-  return status === "open" || (since?.toMillis() ?? 0) <= created.toMillis() ? "member" : "none";
+  if (!user) return "none";
+  if (status === "open") {
+    return (await membershipOf(draft, user, now.toMillis())) ? "member" : "none";
+  }
+  const all = getFirestore().collection("memberships");
+  const theirs = await draft.find(all, all.where("members", "array-contains", userId), (data) =>
+    asMembership(data).members.some(({ path }) => path === userId.path)
+  );
+  return theirs.some(({ data }) => {
+    const { created: since, validUntil } = asMembership(data);
+    return (
+      (since?.toMillis() ?? 0) <= created.toMillis() && validUntil.toMillis() > created.toMillis()
+    );
+  })
+    ? "member"
+    : "none";
 }
 
 const shownAmount = ({
@@ -295,8 +337,7 @@ const setVisit = operation({
     const touched: DocumentReference[] = [];
     const removed: DocumentReference[] = [];
     for (const { line: value, remove, ...given } of lines) {
-      const { ref: at, item } = await loadLine(ctx, ref, value);
-      const model = item.pricingModel ?? null;
+      const { ref: at, item, model } = await loadLine(ctx, ref, value);
       if (remove) {
         if (Object.values(given).some((v) => v !== undefined)) {
           throw refuse`${at}: Entweder weg oder anders.`;
@@ -306,7 +347,8 @@ const setVisit = operation({
         touched.push(at);
         continue;
       }
-      if (isBadgeItem(item)) throw refuse`${at} lässt sich nur entfernen.`;
+      if (isBadgeItem(item) || (await isSpecial(draft, item.catalogId)))
+        throw refuse`${at} lässt sich nur entfernen.`;
       if (model === "sla") {
         throw refuse`${at}: Harz und Schichten kann nur die Person selbst ändern. Entfernen geht.`;
       }
@@ -397,10 +439,9 @@ const correctVisit = operation({
   area: "visits",
   capability: "visits.write",
   description:
-    "Corrects or cancels visits that have an unpaid bill (or one of CHF 0): the bill is cancelled " +
+    "Corrects or cancels visits that have an unpaid bill: the bill is cancelled " +
     "and, unless `cancel`, replaced by a corrected one, which goes out by mail. Leave out what " +
-    "should stay. Put visits on the same Sammelrechnung into one operation, or it is replaced " +
-    "several times. A line with another price than in the catalog, and a new person, are only " +
+    "should stay. Visits on the same Sammelrechnung belong into one operation. A line with another price than in the catalog, and a new person, are only " +
     "possible in the admin app.",
   label: ({ visits }) =>
     visits.every(({ cancel }) => cancel) ? "Rechnung stornieren" : "Rechnung korrigieren",
@@ -428,6 +469,7 @@ const correctVisit = operation({
     const { draft, now, uid } = ctx;
     const db = getFirestore();
     const says = new Map<string, Phrase[]>();
+    const charged: { visit: DocumentReference; at: number }[] = [];
     const corrections: CorrectCheckoutEntry[] = [];
     for (const { visit, cancel, ...changes } of visits) {
       const { ref, data } = await ctx.load(visit, "checkouts");
@@ -435,6 +477,18 @@ const correctVisit = operation({
       const checkout = asCheckout(data);
       if (checkout.status === "open") {
         throw refuse`${ref} ist noch offen und hat keine Rechnung (set_visit).`;
+      }
+      const bill = checkout.billRef && (await draft.get(checkout.billRef));
+      if (bill) {
+        refuseIfSending(checkout.billRef!, asBill(bill), now);
+        const into = asBill(bill).aggregatedIntoBillRef;
+        const collected = into && (await draft.get(into));
+        if (collected) {
+          refuseIfSending(into, asBill(collected), now);
+          if (!(await draft.before(into))) {
+            throw refuse`${ref} ist auf derselben Sammelrechnung wie ein anderer Besuch dieser Änderung. Beide gehören in dieselbe Operation.`;
+          }
+        }
       }
       if (cancel) {
         if (Object.values(changes).some((v) => v !== undefined)) {
@@ -449,15 +503,26 @@ const correctVisit = operation({
       }
       const { items, effects } = await correctedLines(ctx, ref, checkout, changes);
       const persons = correctedPersons(ref, checkout, changes.persons ?? [], effects);
-      corrections.push({
-        checkoutId: ref.id,
-        replacement: { persons, items, tip: changes.tip ?? checkout.summary?.tip ?? 0 },
-      });
+      const tip = changes.tip ?? checkout.summary?.tip ?? 0;
+      if (effects.length === 0 && tip === (checkout.summary?.tip ?? 0)) {
+        throw refuse`${ref} ist schon so.`;
+      }
+      for (const { person, feeWaived } of changes.persons ?? []) {
+        if (feeWaived !== false) continue;
+        const gone = changes.persons!.filter((p) => p.remove && p.person < person).length;
+        charged.push({ visit: ref, at: person - gone });
+      }
+      corrections.push({ checkoutId: ref.id, replacement: { persons, items, tip } });
       says.set(ref.id, effects);
     }
 
     const outcome = await refusing(async () => {
       const prepared = await priceReplacements(db, corrections, now);
+      for (const { visit, at } of charged) {
+        if (prepared.get(visit.id)?.persons[at]?.entryFeeWaivedToday) {
+          throw refuse`${visit}: Die Nutzungsgebühr wurde an diesem Tag schon bei einem anderen Besuch bezahlt.`;
+        }
+      }
       return correctInStore(draftStore(ctx), db, {
         reason: REASONS[reason],
         corrections,
@@ -466,10 +531,14 @@ const correctVisit = operation({
         now,
       });
     });
-    ctx.after(async () =>
-      (await sendCorrection(outcome))
-        ? null
-        : say`Noch nicht alle Mails sind draussen. Sie gehen in der nächsten Stunde von selbst.`
+    ctx.after(
+      async () =>
+        (await sendCorrection(outcome))
+          ? null
+          : say`Noch nicht alle Mails sind draussen. Sie gehen in der nächsten Stunde von selbst.`,
+      outcome.topLevelBillIds.length +
+        outcome.noticeBillIds.length +
+        (outcome.revisionBillId ? 1 : 0)
     );
 
     return async () => {
@@ -503,7 +572,7 @@ const correctVisit = operation({
         if (bill.aggregatedIntoBillRef) continue;
         effects.push(
           after
-            ? await mailOf(draft, checkout, REASONS[reason])
+            ? await mailOf(draft, after, REASONS[reason])
             : await noticeOf(draft, bill, checkout as unknown as Data, REASONS[reason])
         );
       }
@@ -514,11 +583,10 @@ const correctVisit = operation({
       }
       for (const path of old) {
         const { bill, after } = await replaced(db.doc(path));
-        const checkout = await draft.get(bill.checkouts[0]);
         effects.push(
           after
-            ? await mailOf(draft, asCheckout(checkout ?? {}), REASONS[reason])
-            : await noticeOf(draft, bill, checkout, REASONS[reason])
+            ? await mailOf(draft, after, REASONS[reason])
+            : await noticeOf(draft, bill, await draft.get(bill.checkouts[0]), REASONS[reason])
         );
       }
       return { effects };
@@ -528,8 +596,8 @@ const correctVisit = operation({
 
 const asBill = (data: Data) => data as unknown as BillEntity;
 
-async function mailOf(draft: Draft, checkout: CheckoutEntity, reason: string): Promise<Phrase> {
-  const to = await recipientOf(draft, checkout as unknown as Data);
+async function mailOf(draft: Draft, bill: BillEntity, reason: string): Promise<Phrase> {
+  const to = await recipientOf(draft, await draft.get(bill.checkouts[0]));
   return to
     ? say`${to} bekommt die neue Rechnung per Mail, mit dem Grund «${reason}».`
     : say`Es geht keine Mail hinaus, weil keine Adresse hinterlegt ist.`;
@@ -553,10 +621,10 @@ async function correctedLines(
   );
   const seen = new Set<string>();
   for (const { line: value, remove, ...given } of lines) {
-    const { ref, item } = await loadLine(ctx, visit, value);
+    const { ref, item, model } = await loadLine(ctx, visit, value);
     if (seen.has(ref.id)) throw refuse`${ref} kommt mehrmals vor.`;
     seen.add(ref.id);
-    const amounts = measured(ref, item.pricingModel ?? null, given);
+    const amounts = measured(ref, model, given);
     if (remove) {
       if (amounts) throw refuse`${ref}: Entweder weg oder anders.`;
       kept.delete(ref.id);
@@ -571,8 +639,11 @@ async function correctedLines(
       unitPrice,
       totalPrice: cents(amounts.quantity * unitPrice),
     };
+    if (after.quantity === item.quantity && after.totalPrice === item.totalPrice) continue;
     kept.set(ref.id, after);
-    effects.push(changedLine(ref, item, after));
+    effects.push(
+      changedLine(ref, { ...item, pricingModel: model }, { ...after, pricingModel: model })
+    );
   }
   const all = [...kept.values()];
   for (const given of addLines) {
@@ -659,7 +730,7 @@ function correctedPersons(
       const [from, to] = [person.userType, userType].map((t) => USER_TYPE_LABELS[t as UserType]);
       effects.push(say`${who}: ${from ?? "–"} → ${to}.`);
     }
-    if (feeWaived !== undefined && feeWaived !== person.entryFeeWaivedToday) {
+    if (feeWaived !== undefined && feeWaived !== (person.entryFeeWaivedToday ?? false)) {
       effects.push(say`${who}: ${feeWaived ? "ohne" : "mit"} Nutzungsgebühr.`);
     }
     persons[at] = {
@@ -722,24 +793,34 @@ export const VISITS_AREA: Area = {
     const problems: Phrase[] = [];
     const checkouts = getFirestore().collection("checkouts");
     const closed = new Map<string, DocumentReference>();
+    const open = new Map<string, DocumentReference>();
     for (const { ref } of draft.writes()) {
       if (ref.parent.id === "items" && ref.parent.parent) {
         const visit = ref.parent.parent;
         const stored = await draft.before(visit);
         // Null: a correction creates it together with its lines.
-        if (stored && stored.status !== "open") closed.set(visit.path, visit);
+        if (stored) (stored.status === "open" ? open : closed).set(visit.path, visit);
       }
       if (ref.parent.path !== checkouts.path) continue;
       const data = await draft.get(ref);
       const owner = data?.status === "open" && asCheckout(data).userId;
       if (!owner || (await draft.before(ref))?.status === "open") continue;
-      const open = await draft.find(
+      const others = await draft.find(
         checkouts,
         checkouts.where("userId", "==", owner).where("status", "==", "open"),
         (c) => c.status === "open" && asCheckout(c).userId?.path === owner.path
       );
-      if (open.length > 1)
+      if (others.length > 1)
         problems.push(say`${owner} hat inzwischen einen anderen offenen Besuch.`);
+    }
+    for (const visit of open.values()) {
+      const stored = asCheckout((await draft.before(visit))!);
+      if (
+        hasPendingTerminalAttempt(stored, Date.now()) ||
+        Object.values(stored.webAttempts ?? {}).some(mayJustBePaid)
+      ) {
+        problems.push(say`${visit} wird vielleicht gerade bezahlt.`);
+      }
     }
     for (const visit of closed.values()) problems.push(say`${visit} ist nicht mehr offen.`);
     return problems;

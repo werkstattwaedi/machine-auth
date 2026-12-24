@@ -111,7 +111,7 @@ audit log gets an entry of its own, with who applied it and who had it prepared.
 **A mail or a PDF is a step after the change.** A plan registers it with
 `ctx.after`; it runs once, when the records are stored, by calling the existing
 server function. If it fails, the change stays, and the page and Claude's tool say
-what is missing. One change has at most 20 steps, since the person waits for them.
+what is missing. One change sends at most 20 mails, since the person waits for them.
 
 **What has left the house can't be undone.** An operation that sends a mail or
 numbers a bill is marked `undo: false`. The page says so before «Anwenden», and a

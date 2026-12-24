@@ -490,7 +490,7 @@ Needs `visits.write`.
 
 ### correct_visit
 
-Corrects or cancels visits that have an unpaid bill (or one of CHF 0): the bill is cancelled and, unless `cancel`, replaced by a corrected one, which goes out by mail. Leave out what should stay. Put visits on the same Sammelrechnung into one operation, or it is replaced several times. A line with another price than in the catalog, and a new person, are only possible in the admin app.
+Corrects or cancels visits that have an unpaid bill: the bill is cancelled and, unless `cancel`, replaced by a corrected one, which goes out by mail. Leave out what should stay. Visits on the same Sammelrechnung belong into one operation. A line with another price than in the catalog, and a new person, are only possible in the admin app.
 
 Needs `visits.write`.
 

@@ -374,7 +374,17 @@ describe("MCP changes of visits and bills (integration)", function () {
         change({ addLines: [{ item: "catalog/badge", quantity: 1 }] }),
         "hier nicht verkaufen"
       );
+      const tiny = { length: 0.05, width: 0.05 };
+      await refused(change({ addLines: [{ item: "catalog/birch", sizeCm: tiny }] }), "zu wenig");
+      await db.doc("catalog/screws").update({ active: false });
+      await refused(
+        change({ addLines: [{ item: "catalog/screws", quantity: 1 }] }),
+        "ausgeschaltet"
+      );
       await refused(change({ addLines: [{ item: "catalog/birch", quantity: 1 }] }), "sizeCm");
+      await db.doc("config/catalog-references").update({ membership: db.doc("catalog/birch") });
+      await db.doc(at).update({ catalogId: db.doc("catalog/birch") });
+      await refused(change({ lines: [{ line: at, quantity: 3 }] }), "nur entfernen");
     });
 
     it("cancels one, but not while somebody pays", async () => {
@@ -498,6 +508,112 @@ describe("MCP changes of visits and bills (integration)", function () {
       expect((await read("bills/bc")).aggregatedIntoBillRef.id).to.equal(next.id);
       expect(mail.calledOnceWith(next.id)).to.equal(true);
       expect(notice.called).to.equal(false);
+    });
+
+    const onSammelrechnung = async (ids: string[]) => {
+      for (const [i, id] of ids.entries()) {
+        await visit(`v${id}`, [line(10)], {
+          billRef: db.doc(`bills/b${id}`),
+          paymentMethod: "monthly",
+        });
+        await bill(`b${id}`, [`v${id}`], {
+          referenceNumber: 61000 + i * 1000,
+          paymentMethod: "monthly",
+          document: "beleg",
+          kind: "beleg",
+          aggregatedIntoBillRef: db.doc("bills/all"),
+        });
+      }
+      await bill(
+        "all",
+        ids.map((id) => `v${id}`),
+        { referenceNumber: 50000, amount: 25 * ids.length, document: "sammelrechnung" }
+      );
+    };
+
+    it("replaces a Sammelrechnung only once per change", async () => {
+      await onSammelrechnung(["a", "b"]);
+      const both = await run([correct({ cancel: true }, "va"), correct({ tip: 5 }, "vb")]);
+      expect(both.applicable).to.equal(false);
+      expect(texts(both).join()).to.contain("in dieselbe Operation");
+    });
+
+    it("charges a fee again only if that day's isn't paid elsewhere", async () => {
+      await visit("v0", [], { closedAt: Timestamp.fromMillis(CREATED.toMillis() - 3_600_000) });
+      const waived = { ...(await read("checkouts/v1")).persons[0], entryFeeWaivedToday: true };
+      await db.doc("checkouts/v1").update({ persons: [waived], "summary.entryFees": 0 });
+      const charge = correct({ persons: [{ person: 0, feeWaived: false }] });
+      await refused(charge, "an diesem Tag schon");
+      await db.doc("checkouts/v0").delete();
+      expect(await previewThenApply(charge)).to.include("erika: mit Nutzungsgebühr.");
+    });
+
+    it("says who gets the mail as it is after the correction", async () => {
+      const guest = (name: string, email: string | null) => ({
+        name,
+        email,
+        userType: "erwachsen",
+        usageType: "regular",
+      });
+      await db.doc("checkouts/v1").update({
+        userId: null,
+        persons: [guest("A", "a@example.com"), guest("B", null)],
+      });
+      const said = await previewThenApply(correct({ persons: [{ person: 0, remove: true }] }));
+      expect(said.join()).to.contain("keine Adresse").and.not.contain("Der Gast bekommt");
+    });
+
+    it("can correct a visit again, by size where the article is", async () => {
+      await visit(
+        "v1",
+        [
+          line(20, {
+            pricingModel: "area",
+            quantity: 0.5,
+            unitPrice: 40,
+            catalogId: db.doc("catalog/birch"),
+            variantId: "default",
+          }),
+        ],
+        { billRef: db.doc("bills/b1") }
+      );
+      const size = (n: number) => ({ sizeCm: { length: 100, width: n } });
+      await run([correct({ lines: [{ line: "checkouts/v1/items/v1-0", ...size(100) }] })], true);
+      const { supersededByCheckoutRef: next } = await read("checkouts/v1");
+      const [item] = (await next.collection("items").get()).docs;
+      const said = await previewThenApply(
+        correct({ lines: [{ line: item.ref.path, ...size(200) }] }, next.id)
+      );
+      expect(said).to.include(`${item.id}: 1 m², CHF 40.00 → 2 m², CHF 80.00.`);
+    });
+
+    it("refuses a correction that changes nothing", async () => {
+      await refused(
+        correct({ lines: [{ line: "checkouts/v1/items/v1-0", quantity: 5 }], tip: 0 }),
+        "ist schon so"
+      );
+      await refused(correct({ persons: [{ person: 0, feeWaived: false }] }), "ist schon so");
+    });
+
+    it("prices for whoever was a member on the day of the visit", async () => {
+      await db.doc("memberships/m1").set({
+        type: "single",
+        status: "expired",
+        ownerUserId: db.doc("users/erika"),
+        members: [db.doc("users/erika")],
+        created: Timestamp.fromMillis(CREATED.toMillis() - DAY),
+        validUntil: Timestamp.fromMillis(CREATED.toMillis() + DAY),
+        autoRenew: false,
+        paymentCheckouts: [],
+      });
+      const said = await run([correct({ addLines: [{ item: "catalog/screws", quantity: 4 }] })]);
+      expect(texts(said)).to.include("screws kommt dazu (4 Stk, CHF 4.00).");
+    });
+
+    it("doesn't send a bill and cancel it in one change", async () => {
+      const both = await run([{ op: "send_bill", bill: "bills/b1" }, correct({ cancel: true })]);
+      expect(both.applicable).to.equal(false);
+      expect(texts(both).join()).to.contain("Beides zusammen geht nicht");
     });
 
     it("refuses what the admin app refuses, without a name", async () => {

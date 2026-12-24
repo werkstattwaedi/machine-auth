@@ -58,7 +58,7 @@ export interface PlanContext {
    * What can't be part of the transaction, such as a mail: runs once, after
    * the change is stored. Returns what went wrong; it must not throw for that.
    */
-  after(step: () => Promise<Phrase | null>): void;
+  after(step: () => Promise<Phrase | null>, mails?: number): void;
 }
 
 export interface Description {
