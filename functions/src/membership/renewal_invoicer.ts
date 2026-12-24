@@ -51,6 +51,7 @@ import {
   type DocumentReference,
   type Firestore,
 } from "firebase-admin/firestore";
+import { fromZonedTime } from "date-fns-tz";
 import type {
   CatalogEntity,
   CatalogReferencesEntity,
@@ -63,11 +64,16 @@ import { priceForTier } from "../types/firestore_entities";
 import { INVOICE_PAYMENT_METHOD } from "@oww/shared";
 import { allocateBill } from "../invoice/create_bill";
 import { formatFullName } from "../util/username-utils";
-import { formatWorkshopDateTime } from "../util/workshop_timezone";
+import {
+  formatWorkshopDateTime,
+  getWorkshopTimezone,
+} from "../util/workshop_timezone";
 import { plusOneYear } from "./shared";
 
 /** Days before `validUntil` to issue the renewal invoice (issue #323, Q1). */
 export const RENEWAL_WINDOW_DAYS = 30;
+/** When the job runs, in the workshop's time. */
+export const RENEWAL_HOUR = 4;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Cap per run so a backlog can't OOM / runaway-write. */
@@ -86,28 +92,58 @@ export interface RenewalInvoicerSummary {
   billIds: string[];
 }
 
-/**
- * Resolve the membership-fee catalog doc + the variant for a membership
- * type, returning the renewal (member-tier) unit price. Returns null when
- * the SKU isn't configured — the caller skips that membership.
- */
-async function resolveRenewalSku(
-  database: Firestore,
-  type: "single" | "family",
-): Promise<{
+/** Whether a bill for the next year goes out by itself. */
+export function isRenewing(
+  membership: Pick<MembershipEntity, "autoRenew" | "status">,
+): boolean {
+  // autoRenew defaults to true when absent (legacy docs renew until
+  // explicitly cancelled — see backfill-membership-autorenew.ts).
+  return membership.autoRenew !== false && membership.status === "active";
+}
+
+/** Ends that a run at this time bills: `from ≤ validUntil < until`. */
+function renewalWindow(run: Date): { from: number; until: number } {
+  return {
+    from: run.getTime() + (RENEWAL_WINDOW_DAYS - 2) * DAY_MS,
+    until: run.getTime() + RENEWAL_WINDOW_DAYS * DAY_MS,
+  };
+}
+
+/** The next run that bills a membership ending then, or null if it's too late. */
+export function renewalRunFor(validUntil: Date, now: Date): Date | null {
+  const end = validUntil.getTime();
+  const start = Math.max(
+    now.getTime(),
+    end - (RENEWAL_WINDOW_DAYS + 2) * DAY_MS,
+  );
+  // One day more than the window is wide on either side.
+  for (let i = 0; i <= 6; i++) {
+    const day = formatWorkshopDateTime(new Date(start + i * DAY_MS), "yyyy-MM-dd");
+    const run = fromZonedTime(
+      `${day}T${String(RENEWAL_HOUR).padStart(2, "0")}:00:00`,
+      getWorkshopTimezone(),
+    );
+    const { from, until } = renewalWindow(run);
+    if (run > now && from <= end && end < until) return run;
+  }
+  return null;
+}
+
+export interface RenewalSku {
   catalogRef: DocumentReference;
   catalog: CatalogEntity;
   variantId: string;
   label: string;
   pricingModel: CatalogEntity["variants"][number]["pricingModel"];
   unitPrice: number;
-} | null> {
-  const refsSnap = await database.doc("config/catalog-references").get();
-  const refs = refsSnap.data() as CatalogReferencesEntity | undefined;
-  if (!refs?.membership) return null;
-  const catalogSnap = await refs.membership.get();
-  if (!catalogSnap.exists) return null;
-  const catalog = catalogSnap.data() as CatalogEntity;
+}
+
+/** What a renewal of this type costs, or null if the item can't be sold. */
+export function renewalSkuOf(
+  catalogRef: DocumentReference,
+  catalog: CatalogEntity,
+  type: "single" | "family",
+): RenewalSku | null {
   if (!catalog.active) return null;
   const variant = catalog.variants?.find((v) => v.id === type);
   if (!variant) return null;
@@ -115,7 +151,7 @@ async function resolveRenewalSku(
   const unitPrice = priceForTier(variant.unitPrice, "member");
   if (!Number.isFinite(unitPrice) || unitPrice <= 0) return null;
   return {
-    catalogRef: refs.membership,
+    catalogRef,
     catalog,
     variantId: variant.id,
     label: variant.label
@@ -124,6 +160,23 @@ async function resolveRenewalSku(
     pricingModel: variant.pricingModel,
     unitPrice,
   };
+}
+
+/**
+ * Resolve the membership-fee catalog doc + the variant for a membership
+ * type, returning the renewal (member-tier) unit price. Returns null when
+ * the SKU isn't configured — the caller skips that membership.
+ */
+async function resolveRenewalSku(
+  database: Firestore,
+  type: "single" | "family",
+): Promise<RenewalSku | null> {
+  const refsSnap = await database.doc("config/catalog-references").get();
+  const refs = refsSnap.data() as CatalogReferencesEntity | undefined;
+  if (!refs?.membership) return null;
+  const catalogSnap = await refs.membership.get();
+  if (!catalogSnap.exists) return null;
+  return renewalSkuOf(refs.membership, catalogSnap.data() as CatalogEntity, type);
 }
 
 /**
@@ -141,12 +194,9 @@ export async function runRenewalInvoicer(
   // ticks, so a missed or shifted tick self-heals instead of silently
   // skipping a slice. Re-processing on the second tick is a no-op via the
   // `pendingRenewalBill` guard, so this is safe against double-invoicing.
-  const lower = Timestamp.fromMillis(
-    now.getTime() + (RENEWAL_WINDOW_DAYS - 2) * DAY_MS,
-  );
-  const upper = Timestamp.fromMillis(
-    now.getTime() + RENEWAL_WINDOW_DAYS * DAY_MS,
-  );
+  const window = renewalWindow(now);
+  const lower = Timestamp.fromMillis(window.from);
+  const upper = Timestamp.fromMillis(window.until);
 
   const snap = await database
     .collection("memberships")
@@ -272,8 +322,7 @@ export async function runRenewalInvoicer(
         if (!fresh.exists) return;
         const freshMembership = fresh.data() as MembershipEntity;
         if (freshMembership.pendingRenewalBill != null) return;
-        if (freshMembership.autoRenew === false) return;
-        if (freshMembership.status !== "active") return;
+        if (!isRenewing(freshMembership)) return;
 
         // allocateBill performs its own read (config/billing) before
         // writing the bill — Firestore requires all reads to precede all

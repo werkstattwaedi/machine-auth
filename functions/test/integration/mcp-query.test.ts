@@ -605,7 +605,7 @@ describe("MCP queries (integration)", function () {
       }
       for (const collection of [
         "audit_log",
-        "tokens",
+        "loginCodes",
         "people",
         "items",
         "mcpSessions",

@@ -306,11 +306,13 @@ export const SUBJECT_DATA_MAP: SubjectDataEntry[] = [
   },
   {
     collection: "mcpChanges",
-    piiFields: ["userId", "appliedBy, undoneBy", "title, operations (from Claude)", "applied (field values before and after)"],
+    piiFields: ["userId", "appliedBy, undoneBy", "subjects[] (everyone the change is about)", "title, operations (from Claude)", "applied (field values before and after)"],
     legalBasis: "Legitimate interest (administration)",
     retention: "TTL: with its query session; once applied, 30 days (expiresAt)",
     erasure: "delete",
-    notes: "So far only greetings can be changed this way, which hold no personal data.",
+    notes:
+      "Found by who had it prepared and by subjects[]. With it goes the possibility to undo it. Its " +
+      "audit_log entry holds only record paths, and neither a person's id nor a badge's.",
   },
   // Audited collections without personal data — listed so the coverage
   // test forces an explicit statement rather than an omission.

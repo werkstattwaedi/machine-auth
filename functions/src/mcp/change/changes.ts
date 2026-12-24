@@ -8,10 +8,10 @@
  */
 
 import {
+  DocumentReference,
   Timestamp,
   getFirestore,
   type DocumentData,
-  type DocumentReference,
   type Transaction,
 } from "firebase-admin/firestore";
 import {
@@ -22,10 +22,12 @@ import {
   type McpChangeEntity,
 } from "../entities";
 import { ToolInputError } from "../query/errors";
+import { isPlainMap } from "../query/read";
 import { saveInSession, type QuerySession } from "../query/sessions";
 import { Draft, revert } from "./draft";
 import { OPERATIONS, isOperation } from "./operations";
 import { PlanRefusal, say } from "./phrase";
+import { shapeOf } from "./schema";
 import {
   beginAreas,
   plainJson,
@@ -47,7 +49,7 @@ export interface OpenChange {
   data: McpChangeEntity;
 }
 
-/** Expired, or a deploy has removed one of its operations. */
+/** Expired, or a deploy has changed or removed one of its operations. */
 export class ChangeUnusableError extends Error {
   constructor(readonly reason: "expired" | "outdated" | "status") {
     super("The change can no longer be used");
@@ -83,7 +85,11 @@ const parse = (data: McpChangeEntity): PlannedOperation[] =>
 /** The operations a change consists of, whatever became of it. */
 export function operationsOf(data: McpChangeEntity): string[] {
   const names = (data.applied ?? parse(data)).map(({ op }) => op);
-  if (!names.every(isOperation)) throw new ChangeUnusableError("outdated");
+  // To apply one, its fields must be the same, too. To undo one, they don't matter.
+  const usable = data.applied
+    ? names.every(isOperation)
+    : parse(data).every(({ op, shape }) => isOperation(op) && shape === shapeOf(OPERATIONS[op]));
+  if (!usable) throw new ChangeUnusableError("outdated");
   return names;
 }
 
@@ -95,9 +101,10 @@ const tooLarge = (items: readonly PlannedItem[]): boolean =>
 export function previewChange(
   operations: readonly PlannedOperation[],
   newIds: readonly string[],
+  uid: string,
   skip?: ReadonlySet<number>
 ): Promise<BatchResult> {
-  return getFirestore().runTransaction((tx) => runBatch(tx, operations, newIds, skip), {
+  return getFirestore().runTransaction((tx) => runBatch(tx, operations, newIds, uid, skip), {
     readOnly: true,
   });
 }
@@ -120,6 +127,7 @@ export async function saveChange(
   }
   return saveInSession(mcpCollections().changes, session, {
     title,
+    subjects: peopleIn([operations, batch.items, aboutPeople(batch)]),
     status: "proposed",
     operations: json,
     newIds,
@@ -131,9 +139,30 @@ export async function saveChange(
   });
 }
 
-export function planChange(data: McpChangeEntity, skip: ReadonlySet<number>) {
+/** Everyone a change is about, so that an erasure finds it (ADR-0038). */
+function peopleIn(value: unknown): DocumentReference[] {
+  const paths = new Set<string>();
+  const visit = (v: unknown): void => {
+    const path = v instanceof DocumentReference ? v.path : isPlainMap(v) ? v.$ref : null;
+    if (typeof path === "string") {
+      if (/^users\/[^/]+$/.test(path)) paths.add(path);
+    } else if (Array.isArray(v)) v.forEach(visit);
+    else if (isPlainMap(v)) Object.values(v).forEach(visit);
+  };
+  visit(value);
+  return [...paths].map((path) => getFirestore().doc(path));
+}
+
+/**
+ * Whom a written record belongs to, though the change itself doesn't name
+ * them. What a person's own record refers to is somebody else's.
+ */
+const aboutPeople = ({ records }: BatchResult) =>
+  records.filter(({ ref }) => ref.parent.id !== "users").map(({ data }) => data);
+
+export function planChange(data: McpChangeEntity, uid: string, skip: ReadonlySet<number>) {
   operationsOf(data);
-  return previewChange(parse(data), data.newIds, skip);
+  return previewChange(parse(data), data.newIds, uid, skip);
 }
 
 async function readAgain(
@@ -152,7 +181,8 @@ async function readAgain(
 /**
  * The audit trigger logs every record by itself. It can't know that Claude
  * prepared the change, nor who made a deletion. Without the title: Claude
- * wrote it, and the log keeps for years what it holds.
+ * wrote it, and the log keeps for years what it holds. For the same reason
+ * without the ids of people and badges, which an erasure wouldn't find here.
  */
 function logChange(
   tx: Transaction,
@@ -173,7 +203,10 @@ function logChange(
       preparedBy: "Claude",
       preparedFor: data.userId.id,
       records: operations.flatMap(({ op, writes }) =>
-        writes.map((write) => `${op}: ${write.kind} ${write.ref.path}`)
+        writes.map(
+          ({ kind, ref: { parent, path } }) =>
+            `${op}: ${kind} ${["users", "tokens"].includes(parent.id) ? parent.id : path}`
+        )
       ),
     },
     timestamp: Timestamp.now(),
@@ -193,7 +226,7 @@ export async function applyChange(
   const db = getFirestore();
   return db.runTransaction(async (tx) => {
     const data = await readAgain(tx, ref, "proposed");
-    const batch = await runBatch(tx, parse(data), data.newIds, skip);
+    const batch = await runBatch(tx, parse(data), data.newIds, uid, skip);
     if (batch.fingerprint !== shownFingerprint || !batch.applicable) {
       return { applied: false, batch };
     }
@@ -210,10 +243,11 @@ export async function applyChange(
         writes,
         effects: effects.map((parts) => ({ parts })),
       }));
-    batch.commit(uid);
+    batch.commit();
     const now = Timestamp.now();
     tx.update(ref, {
       status: "applied",
+      subjects: peopleIn([applied, aboutPeople(batch)]),
       applied,
       appliedBy: db.collection("users").doc(uid),
       appliedAt: now,

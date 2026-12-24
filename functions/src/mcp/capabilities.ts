@@ -27,7 +27,12 @@ export const READ_CAPABILITIES = [
   "greetings.read",
 ] as const;
 /** Needed to propose a change of that kind, and again to apply it (ADR-0057). */
-export const WRITE_CAPABILITIES = ["greetings.write"] as const;
+export const WRITE_CAPABILITIES = [
+  "greetings.write",
+  "memberships.write",
+  "machines.write",
+  "people.write",
+] as const;
 export type WriteCapability = (typeof WRITE_CAPABILITIES)[number];
 export const CAPABILITIES = [...READ_CAPABILITIES, ...WRITE_CAPABILITIES] as const;
 export type Capability = (typeof CAPABILITIES)[number];

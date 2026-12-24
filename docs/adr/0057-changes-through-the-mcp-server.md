@@ -46,12 +46,35 @@ rules that could go out of date, and what the page showed is what happens.
 - What must hold for a whole area after any change is checked once per area, also
   on undo.
 
+**The fields may change with any deploy.** Claude's three tools stay the same;
+the operations and their fields come from `describe_changes`, which it reads in
+every chat. So no version has to be kept alive. A change that was prepared before
+its fields changed can't be applied any more and has to be prepared again; undo
+doesn't need them. [`docs/mcp-changes.md`](../mcp-changes.md) is generated from the
+code and a test keeps it current, so that a review sees every change of the schema.
+
+**What there is so far:**
+
+| Area | Operations |
+|---|---|
+| Greetings | `set_greeting`, `remove_greeting`, `set_greeting_picture`, `remove_greeting_picture`, `set_greeting_settings` |
+| Memberships | `set_membership` (create, end, extend, renewal, owner, type, people) |
+| Permissions | `set_permission`, `remove_permission`, `set_person_permissions`, `set_machine` (what it requires) |
+| Badges | `set_badge` (block, unblock) |
+
+Left out on purpose: taking a machine out of service, because nothing outside the
+admin app respects it yet; registering a badge, which takes the badge itself; and
+roles, usage groups and e-mail addresses, on which access itself depends.
+
 **All ticked operations are applied in one transaction, or none.** One that
 builds on an unticked one is left out with it.
 
 **«Rückgängig» for 30 days.** The values from before are kept with the change.
 Undo compares only the fields the change wrote and refuses if one of them has
 been edited since.
+
+**A change knows everyone it is about.** Erasing a person deletes it, and with it
+the possibility to undo it.
 
 **The proposal is stored with real references, not handles,** and disappears with
 its query session. An applied one outlives the session and the connection. The

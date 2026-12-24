@@ -16,7 +16,7 @@ import {
 import type { McpChangePreview } from "@oww/shared";
 import { collectionOf } from "../query/fields";
 import { isPlainMap } from "../query/read";
-import { Draft, type RecordWrite } from "./draft";
+import { Draft, isCopy, type Data, type RecordWrite } from "./draft";
 import { AREAS, OPERATIONS } from "./operations";
 import { mustExist, type AreaName, type Describe, type PlanContext } from "./operation";
 import { PlanRefusal, refuse, say, type Phrase } from "./phrase";
@@ -24,6 +24,8 @@ import { PlanRefusal, refuse, say, type Phrase } from "./phrase";
 /** An operation as it is stored: checked, with real references. */
 export interface PlannedOperation {
   op: string;
+  /** Of its fields when it was proposed (`shapeOf`): a deploy may change them. */
+  shape: string;
   /** Label under which later operations name the record it creates. */
   as?: string;
   input: Record<string, unknown>;
@@ -50,10 +52,12 @@ export interface BatchResult {
   problems: Phrase[];
   /** Everything selected can be applied, and there is something. */
   applicable: boolean;
+  /** The written records as they are afterwards. */
+  records: { ref: DocumentReference; data: Data }[];
   /** Same text = same result. */
   fingerprint: string;
   /** Writes it all. Nothing can be read in the transaction after it. */
-  commit(uid: string): void;
+  commit(): void;
 }
 
 /** Labels a value refers to, as `{ new: label }` at any depth. */
@@ -88,8 +92,10 @@ export async function runBatch(
   operations: readonly PlannedOperation[],
   /** One per operation, for the record it may create. */
   newIds: readonly string[],
+  uid: string,
   skip: ReadonlySet<number> = new Set()
 ): Promise<BatchResult> {
+  const now = Timestamp.now();
   const areas = await beginAreas(
     tx,
     operations.map(({ op }) => OPERATIONS[op].area)
@@ -123,6 +129,8 @@ export async function runBatch(
 
     const ctx: PlanContext = {
       draft,
+      uid,
+      now,
       async load(value, collection) {
         if (isPlainMap(value) && typeof value.$ref === "string") {
           if (collectionOf(value.$ref) !== collection) {
@@ -173,39 +181,61 @@ export async function runBatch(
   }
 
   const chosen = items.filter((item) => item.selected);
+  sayOnce(chosen);
   const problems = await areas.check(draft);
+  const records: BatchResult["records"] = [];
+  for (const { ref } of draft.writes()) {
+    const data = await draft.get(ref);
+    if (data) records.push({ ref, data });
+  }
   return {
     draft,
     items,
     problems,
+    records,
     applicable:
       problems.length === 0 &&
       chosen.every((item) => !item.problem) &&
       chosen.some((item) => item.writes.length > 0),
-    fingerprint: fingerprintOf(chosen, problems),
-    commit(uid) {
+    fingerprint: fingerprintOf(chosen, problems, now),
+    commit() {
       draft.flush(uid);
       areas.finish();
     },
   };
 }
 
-function plain(value: unknown): unknown {
+/**
+ * Effects are about the whole change, so operations on the same record say the
+ * same. The last one keeps the sentence.
+ */
+function sayOnce(items: readonly PlannedItem[]): void {
+  const said = new Set<string>();
+  for (const item of [...items].reverse()) {
+    const paths = item.writes.filter((write) => !isCopy(write)).map(({ ref }) => ref.path);
+    const keys = (effect: Phrase) => paths.map((path) => plainJson([path, effect]));
+    item.effects = item.effects.filter((effect) => !keys(effect).some((key) => said.has(key)));
+    item.effects.flatMap(keys).forEach((key) => said.add(key));
+  }
+}
+
+function plain(value: unknown, now?: Timestamp): unknown {
   if (value instanceof DocumentReference) return { ref: value.path };
-  if (value instanceof Timestamp) return { ms: value.toMillis() };
-  if (Array.isArray(value)) return value.map(plain);
+  if (value instanceof Timestamp) return now?.isEqual(value) ? "now" : { ms: value.toMillis() };
+  if (Array.isArray(value)) return value.map((v) => plain(v, now));
   if (isPlainMap(value)) {
     // Firestore returns the keys of a map in its own order.
     const keys = Object.keys(value).sort();
-    return Object.fromEntries(keys.map((key) => [key, plain(value[key])]));
+    return Object.fromEntries(keys.map((key) => [key, plain(value[key], now)]));
   }
   return value;
 }
 
 /** Also the size of what a change stores, near enough. */
-export const plainJson = (value: unknown): string => JSON.stringify(plain(value));
+export const plainJson = (value: unknown, now?: Timestamp): string =>
+  JSON.stringify(plain(value, now));
 
-function fingerprintOf(items: readonly PlannedItem[], problems: Phrase[]): string {
+function fingerprintOf(items: readonly PlannedItem[], problems: Phrase[], now: Timestamp): string {
   const shown = items.map(({ index, writes, effects, problem, preview }) => ({
     index,
     writes: writes.map(({ ref, kind, fields }) => ({ ref, kind, fields })),
@@ -214,6 +244,6 @@ function fingerprintOf(items: readonly PlannedItem[], problems: Phrase[]): strin
     preview,
   }));
   return createHash("sha256")
-    .update(plainJson([shown, problems]))
+    .update(plainJson([shown, problems], now))
     .digest("hex");
 }

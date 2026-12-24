@@ -13,6 +13,7 @@ import {
   FieldValue,
   Timestamp,
   type CollectionReference,
+  type Query,
   type Transaction,
 } from "firebase-admin/firestore";
 import { hasOwn } from "../query/fields";
@@ -76,6 +77,12 @@ export function fieldChanges(before: Data, after: Data, path: string[] = []): Fi
   });
 }
 
+/** Follows from another record of the same change, which is the one to show. */
+export const isCopy = ({ ref, kind, fields }: RecordWrite): boolean =>
+  kind === "update" &&
+  ref.parent.id === "users" &&
+  fields.every(({ path }) => path[0] === "activeMembership");
+
 function recordWrite(
   ref: DocumentReference,
   before: Data | null,
@@ -104,6 +111,12 @@ export class Draft {
     return this.current(ref.path);
   }
 
+  /** As it is in the database, without the change. */
+  async before(ref: DocumentReference): Promise<Data | null> {
+    await this.get(ref);
+    return this.stored.get(ref.path) ?? null;
+  }
+
   /** Every record of a small collection, by id. */
   async all(collection: CollectionReference): Promise<Map<string, Data>> {
     if (!this.collections.has(collection.path)) {
@@ -118,6 +131,24 @@ export class Draft {
         return data ? [[ref.id, data]] : [];
       })
     );
+  }
+
+  /**
+   * The records a query finds, as they are after the operations so far.
+   * `matches` must ask the same as the query, of one record.
+   */
+  async find(
+    collection: CollectionReference,
+    query: Query,
+    matches: (data: Data) => boolean
+  ): Promise<{ ref: DocumentReference; data: Data }[]> {
+    for (const doc of (await this.tx.get(query)).docs) {
+      if (!this.stored.has(doc.ref.path)) this.remember(doc.ref, doc.data());
+    }
+    return [...this.refs.values()].flatMap((ref) => {
+      const data = ref.parent.path === collection.path ? this.current(ref.path) : null;
+      return data && matches(data) ? [{ ref, data }] : [];
+    });
   }
 
   /** How many records a collection holds, without reading them. */

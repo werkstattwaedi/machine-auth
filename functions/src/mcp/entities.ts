@@ -162,6 +162,8 @@ export interface McpChangeEntity {
   grantRef: DocumentReference | null;
   sessionRef: DocumentReference;
   title: string;
+  /** Everyone it is about. An erasure deletes the change. */
+  subjects: DocumentReference[];
   status: "proposed" | "applied" | "undone";
   /** JSON of the checked operations, with real references; null once applied. */
   operations: string | null;

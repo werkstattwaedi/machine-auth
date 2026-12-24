@@ -30,6 +30,10 @@ export function say(strings: TemplateStringsArray, ...parts: Part[]): Phrase {
   return phrase;
 }
 
+/** "1 Person", "3 Personen" */
+export const counted = (n: number, one: string, many: string): string =>
+  `${n} ${n === 1 ? one : many}`;
+
 /** "A, B und 4 weitere" */
 export function listed(refs: readonly DocumentReference[], max = 3): Phrase {
   // One left out would take as much room as its name.

@@ -25,6 +25,7 @@ import {
 import { mcpDocsOfUser, revokeGrant } from "../../src/mcp/cleanup";
 import { mcpChangeHandlers } from "../../src/mcp/change/page_handlers";
 import { mcpCollections } from "../../src/mcp/entities";
+import { openSession } from "../../src/mcp/query/sessions";
 
 const ORIGIN = "https://mcp.example.test";
 const DAY = 86_400_000;
@@ -187,7 +188,7 @@ describe("MCP changes (integration)", function () {
     const { data } = await propose(
       [
         { op: "set_greeting_picture", as: "sun", name: "Sonne", svg: SVG },
-        { op: "set_greeting", greeting: of.Samstag, rank: 6, picture: { new: "sun" } },
+        { op: "set_greeting", greeting: of.Samstag, rank: 6, illustration: { new: "sun" } },
         {
           op: "set_greeting",
           name: "Abend",
@@ -248,7 +249,7 @@ describe("MCP changes (integration)", function () {
     const { data } = await propose(
       [
         { op: "set_greeting_picture", as: "sun", name: "Sonne", svg: SVG },
-        { op: "set_greeting", greeting: of.Samstag, picture: { new: "sun" } },
+        { op: "set_greeting", greeting: of.Samstag, illustration: { new: "sun" } },
         { op: "set_greeting", greeting: of.Alltag, active: false },
       ],
       session
@@ -367,7 +368,7 @@ describe("MCP changes (integration)", function () {
     // An earlier operation can free the picture.
     const freed = await propose(
       [
-        { op: "set_greeting", greeting: of.Alltag, picture: null },
+        { op: "set_greeting", greeting: of.Alltag, illustration: null },
         { op: "remove_greeting_picture", picture: pictures.of["Säge"] },
       ],
       session
@@ -408,10 +409,33 @@ describe("MCP changes (integration)", function () {
     );
     expect(data.operations[0].effects.join()).to.not.contain("Wechselt");
 
+    // Two operations on one greeting: neither may show what is true only in between.
+    const twice = await propose(
+      [
+        { op: "set_greeting", greeting: of.Samstag, when: { weekday: [7] }, active: false },
+        {
+          op: "set_greeting",
+          greeting: of.Samstag,
+          active: true,
+          texts: [{ title: "Hoi zäme!", line: "" }],
+        },
+        { op: "set_greeting", greeting: of.Alltag, active: false },
+        { op: "remove_greeting", greeting: of.Alltag },
+      ],
+      session
+    );
+    const effects = twice.data.operations.map((o: Args) => ((o.effects ?? []) as string[]).join());
+    expect(effects.join()).to.not.contain("ausgeschaltet");
+    expect(effects[1]).to.contain("bisher");
+    expect(effects[2]).to.equal("");
+    const shown = await load(twice.data.change);
+    expect(JSON.stringify(shown.items[0].preview)).to.contain("Hoi zäme!");
+    expect(shown.items[2].preview ?? null).to.equal(null);
+
     // The picture is what they saw, though the greeting's own record is the same.
     const pictures = await handles("greeting_illustrations", session);
     const other = await propose(
-      [{ op: "set_greeting", greeting: of.Samstag, picture: pictures.of["Säge"] }],
+      [{ op: "set_greeting", greeting: of.Samstag, illustration: pictures.of["Säge"] }],
       session
     );
     const page = await load(other.data.change);
@@ -424,6 +448,18 @@ describe("MCP changes (integration)", function () {
     const result = await propose([{ op: "remove_greeting", greeting: of.Samstag }]);
     expect(result.isError).to.equal(true);
     expect(result.text).to.contain("Pass the session");
+  });
+
+  it("has to be prepared again if a deploy has changed the fields since", async () => {
+    const { of, session } = await handles("greeting_rules");
+    const { data } = await propose(
+      [{ op: "set_greeting", greeting: of.Alltag, active: false }],
+      session
+    );
+    const ref = mcpCollections(db).changes.doc(data.change);
+    const [operation] = JSON.parse((await ref.get()).data()!.operations!);
+    await ref.update({ operations: JSON.stringify([{ ...operation, shape: "old" }]) });
+    expect((await rejected(load(data.change))).code).to.equal("failed-precondition");
   });
 
   it("is not applied once its connection is revoked, whatever was left behind", async () => {
@@ -450,5 +486,341 @@ describe("MCP changes (integration)", function () {
     await revokeGrant(db, mcpCollections(db).grants.doc("grant1"));
     expect((await rejected(apply(page))).details.reason).to.equal("expired");
     expect((await greeting("saturday"))!.rank).to.equal(7);
+  });
+
+  describe("of people's data", () => {
+    let session: string;
+    let handle: (path: string) => string;
+
+    const DAY_ISO = (days: number) => new Date(Date.now() + days * DAY).toISOString().slice(0, 10);
+    const membership = (owner: string, data: Args = {}) => ({
+      type: "single",
+      status: "active",
+      lastPaidAt: null,
+      validUntil: Timestamp.fromMillis(Date.now() + 200 * DAY),
+      ownerUserId: db.doc(`users/${owner}`),
+      members: [db.doc(`users/${owner}`)],
+      paymentCheckouts: [],
+      notes: null,
+      created: Timestamp.now(),
+      createdBy: null,
+      ...data,
+    });
+    const get = async (path: string) => (await db.doc(path).get()).data() as any;
+
+    beforeEach(async () => {
+      for (const uid of ["erika", "otto"]) {
+        await db.doc(`users/${uid}`).set({
+          firstName: uid,
+          lastName: "Beispiel",
+          email: `${uid}@example.com`,
+          permissions: {},
+          roles: [],
+          created: Timestamp.now(),
+        });
+      }
+      await db.doc("permission/laser").set({ name: "Laser", description: null });
+      await db.doc("permission/saw").set({ name: "Säge", description: null });
+      await db.doc("machine/lasersaur").set({
+        name: "Lasersaur",
+        workshop: "makerspace",
+        requiredPermission: [db.doc("permission/laser")],
+      });
+      await db.doc("catalog/membership").set({
+        name: "Mitgliedschaft",
+        active: true,
+        variants: [
+          { id: "single", pricingModel: "count", unitPrice: { default: 60, member: 50 } },
+          { id: "family", pricingModel: "count", unitPrice: { default: 90, member: 80 } },
+        ],
+      });
+      await db.doc("config/catalog-references").set({ membership: db.doc("catalog/membership") });
+      session = (await handles("greeting_rules")).session;
+      const opened = await openSession(mcpCollections(db).sessions.doc(session));
+      handle = (path) => opened!.codec.record(path)!;
+    });
+
+    it("grants and takes away permissions, and says for which machines that matters", async () => {
+      const people = [handle("users/erika"), handle("users/otto")];
+      const { data } = await propose(
+        [{ op: "set_person_permissions", people, grant: [handle("permission/laser")] }],
+        session
+      );
+      expect(data.status, JSON.stringify(data)).to.equal("proposed");
+      expect(data.operations[0].effects[0]).to.contain(handle("machine/lasersaur"));
+      expect(JSON.stringify(data)).to.not.match(/erika|otto|Beispiel/i);
+
+      // "Granted at" is the time of applying, and no reason to ask again.
+      const page = await load(data.change);
+      expect(sentences(page.items[0].effects)[0]).to.equal(
+        "erika Beispiel und otto Beispiel können neu benutzen: Lasersaur."
+      );
+      expect((await apply(page)).status).to.equal("applied");
+      const grant = (await get("users/erika")).permissions.laser;
+      expect(grant.source).to.equal("admin");
+      expect(grant.grantedBy.id).to.equal("admin1");
+
+      // A later grant of something else doesn't stand in the way of undo.
+      await db
+        .doc("users/erika")
+        .update({ "permissions.saw": { permission: db.doc("permission/saw") } });
+      expect((await undo(data.change)).status).to.equal("undone");
+      expect(Object.keys((await get("users/erika")).permissions)).to.deep.equal(["saw"]);
+    });
+
+    it("removes a permission only once nothing needs it", async () => {
+      await db.doc("users/erika").update({
+        "permissions.laser": { permission: db.doc("permission/laser"), source: "legacy" },
+      });
+      const permission = handle("permission/laser");
+      const alone = await propose([{ op: "remove_permission", permission }], session);
+      expect(alone.data.problems[0].problem).to.contain(handle("machine/lasersaur"));
+      const machine = { op: "set_machine", machine: handle("machine/lasersaur") };
+      const open = await propose([{ ...machine, requiredPermission: [] }], session);
+      expect(open.data.problems[0].problem).to.contain("openToAll");
+      const all = await propose(
+        [
+          { op: "set_permission", as: "new", name: "Lasercutter" },
+          { ...machine, requiredPermission: [{ new: "new" }] },
+          { op: "set_person_permissions", people: [handle("users/erika")], revoke: [permission] },
+          { op: "remove_permission", permission },
+        ],
+        session
+      );
+      expect(all.data.status, all.text).to.equal("proposed");
+      // Neither operation takes the machine away from Erika by itself.
+      expect(all.data.operations[1].effects.join())
+        .to.contain("Nicht mehr benutzen")
+        .and.to.contain(handle("users/erika"));
+      expect((await apply(await load(all.data.change))).status).to.equal("applied");
+      expect(await get("permission/laser")).to.equal(undefined);
+      expect((await undo(all.data.change)).status).to.equal("undone");
+      expect((await get("permission/laser")).name).to.equal("Laser");
+    });
+
+    it("sees no loss where the new permission replaces the old one", async () => {
+      await db.doc("users/erika").update({
+        "permissions.laser": { permission: db.doc("permission/laser"), source: "legacy" },
+      });
+      const { data } = await propose(
+        [
+          {
+            op: "set_person_permissions",
+            people: [handle("users/erika")],
+            grant: [handle("permission/saw")],
+            revoke: [handle("permission/laser")],
+          },
+          {
+            op: "set_machine",
+            machine: handle("machine/lasersaur"),
+            requiredPermission: [handle("permission/saw")],
+          },
+        ],
+        session
+      );
+      expect(data.operations.flatMap((o: Args) => o.effects ?? [])).to.deep.equal([]);
+    });
+
+    it("tells of people who would have had access in a course to come", async () => {
+      const from = Timestamp.fromMillis(Date.now() + 5 * DAY);
+      const until = Timestamp.fromMillis(Date.now() + 6 * DAY);
+      await db.doc("users/erika").update({
+        "permissions.laser": {
+          permission: db.doc("permission/laser"),
+          source: "course",
+          windows: [{ from, until }],
+        },
+      });
+      const { data } = await propose(
+        [
+          {
+            op: "set_machine",
+            machine: handle("machine/lasersaur"),
+            requiredPermission: [handle("permission/saw")],
+          },
+        ],
+        session
+      );
+      expect(data.operations[0].effects.join()).to.contain(handle("users/erika"));
+    });
+
+    it("tells of people who lose access until a course to come", async () => {
+      const from = Timestamp.fromMillis(Date.now() + 5 * DAY);
+      const until = Timestamp.fromMillis(Date.now() + 6 * DAY);
+      await db.doc("users/erika").update({
+        "permissions.laser": { permission: db.doc("permission/laser"), source: "legacy" },
+        "permissions.saw": {
+          permission: db.doc("permission/saw"),
+          source: "course",
+          windows: [{ from, until }],
+        },
+      });
+      const machine = handle("machine/lasersaur");
+      const { data } = await propose(
+        [{ op: "set_machine", machine, requiredPermission: [handle("permission/saw")] }],
+        session
+      );
+      const [lost, nobody] = data.operations[0].effects;
+      expect(lost).to.contain("Nicht mehr benutzen").and.to.contain(handle("users/erika"));
+      expect(nobody).to.contain("vorerst niemand");
+    });
+
+    it("doesn't undo a new permission that is in use by now", async () => {
+      const { data } = await propose([{ op: "set_permission", name: "Laser 2" }], session);
+      await apply(await load(data.change));
+      const [created] = (await db.collection("permission").where("name", "==", "Laser 2").get())
+        .docs;
+      const machine = db.doc("machine/lasersaur");
+      await machine.update({ requiredPermission: [created.ref] });
+      const page = await undo(data.change);
+      expect(page.status).to.equal("applied");
+      expect(sentences(page.problems).join()).to.contain("noch gebraucht");
+      expect((await created.ref.get()).exists).to.equal(true);
+    });
+
+    it("counts only courses that still grant a permission", async () => {
+      const course = db.doc("courses/c1");
+      await course.set({ permissions: [db.doc("permission/saw")], closedAt: null });
+      const remove = [{ op: "remove_permission", permission: handle("permission/saw") }];
+      expect((await propose(remove, session)).data.problems[0].problem).to.contain(
+        "1 Kurs vergibt"
+      );
+      await course.update({ closedAt: Timestamp.now() });
+      expect((await propose(remove, session)).data.status).to.equal("proposed");
+    });
+
+    it("blocks a badge without ever showing its number", async () => {
+      await db.doc("tokens/04aabbccddeeff").set({
+        userId: db.doc("users/erika"),
+        registered: Timestamp.now(),
+        label: "Schlüsselbund",
+      });
+      const list = await call("query_data", { session, collection: "tokens" });
+      expect(list.text).to.not.contain("04aabbccddeeff").and.not.contain("Schlüsselbund");
+      const { data } = await propose(
+        [{ op: "set_badge", badge: list.data.rows[0][0], blocked: true }],
+        session
+      );
+      const page = await load(data.change);
+      expect(JSON.stringify(page)).to.not.contain("04aabbccddeeff");
+      expect(sentences(page.items[0].effects)[0]).to.contain("keinen aktiven Badge");
+      await apply(page);
+      expect((await get("tokens/04aabbccddeeff")).deactivated).to.be.instanceOf(Timestamp);
+      // Nothing erases this entry together with the person.
+      const log = await db.collection("audit_log").where("collection", "==", "mcpChanges").get();
+      expect(log.docs[0].get("after.records")).to.deep.equal(["set_badge: update tokens"]);
+    });
+
+    it("promises a free badge only to who is a member afterwards", async () => {
+      await db.doc("memberships/m").set(membership("erika"));
+      await db.doc("users/erika").update({ activeMembership: db.doc("memberships/m") });
+      await db.doc("tokens/04aabbccddeeff").set({ userId: db.doc("users/erika") });
+      const block = { op: "set_badge", badge: handle("tokens/04aabbccddeeff"), blocked: true };
+      const alone = await propose([block], session);
+      expect(alone.data.operations[0].effects.join()).to.contain("gratis");
+      const both = await propose(
+        [block, { op: "set_membership", membership: handle("memberships/m"), status: "cancelled" }],
+        session
+      );
+      expect(both.data.operations[0].effects.join())
+        .to.contain("keinen aktiven Badge")
+        .and.to.not.contain("gratis");
+    });
+
+    it("creates a membership and moves somebody between two", async () => {
+      await db.doc("memberships/old").set(membership("otto"));
+      await db.doc("users/otto").update({ activeMembership: db.doc("memberships/old") });
+      const base = {
+        op: "set_membership",
+        as: "m",
+        type: "family",
+        ownerUserId: handle("users/erika"),
+      };
+      const clash = await propose([{ ...base, addMembers: [handle("users/otto")] }], session);
+      expect(clash.data.problems[0].problem).to.contain(handle("memberships/old"));
+
+      const { data, text } = await propose(
+        [
+          { op: "set_membership", membership: handle("memberships/old"), status: "cancelled" },
+          { ...base, validUntil: DAY_ISO(100) },
+          { op: "set_membership", membership: { new: "m" }, addMembers: [handle("users/otto")] },
+        ],
+        session
+      );
+      expect(data.status, text).to.equal("proposed");
+      // Otto only changes membership: no word of normal prices.
+      expect(data.operations[0].effects.join()).to.not.contain("normale Preise");
+      // Both operations on the new one lead to the same bill; the last one says so.
+      expect(data.operations[1].effects ?? []).to.deep.equal([]);
+      expect(data.operations[2].effects.join()).to.contain("CHF 80.00");
+      const page = await load(data.change);
+      expect(page.items[1].records.map((r) => r.kind)).to.deep.equal(["create"]);
+      expect(JSON.stringify(page)).to.not.contain("createdBy");
+      expect((await apply(page)).status).to.equal("applied");
+      const mine = (await get("users/erika")).activeMembership;
+      expect((await get("users/otto")).activeMembership.path).to.equal(mine.path);
+      expect((await get(mine.path)).members).to.have.length(2);
+
+      expect((await undo(data.change)).status).to.equal("undone");
+      expect(await get(mine.path)).to.equal(undefined);
+      expect((await get("users/otto")).activeMembership.path).to.equal("memberships/old");
+      expect((await get("memberships/old")).status).to.equal("active");
+    });
+
+    it("refuses memberships that can't be, and says when a bill goes out", async () => {
+      await db.doc("memberships/m").set(membership("erika"));
+      await db.doc("users/erika").update({ activeMembership: db.doc("memberships/m") });
+      const set = (fields: Args) =>
+        propose(
+          [{ op: "set_membership", membership: handle("memberships/m"), ...fields }],
+          session
+        );
+      const problem = async (fields: Args) =>
+        (await set(fields)).data.problems.map((p: Args) => p.problem).join();
+      expect(await problem({ addMembers: [handle("users/otto")] })).to.contain("nur eine Person");
+      await db.doc("users/otto").update({ email: null });
+      const forOtto = { type: "single", ownerUserId: handle("users/otto") };
+      const noLogin = await propose([{ op: "set_membership", ...forOtto }], session);
+      expect(noLogin.data.problems[0].problem).to.contain("kein eigenes Login");
+      await db.doc("memberships/m").update({ pendingRenewalBill: db.doc("bills/b1") });
+      expect(await problem({ autoRenew: false })).to.contain("wird eine Verlängerung verrechnet");
+      await db.doc("memberships/m").update({ pendingRenewalBill: null });
+      expect(await problem({ validUntil: DAY_ISO(-2) })).to.contain("vorbei");
+      expect(await problem({ validUntil: DAY_ISO(2000) })).to.contain("3 Jahre");
+      expect(await problem({ removeMembers: [handle("users/erika")] })).to.contain(
+        "selber Mitglied"
+      );
+      const effect = async (fields: Args) =>
+        (await set(fields)).data.operations[0].effects.join(" ");
+      expect(await effect({ autoRenew: false })).to.contain("keine Verlängerungsrechnung");
+      expect(await effect({ extendDays: 30 })).to.contain("CHF 50.00");
+      expect(await effect({ validUntil: DAY_ISO(10) })).to.contain("zu spät");
+      expect(await effect({ status: "cancelled" }))
+        .to.contain("normale Preise")
+        .and.to.contain("sofort");
+
+      // Two operations on one membership speak of the result, and once.
+      const membershipHandle = handle("memberships/m");
+      const both = await propose(
+        [
+          { op: "set_membership", membership: membershipHandle, extendDays: 30 },
+          { op: "set_membership", membership: membershipHandle, autoRenew: false },
+        ],
+        session
+      );
+      expect(both.data.operations[0].effects ?? []).to.deep.equal([]);
+      expect(both.data.operations[1].effects.join()).to.contain("keine Verlängerungsrechnung");
+      const renewalOnly = (await set({ autoRenew: false })).data.change;
+      const ofErika = await mcpDocsOfUser(db, db.doc("users/erika"));
+      expect(ofErika.map((ref) => ref.path)).to.include(`mcpChanges/${renewalOnly}`);
+
+      const { data } = await set({ status: "cancelled" });
+      await apply(await load(data.change));
+      expect((await get("users/erika")).activeMembership).to.equal(null);
+      expect(await problem({ extendDays: 10 })).to.contain("gekündigt");
+      // An erasure finds it by the person, not only by who prepared it.
+      const about = await mcpDocsOfUser(db, db.doc("users/erika"));
+      expect(about.map((ref) => ref.path)).to.include(`mcpChanges/${data.change}`);
+    });
   });
 });

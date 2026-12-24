@@ -5,7 +5,12 @@
  * What an operation is (ADR-0057), and what its plan gets to work with.
  */
 
-import type { CollectionReference, DocumentReference, Transaction } from "firebase-admin/firestore";
+import type {
+  CollectionReference,
+  DocumentReference,
+  Timestamp,
+  Transaction,
+} from "firebase-admin/firestore";
 import { z } from "zod";
 import type { McpChangePreview } from "@oww/shared";
 import type { WriteCapability } from "../capabilities";
@@ -35,6 +40,13 @@ export const recordInput = (what: string) =>
 
 export interface PlanContext {
   draft: Draft;
+  /** Who applies it, or looks at the preview. */
+  uid: string;
+  /**
+   * For stamps such as "granted at". Written as it is, it doesn't count as a
+   * change of the result; anything computed from it does, so round that to a day.
+   */
+  now: Timestamp;
   /** The record behind a handle or label. Refuses if there is none (any more). */
   load(value: unknown, collection: CollectionName): Promise<{ ref: DocumentReference; data: Data }>;
   /** The new record of this operation. It has one id from proposal to undo. */
@@ -48,8 +60,9 @@ export interface Description {
 }
 
 /**
- * Runs once every operation is planned, so that it says nothing a later one
- * has made untrue. It reads the draft, and neither writes nor refuses.
+ * Runs once every operation is planned, and is about the whole change: compare
+ * `draft.before` with `draft.get`, so that it says nothing another operation
+ * has made untrue. It neither writes nor refuses.
  */
 export type Describe = () => Promise<Description>;
 
@@ -80,7 +93,7 @@ export function operation<S extends z.ZodObject>(
   return definition as unknown as Operation;
 }
 
-export const AREA_NAMES = ["greetings"] as const;
+export const AREA_NAMES = ["greetings", "memberships", "permissions", "badges"] as const;
 export type AreaName = (typeof AREA_NAMES)[number];
 
 export interface Area {

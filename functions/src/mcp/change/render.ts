@@ -15,7 +15,7 @@ import {
 } from "../query/fields";
 import { isEmpty, isPlainMap } from "../query/read";
 import { rawText, visible, type AccessCheck } from "../query/render";
-import { wholeRecord, type Data, type RecordWrite } from "./draft";
+import { isCopy, wholeRecord, type Data, type RecordWrite } from "./draft";
 import type { Phrase } from "./phrase";
 import type { PlannedItem } from "./run";
 
@@ -71,7 +71,9 @@ function shownValue(value: unknown, rule: FieldRule | undefined, nameOf: NameOf)
 function rowsOf(write: RecordWrite, nameOf: NameOf): McpChangeRecord["rows"] {
   const name = collectionOf(write.ref.path);
   const labels = SINGLE_RECORDS[write.ref.path]?.labels;
+  const omitted = name ? COLLECTIONS[name].omitted : [];
   return write.fields.flatMap((change) => {
+    if (omitted.includes(change.path.join("."))) return [];
     let rule: FieldRule | undefined;
     let fields: FieldRules | undefined = name ? COLLECTIONS[name].fields : undefined;
     const path = change.path.map((key) => {
@@ -115,11 +117,13 @@ export async function itemsForPage(
         label: item.label,
         selected: item.selected ?? true,
         needs: item.needs ?? [],
-        records: item.writes.map((write) => ({
-          title: nameOf(write.ref.path),
-          kind: write.kind,
-          rows: rowsOf(write, nameOf),
-        })),
+        records: item.writes
+          .filter((write) => !isCopy(write))
+          .map((write) => ({
+            title: nameOf(write.ref.path),
+            kind: write.kind,
+            rows: rowsOf(write, nameOf),
+          })),
         effects: item.effects.map(sentence),
         problem: item.problem ? sentence(item.problem) : null,
         preview: item.preview ?? null,
