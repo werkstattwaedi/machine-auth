@@ -6,6 +6,7 @@ import { isAllowedRedirect, mcpClient } from "./clients";
 
 const CLAUDE = mcpClient("https://claude.ai/oauth/mcp-oauth-client-metadata")!;
 const CLAUDE_CODE = mcpClient("https://claude.ai/oauth/claude-code-client-metadata")!;
+const ANTIGRAVITY = mcpClient("https://antigravity.google/oauth/client-metadata.json")!;
 
 describe("MCP clients", () => {
   it("knows only the pinned identities", () => {
@@ -23,6 +24,22 @@ describe("MCP clients", () => {
       "http://localhost:3118/callback",
     ]) {
       expect(isAllowedRedirect(CLAUDE, uri), uri).to.equal(false);
+    }
+  });
+
+  it("takes Google Antigravity's one address exactly", () => {
+    expect(isAllowedRedirect(ANTIGRAVITY, "https://antigravity.google/oauth-callback")).to.equal(
+      true
+    );
+    for (const uri of [
+      "https://antigravity.google/oauth-callback/",
+      "https://antigravity.google/oauth-callback?next=x",
+      "https://antigravity.google:8443/oauth-callback",
+      "http://antigravity.google/oauth-callback",
+      "https://antigravity.google.com/oauth/callback",
+      "http://localhost:3118/callback",
+    ]) {
+      expect(isAllowedRedirect(ANTIGRAVITY, uri), uri).to.equal(false);
     }
   });
 
