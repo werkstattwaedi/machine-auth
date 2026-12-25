@@ -1179,9 +1179,17 @@ export async function settleOnlinePaymentsBeforeClose(
     }
     return;
   }
+  const states = [...asked.values()];
+  // Money arrived, or is about to, that couldn't be matched to the visit.
+  if (states.includes("refused")) {
+    throw new HttpsError(
+      "failed-precondition",
+      "Deine Zahlung konnte nicht zugeordnet werden. Bitte melde dich beim Team.",
+    );
+  }
   // Approved: the visit awaits its money now, and closing it would charge
   // twice.
-  if ([...asked.values()].includes("authorized")) {
+  if (states.includes("authorized")) {
     throw new HttpsError(
       "failed-precondition",
       "Du hast diesen Besuch bereits online bezahlt.",

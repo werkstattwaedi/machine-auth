@@ -28,7 +28,7 @@ Every bill separates **how it is settled** (its committed payment method, which 
 flowchart LR
     Start(["Check-in / Purchase"]) --> Open["Open"]
     Open -- "Promise method or CHF 0" --> Closed(["Closed (mints Bill)"])
-    Open -- "Kiosk terminal approved" --> Awaiting["AwaitingPayment"]
+    Open -- "Payment approved (kiosk terminal or online)" --> Awaiting["AwaitingPayment"]
     Open -- "Provider confirms payment" --> Closed
     Awaiting -- "Provider confirms payment" --> Closed
     Open -. "Owner cancels (empty)" .-> VoidOpen["Cancelled (no Bill)"]

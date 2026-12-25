@@ -166,8 +166,8 @@ export async function handlePurchaseMembership(
     totalPrice: unitPrice,
   };
 
-  // A membership on a checkout the terminal approved still waits there
-  // until Wallee confirms it (#812, MEM-4): not active yet, but bought.
+  // A membership on a checkout with an approved payment still waits there
+  // until Wallee confirms the money (#812, MEM-4): not active yet, but bought.
   // Read outside the transaction below, unlike the open-checkout lookup: a
   // report racing this very purchase can still let a second one through.
   const awaitingSnap = await database

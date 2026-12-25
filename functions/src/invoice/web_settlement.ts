@@ -23,6 +23,7 @@ import { parseWebPaymentReference, type WebPaymentReference } from "@oww/shared"
 import type { CheckoutEntity, StoredWebAttempt } from "../types/firestore_entities";
 import {
   alertIfReversed,
+  alertOnce,
   isReversed,
   judgeCheckout,
   paidAtOf,
@@ -90,7 +91,17 @@ export async function settleWebTransaction(
     const ref = parseWebPaymentReference(transaction.merchantReference);
     if (ref?.env === config.referenceEnv) {
       const collection = ref.target === "bill" ? "bills" : "checkouts";
-      await alertIfReversed("web", getFirestore().collection(collection).doc(ref.id), transaction, fields);
+      const paidRef = getFirestore().collection(collection).doc(ref.id);
+      await alertIfReversed("web", paidRef, transaction, fields);
+      // An approval taken back before the capture: the person was told they
+      // are done. A visit awaiting it is alerted hourly, but a bill just stays
+      // open.
+      const attempts = (await paidRef.get()).get("webAttempts") as
+        | Record<string, StoredWebAttempt>
+        | undefined;
+      if (ref.target === "bill" && ownAttempt(attempts, ref, transaction)) {
+        await alertOnce("web", "approval-lost", transaction.id, { ...fields, billId: ref.id });
+      }
     }
     return "ignored";
   }

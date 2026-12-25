@@ -758,6 +758,13 @@ describe("Wallee online payment (Integration)", () => {
         wallee.pay(9001, { state: "AUTHORIZED", ...wrong });
         expect(await deliver(9001)).to.equal("ignored");
         expect((await check({ checkoutId: "co1" })).status).to.equal("pending");
+        // Nor may the person pay another way on top.
+        await expectRejects(
+          closeCheckoutAndGetPaymentHandler(
+            request({ ...visitInput("co1"), paymentMethod: "rechnung" }) as never,
+          ),
+          "failed-precondition",
+        );
       }
       expect(await alerts()).to.deep.equal([]);
     });
@@ -830,6 +837,19 @@ describe("Wallee online payment (Integration)", () => {
       wallee.pay(9001);
       expect(await deliver(9001)).to.equal("settled");
       expect(await bill()).to.include({ paymentMethod: "rechnung", document: "beleg" });
+    });
+
+    it("approved, stays open until the money is there; a lost approval is reported", async () => {
+      await seedBill();
+      await prepareBill();
+      wallee.pay(9001, { state: "AUTHORIZED" });
+      await deliver(9001);
+      expect(await check({ billId: "b1" })).to.deep.equal({ status: "approved", amount: 40 });
+      expect((await bill()).paidAt).to.equal(null);
+      wallee.move(9001, "VOIDED");
+      await deliver(9001);
+      expect((await bill()).paidAt).to.equal(null);
+      expect(await alerts()).to.deep.equal(["9001_approval-lost"]);
     });
 
     it("continues the same page and starts anew after a failure", async () => {
@@ -956,12 +976,26 @@ describe("Wallee online payment (Integration)", () => {
       wallee.move(9001, "FAILED");
       await cancel();
       expect((await checkout()).status).to.equal("cancelled");
+
+      await seedVisit("co1");
+      await itemsCol("co1").doc("i0").delete();
+      await prepare();
+      wallee.pay(9002, { state: "AUTHORIZED" });
+      await expectRejects(cancel(), "failed-precondition", "not-open");
+      expect((await checkout()).status).to.equal("awaiting_payment");
+
+      await seedVisit("co1");
+      await itemsCol("co1").doc("i0").delete();
+      await prepare();
+      wallee.move(9003, "FAILED");
+      await cancel();
+      expect((await checkout()).status).to.equal("cancelled");
       expect(await checkout()).to.not.have.property("webAttempts");
 
       await seedVisit();
       await itemsCol("co1").doc("i0").delete();
       await prepare();
-      wallee.pay(9002);
+      wallee.pay(9004);
       await expectRejects(cancel(), "failed-precondition", "not-open");
       expect((await checkout()).status).to.equal("closed");
     });

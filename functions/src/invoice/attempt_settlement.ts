@@ -522,6 +522,7 @@ type AlertOutcome =
   | "checkout-changed"
   | "test-payment"
   | "double-charge"
+  | "approval-lost"
   | "voided";
 
 /**
@@ -537,6 +538,8 @@ const ALERTS: Record<AlertOutcome, { name: string; level: "warn" | "error" }> = 
   "checkout-changed": { name: "checkout_changed", level: "warn" },
   "test-payment": { name: "test_payment", level: "error" },
   "double-charge": { name: "double_charge", level: "error" },
+  // The bill is still open, though its person was told they are done.
+  "approval-lost": { name: "approval_lost", level: "warn" },
   "voided": { name: "payment_voided", level: "error" },
 };
 
