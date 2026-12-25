@@ -62,8 +62,8 @@ small OAuth authorization server for this one resource:
 
 - Claude opens the approval page. The person signs in with their existing
   account and sees the app, the environment and what it may do.
-- Only the published client identities of claude.ai and Claude Code are
-  accepted; there is no open client registration. The page
+- Only the published client identities of claude.ai, Claude Code and Google
+  Antigravity are accepted; there is no open client registration. The page
   shows the redirect host, warns when it is the person's own computer, and says
   to approve only what they started themselves.
 - Every new approval sends the account a mail, and the app lists the
@@ -283,11 +283,11 @@ checks and results of reviews are in the operations repo, `docs/security/`.
 - Every batch of changes takes a click outside the chat.
 - The field map needs upkeep: a field is missing for Claude until someone adds
   it, and a renamed Firestore field also changes what stored pages may ask for.
-- If Anthropic changes its client identities, sign-in stops until we follow.
+- If a vendor changes its client identities, sign-in stops until we follow.
 
 **Checked on staging before production:**
-- claude.ai and Claude Code both connect and renew their tokens, also after a
-  cold start.
+- claude.ai, Claude Code and Google Antigravity connect and renew their tokens,
+  also after a cold start.
 - Google's sign-in window works under the app's content security policy.
 - An admin without a linked Google sign-in is sent to the admin app, can link
   it there, and then signs in.
