@@ -370,8 +370,8 @@ export interface CheckoutDoc extends AuditFields {
   // checkout (`supersededByCheckoutRef`). `status == "closed"` queries
   // exclude cancelled visits automatically. Or its own person cancelled it
   // while it was open and empty (#872): then it has no bill and no closedAt.
-  // "awaiting_payment" (#812, server-only): the Wallee terminal approved a
-  // payment, Wallee hasn't confirmed it — no bill, no closedAt, no summary
+  // "awaiting_payment" (#812, server-only): a payment was approved, at the
+  // Wallee terminal or online, and Wallee hasn't confirmed the money — no bill, no closedAt, no summary
   // yet, and not the person's open checkout any more.
   status: "open" | "awaiting_payment" | "closed" | "cancelled"
   /** The approved attempt while awaiting payment (#812). */
@@ -391,8 +391,8 @@ export interface CheckoutDoc extends AuditFields {
   > | null
   /**
    * Priced online attempts by number (ADR-0056), function-written. How a
-   * payment stands is `checkWebPayment`'s answer; from here only the amount
-   * is read, to show it until that answer is in.
+   * payment stands is `checkWebPayment`'s answer; until that is in, the
+   * amount is shown from here. An approved one says what was charged.
    */
   webAttempts?: Record<
     string,
@@ -402,9 +402,13 @@ export interface CheckoutDoc extends AuditFields {
       transactionId: number | null
       createdAt: Timestamp
       openedAt?: Timestamp
+      usageType?: CheckoutUsageType
+      persons?: CheckoutDoc["persons"]
     }
   >
   webAttemptCount?: number
+  /** The online attempt approved while awaiting payment (ADR-0056). */
+  webApproval?: { attempt: number; reportedAt: Timestamp } | null
   cancelledAt?: Timestamp | null
   cancelledBy?: string | null
   cancellationReason?: string | null

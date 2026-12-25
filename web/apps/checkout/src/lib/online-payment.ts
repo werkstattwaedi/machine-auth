@@ -14,7 +14,7 @@ import type {
 } from "@oww/shared"
 import { reportRpcError, rpcCallable } from "@modules/lib/rpc"
 
-/** A card payment can take some seconds to become final after the return. */
+/** A payment can take some seconds to be approved after the return. */
 export const PAYMENT_WATCH_MS = 20_000
 export const PAYMENT_POLL_MS = 2_000
 /** A single look, before the page goes on without an answer. */

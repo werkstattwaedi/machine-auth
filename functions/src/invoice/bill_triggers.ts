@@ -300,6 +300,8 @@ async function assembleInvoiceData(
     paidVia: bill.paidVia ?? null,
     terminalReceiptText: bill.walleeReceiptText ?? null,
     terminalPaymentBrand: bill.walleePaymentBrand ?? null,
+    onlinePaymentReference:
+      bill.paidVia === "wallee_web" ? bill.walleeTransactionId ?? null : null,
     paymentMethod,
     document: billDocumentOf(bill, legacyCheckoutMethod),
     source: bill.source ?? "checkout",

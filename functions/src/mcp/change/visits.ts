@@ -301,7 +301,7 @@ const setVisit = operation({
     const checkout = asCheckout(data);
     if (checkout.status !== "open") {
       throw checkout.status === "awaiting_payment"
-        ? refuse`${ref} wird gerade am Terminal bezahlt.`
+        ? refuse`Die Zahlung für ${ref} wird gerade bestätigt.`
         : refuse`${ref} ist nicht mehr offen.`;
     }
     const nowMs = now.toMillis();

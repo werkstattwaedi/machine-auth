@@ -10,6 +10,11 @@
 
 import { HttpsError } from "firebase-functions/v2/https";
 import { Timestamp, type Transaction } from "firebase-admin/firestore";
+import {
+  approvedPayment,
+  type PaymentChannel,
+  type PaymentMethod,
+} from "@oww/shared";
 import type {
   BillingAddress,
   CheckoutEntity,
@@ -32,24 +37,21 @@ import { personsKey } from "./attempt_settlement";
  */
 export const CHECKOUT_CLOSED_REASON = "checkout-closed";
 
-/** The attempt the kiosk reported approved, if it is still on the checkout. */
-export function approvedAttempt(checkout: CheckoutEntity): TerminalAttemptEntity | null {
-  const n = checkout.terminalApproval?.attempt;
-  return n === undefined ? null : checkout.terminalAttempts?.[String(n)] ?? null;
-}
-
 /** Refuses a new payment for a visit that isn't open any more. */
 export function assertCheckoutOpen(checkout: CheckoutEntity): void {
   if (checkout.status === "open") return;
-  // Awaiting payment: the terminal approved, so the kiosk shows it as
-  // paid like a confirmed one (KIO-26). It has no summary yet; the
-  // approved attempt holds what was priced.
-  const approved = checkout.status === "awaiting_payment" ? approvedAttempt(checkout) : null;
-  const paidAtTerminal = checkout.paymentMethod === "wallee_terminal" || approved !== null;
+  // Awaiting payment: approved, so it is shown as paid like a confirmed one
+  // (KIO-26). It has no summary yet; the approved attempt holds what was
+  // priced.
+  const approval = approvedPayment(checkout);
+  const approved = approval?.attempt ?? null;
+  const paidVia = (method: PaymentMethod, channel: PaymentChannel) =>
+    checkout.paymentMethod === method || (approved !== null && approval?.channel === channel);
+  const paidAtTerminal = paidVia("wallee_terminal", "terminal");
   throw new HttpsError("failed-precondition", "Dieser Besuch ist bereits abgeschlossen.", {
     reason: CHECKOUT_CLOSED_REASON,
     paidAtTerminal,
-    ...(checkout.paymentMethod === "wallee_web" ? { paidOnline: true } : {}),
+    ...(paidVia("wallee_web", "web") ? { paidOnline: true } : {}),
     // For the paid screen, which may not have priced an attempt yet.
     ...(paidAtTerminal
       ? {

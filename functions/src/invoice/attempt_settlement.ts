@@ -20,7 +20,12 @@ import {
   type QueryDocumentSnapshot,
   type Transaction,
 } from "firebase-admin/firestore";
-import { defaultOwnerUsageType, isMachineItem, usageGroupsOf } from "@oww/shared";
+import {
+  defaultOwnerUsageType,
+  isMachineItem,
+  usageGroupsOf,
+  type PaymentChannel,
+} from "@oww/shared";
 import type {
   CheckoutEntity,
   CheckoutItemEntity,
@@ -40,7 +45,7 @@ import type { WalleeTransaction } from "../payments/wallee";
 const AMOUNT_TOLERANCE = 0.005;
 
 /** Which integration took the money; also the prefix of its log events. */
-export type PaymentChannel = "terminal" | "web";
+export type { PaymentChannel };
 
 /** What started a settlement: only for the logs, all of them ask Wallee. */
 export type SettleSource = "webhook" | "reconcile" | "person";
@@ -51,6 +56,8 @@ export type SettleOutcome =
   | "settled"
   /** Already closed by this transaction (a repeated delivery). */
   | "already-settled"
+  /** Online only: approved but not captured; its visit now awaits payment. */
+  | "approved"
   /** Not a paid payment of ours (state, terminal, interface). */
   | "ignored"
   /** A reference of the environment sharing the Wallee space. */
@@ -79,7 +86,7 @@ type FindAttempt = (checkout: CheckoutEntity) => TerminalAttemptEntity | undefin
  * What the checkout says about a paid transaction for it: an outcome when
  * it can't settle, otherwise the attempt it settles.
  */
-function judgeCheckout(
+export function judgeCheckout(
   checkout: CheckoutEntity | undefined,
   transaction: WalleeTransaction,
   findAttempt: FindAttempt,
@@ -235,6 +242,7 @@ export async function settleVisit(args: {
       terminalAttempts: FieldValue.delete(),
       terminalApproval: FieldValue.delete(),
       webAttempts: FieldValue.delete(),
+      webApproval: FieldValue.delete(),
     });
     return "settled";
   });

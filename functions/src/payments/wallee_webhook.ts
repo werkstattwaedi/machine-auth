@@ -290,15 +290,16 @@ export const reconcileTerminalPayments = onSchedule(
 
 export const alertUnconfirmedTerminalPayments = onSchedule(
   {
-    // Hourly: an approval Wallee never saw (the terminal detached from the
-    // space, #812) should reach the team the same day, not the next night.
+    // Hourly: an approval whose money never came (the terminal detached from
+    // the space, #812; an online payment not captured) should reach the team
+    // the same day, not the next night.
     schedule: "15 * * * *",
     timeZone: "Europe/Zurich",
     timeoutSeconds: 60,
   },
   async () => {
-    // No terminal configured, nothing can be awaiting: skip the read.
-    if (!walleeConfig()?.terminalId) return;
+    // Without Wallee nothing can be awaiting: skip the read.
+    if (!walleeConfig()) return;
     await alertUnconfirmedApprovals();
   },
 );

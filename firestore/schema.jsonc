@@ -164,8 +164,8 @@
       // lack the cancellation fields — never filter on `== null`.
       // Or its own person cancelled it (#872) while it was open with nothing
       // recorded: no bill, no closedAt, no statsFlushedAt.
-      // awaiting_payment (#812, server-only): the Wallee terminal approved,
-      // Wallee hasn't confirmed — no bill, no closedAt, not the open visit.
+      // awaiting_payment (#812, server-only): a payment was approved at the
+      // terminal or online, Wallee hasn't confirmed the money — no bill, no closedAt, not the open visit.
       "status": "open | awaiting_payment | closed | cancelled",
       // The visit's usage type (issue #605, ADR-0050): derived by the close
       // from persons[].usageType — the owner's volunteering/intern, else
@@ -323,6 +323,13 @@
         }
       },
       "webAttemptCount": "number",           // last online attempt number handed out
+      // Wallee's approval of one, not captured yet: moves the checkout to
+      // awaiting_payment. Deleted at close.
+      "webApproval": {
+        "attempt": "number",
+        "reportedAt": "timestamp",
+        "alertedAt": "timestamp | null"      // last web_payment_unconfirmed alert
+      },
       "walleeTransactionId": "number | null", // the payment that closed it
 
       "items": {

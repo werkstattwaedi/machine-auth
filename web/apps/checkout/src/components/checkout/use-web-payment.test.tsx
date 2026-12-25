@@ -217,6 +217,18 @@ describe("back from Wallee's page", () => {
     }
   })
 
+  it("approved: shown at once, without waiting for the money", async () => {
+    answers("approved", { amount: 25, payerEmail: "max@example.com" })
+    const { hook, onPaid } = setup({ returned: true, openCheckout: paidVisit })
+    await settle()
+    expect(hook.result.current.webPayment).toMatchObject({
+      phase: "approved",
+      amount: 25,
+      payerEmail: "max@example.com",
+    })
+    expect(onPaid).toHaveBeenCalled()
+  })
+
   it("an old address: the visit open now counts, not one shown as paid before", async () => {
     writeWebPaymentNote({ uid: "u1", checkoutId: "old", seen: true })
     answers("failed")

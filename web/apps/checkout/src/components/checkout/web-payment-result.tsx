@@ -3,7 +3,8 @@
 
 /**
  * Step 4 of a visit paid on Wallee's page (ADR-0056): what the server says
- * about the payment once the person is back. "Bezahlt" only on its word.
+ * about the payment once the person is back. "Bezahlt" only on its word, and
+ * only once Wallee has the money; until then it is approved.
  */
 
 import { ArrowLeft, Loader2 } from "lucide-react"
@@ -14,7 +15,7 @@ import { checkoutRef } from "@modules/lib/firestore-helpers"
 import { cn } from "@modules/lib/utils"
 import { CheckoutFinishBar } from "./checkout-finish-bar"
 import { PaymentConfirmation } from "./payment-confirmation"
-import { firstOfNextMonth } from "./payment-methods"
+import { firstOfNextMonth, PAYMENT_APPROVED } from "./payment-methods"
 import { FOOTER_BUTTON, PaymentFrame } from "./payment-options"
 import { PaymentElsewhere } from "./payment-elsewhere"
 import { Cross, Spinner, Status } from "./terminal-payment-panel"
@@ -26,6 +27,7 @@ export function WebPaymentResult({ payment }: { payment: WebPaymentState }) {
   const ctx = useWizardContext()
   switch (payment.phase) {
     case "paid":
+    case "approved":
       return <Paid payment={payment} />
     case "elsewhere":
       return (
@@ -93,14 +95,17 @@ export function WebPaymentResult({ payment }: { payment: WebPaymentState }) {
 function Paid({ payment }: { payment: WebPaymentState }) {
   const db = useDb()
   const isPhone = useIsPhone()
-  // The visit is closed by now and names its Quittung.
+  // Closed, the visit names its Quittung. An approved one closes under the
+  // page, usually within seconds.
   const { data: checkout } = useDocument(
     payment.checkoutId ? checkoutRef(db, payment.checkoutId) : null,
   )
+  const settled = payment.phase === "paid" || checkout?.status === "closed"
   return (
     <Page footer={<Finish />}>
       <PaymentConfirmation
         choice="wallee_web"
+        status={settled ? undefined : PAYMENT_APPROVED}
         amount={payment.amount}
         paymentData={null}
         billId={checkout?.billRef?.id ?? null}
