@@ -397,7 +397,7 @@ describe("MCP changes of visits and bills (integration)", function () {
       });
       await refused(cancel, "eine Woche");
       await visit("v1", [line(10)], { ...open, status: "awaiting_payment" });
-      await refused(cancel, "am Terminal");
+      await refused(cancel, "wird gerade bestätigt");
       await visit("v1", [line(10)], open);
       await previewThenApply(cancel);
       const cancelled = await read("checkouts/v1");

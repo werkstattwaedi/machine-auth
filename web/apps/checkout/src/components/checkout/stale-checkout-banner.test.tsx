@@ -66,6 +66,13 @@ describe("StaleCheckoutBanner", () => {
     ).toBeTruthy()
   })
 
+  it("doesn't ask to finish a visit next to the result of paying it", () => {
+    const created = Timestamp.fromDate(new Date(Date.now() - 7 * 24 * 60 * 60 * 1000))
+    mockUseWizardContext.mockReturnValue({ openCheckout: { created }, webPaymentShown: true })
+    const { container } = render(<StaleCheckoutBanner />)
+    expect(container.textContent).toBe("")
+  })
+
   it("formats the date as de-CH dd.mm.yyyy", () => {
     // Pick a fixed date well in the past so it's unambiguously stale.
     const created = new Date(Date.UTC(2026, 4, 8, 12, 0, 0)) // 2026-05-08

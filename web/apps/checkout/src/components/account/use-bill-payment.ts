@@ -27,6 +27,8 @@ export type BillPaymentPhase =
   | "starting"
   | "checking"
   | "paid"
+  /** The person is done; Wallee is still capturing the money. */
+  | "approved"
   | "failed"
   | "pending"
   | "unreachable"
@@ -73,8 +75,8 @@ export function useBillPayment({
       )
       if (run !== runRef.current) return
       setPayment(status === "none" || status === "denied" ? null : { billId, phase: status })
-      // Undecided, a reload should ask again.
-      if (status !== "pending" && status !== "unreachable") {
+      // Not final yet, a reload should ask again.
+      if (status !== "approved" && status !== "pending" && status !== "unreachable") {
         void latest.current.dropReturn()
       }
     },
@@ -140,8 +142,8 @@ export function useBillPayment({
         const run = ++runRef.current
         setPayment(null)
         void checkPayment(functions, { billId: left.billId }, "look").then(({ status }) => {
-          if (run === runRef.current && status === "paid") {
-            setPayment({ billId: left.billId, phase: "paid" })
+          if (run === runRef.current && (status === "paid" || status === "approved")) {
+            setPayment({ billId: left.billId, phase: status })
           }
         })
       }),

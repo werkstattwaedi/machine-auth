@@ -364,7 +364,12 @@ describe("buildInvoicePdf — content", () => {
     data.paymentMethod = "wallee_web";
     data.paidVia = "wallee_web";
     data.terminalReceiptText = null;
-    const branded = await pdfText({ ...data, terminalPaymentBrand: "TWINT" });
+    const branded = await pdfText({
+      ...data,
+      terminalPaymentBrand: "TWINT",
+      onlinePaymentReference: 649616974,
+    });
+    expect(branded).to.include("649616974");
     expect(branded).to.include("Quittung Self-Checkout");
     expect(branded).to.include("Bezahlt mit TWINT am 16.06.2025");
     expect(branded).to.not.include("Zahlteil");

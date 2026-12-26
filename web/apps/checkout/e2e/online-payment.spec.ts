@@ -207,9 +207,7 @@ test.describe("Paying a visit online", () => {
     expect(await arriveAtWallee(page)).toBe(transaction)
   })
 
-  test("a payment still being confirmed is not offered again", async ({ page }) => {
-    // The page watches for 20 s before it says so.
-    test.setTimeout(75_000)
+  test("an approved payment is done; the Quittung waits for the money", async ({ page }) => {
     await signIn(page)
     const visitId = await seedVisit()
     await page.goto("/checkout")
@@ -217,14 +215,15 @@ test.describe("Paying a visit online", () => {
     const transaction = await arriveAtWallee(page)
 
     await returnFromWallee(page, transaction, "AUTHORIZED")
-    await expect(page.getByTestId("web-payment-checking")).toBeVisible({ timeout: 15_000 })
-    await expect(page.getByTestId("web-payment-pending")).toBeVisible({ timeout: 35_000 })
-    await expect(page.getByRole("button", { name: "Nochmals versuchen" })).toHaveCount(0)
-    expect((await checkout(visitId)).status).toBe("open")
+    await expect(page.getByTestId("payment-confirmation")).toBeVisible({ timeout: 20_000 })
+    const pdf = page.getByRole("button", { name: "Quittung als PDF herunterladen" })
+    await expect(pdf).toHaveCount(0)
+    expect((await checkout(visitId)).status).toBe("awaiting_payment")
+    expect((await getAdminFirestore().collection("bills").get()).size).toBe(0)
 
     await setWalleeState(transaction, "FULFILL")
-    await page.getByRole("button", { name: "Nochmals prüfen" }).click()
-    await expect(page.getByTestId("payment-confirmation")).toBeVisible({ timeout: 20_000 })
+    await page.reload()
+    await expect(pdf).toBeVisible({ timeout: 20_000 })
     expect((await checkout(visitId)).status).toBe("closed")
   })
 })

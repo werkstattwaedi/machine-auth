@@ -65,7 +65,7 @@ export async function findBlockers(
         blockers.push({
           type: "open-checkout",
           path: doc.ref.path,
-          detail: "Terminal-Zahlung wartet auf Bestätigung durch Wallee",
+          detail: "Zahlung wartet auf Bestätigung durch Wallee",
         });
       }
     }
@@ -94,7 +94,7 @@ export async function findBlockers(
 
   // Both kinds: a persons[] entry inside a currently-open checkout would
   // break the active visit if redacted mid-flight — or the close of one
-  // awaiting the terminal payment's confirmation (#812).
+  // awaiting its payment's confirmation (#812).
   if (subject.email || subject.uid) {
     const open = await db
       .collection("checkouts")

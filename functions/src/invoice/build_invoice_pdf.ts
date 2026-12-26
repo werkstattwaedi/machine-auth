@@ -352,11 +352,15 @@ export async function buildInvoicePdf(
       addPageFooters(doc, data, doc.bufferedPageRange().count);
     } else if (isPaid) {
       // --- Paid notice ---
-      y = ensureSpace(doc, y, 40);
+      y = ensureSpace(doc, y, 54);
       doc.fontSize(11).font("Helvetica-Bold");
       doc.text(paidHeading(data, formatDateOnly(data.paidAt!)), MARGIN_LEFT, y);
       y += 16;
       doc.fontSize(9).font("Helvetica");
+      if (data.onlinePaymentReference) {
+        doc.text(`Zahlungsreferenz: ${data.onlinePaymentReference}`, MARGIN_LEFT, y);
+        y += 14;
+      }
       doc.text("Diese Rechnung wurde bereits beglichen. Vielen Dank!", MARGIN_LEFT, y);
       if (isRenewal) {
         y += 20;

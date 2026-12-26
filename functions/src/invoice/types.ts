@@ -199,6 +199,11 @@ export interface InvoiceData {
   /** What a Wallee payment was made with (bill `walleePaymentBrand`). */
   terminalPaymentBrand?: string | null;
   /**
+   * Wallee's transaction number of an online payment. One at the terminal has
+   * its references on the cardholder receipt.
+   */
+  onlinePaymentReference?: number | null;
+  /**
    * The bill's committed payment method; null for a CHF 0 bill and a
    * legacy one nobody committed. Gates the QR payment slip: a method paid
    * during the checkout and a Beleg for the Sammelrechnung get a

@@ -84,6 +84,9 @@ export interface PaymentChoiceUi {
 /** Where a person turns when a payment did not go through. */
 export const KASSE_EMAIL = "kasse@werkstattwaedi.ch"
 
+/** Of an online payment whose money Wallee doesn't have yet (ADR-0056). */
+export const PAYMENT_APPROVED = "Zahlung genehmigt"
+
 export const PAYMENT_CHOICE_UI: Record<PaymentChoice, PaymentChoiceUi> = {
   rechnung: {
     icon: <FileText className="h-5 w-5" strokeWidth={1.6} />,

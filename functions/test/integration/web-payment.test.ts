@@ -49,7 +49,11 @@ import {
   prepareBillPaymentHandler,
   prepareWebPaymentHandler,
 } from "../../src/invoice/web_payment";
-import { prepareTerminalPaymentHandler } from "../../src/invoice/terminal_payment";
+import {
+  UNCONFIRMED_GRACE_MS,
+  alertUnconfirmedApprovals,
+  prepareTerminalPaymentHandler,
+} from "../../src/invoice/terminal_payment";
 import { cancelVisitHandler } from "../../src/checkout/cancel_visit";
 import {
   JUST_PAID_WINDOW_MS,
@@ -337,9 +341,9 @@ describe("Wallee online payment (Integration)", () => {
       expect(wallee.created).to.have.length(0);
     });
 
-    for (const [target, seed, start] of [
-      ["visit", () => seedVisit(), () => prepare()],
-      ["bill", () => seedBill(), () => prepareBill()],
+    for (const [target, seed, start, whenApproved] of [
+      ["visit", () => seedVisit(), () => prepare(), { status: "paid" }],
+      ["bill", () => seedBill(), () => prepareBill(), page(9001)],
     ] as const) {
       it(`switched off, a ${target}'s unpaid page isn't reopened`, async () => {
         await seed();
@@ -354,7 +358,7 @@ describe("Wallee online payment (Integration)", () => {
         await start();
         await setFeatureFlags({});
         wallee.pay(9001, { state: "AUTHORIZED" });
-        expect(await start()).to.deep.equal(page(9001));
+        expect(await start()).to.deep.equal(whenApproved);
         wallee.pay(9001);
         expect(await start()).to.deep.equal({ status: "paid" });
         expect(wallee.created).to.have.length(1);
@@ -443,7 +447,7 @@ describe("Wallee online payment (Integration)", () => {
       expect(await check({ checkoutId: "co1" })).to.deep.equal({ status: "none" });
       await prepare("co1", 3);
       const details = { amount: 28, tip: 3, payerEmail: "alice@example.com" };
-      for (const state of ["PENDING", "CONFIRMED", "PROCESSING", "AUTHORIZED"]) {
+      for (const state of ["PENDING", "CONFIRMED", "PROCESSING"]) {
         wallee.pay(9001, { state });
         expect(await check({ checkoutId: "co1" }), state).to.deep.equal({ status: "pending", ...details });
       }
@@ -494,9 +498,6 @@ describe("Wallee online payment (Integration)", () => {
       await prepare("co1", 2);
       wallee.move(9002, "FAILED");
       expect(await prepare("co1", 1)).to.deep.equal(page(9001));
-      // Paid there, but not captured yet.
-      wallee.pay(9001, { state: "AUTHORIZED" });
-      expect(await check({ checkoutId: "co1" })).to.include({ status: "pending", amount: 26, tip: 1 });
       wallee.move(9001, "FAILED");
       expect(await check({ checkoutId: "co1" })).to.include({ status: "failed", amount: 26, tip: 1 });
     });
@@ -506,7 +507,7 @@ describe("Wallee online payment (Integration)", () => {
       await prepare("co1", 1);
       await prepare("co1", 2);
       wallee.pay(9001, { state: "AUTHORIZED" });
-      expect(await check({ checkoutId: "co1" })).to.include({ status: "pending", amount: 26, tip: 1 });
+      expect(await check({ checkoutId: "co1" })).to.include({ status: "approved", amount: 26, tip: 1 });
     });
 
     it("moves material added while the page was open to a new visit, with the same people", async () => {
@@ -591,11 +592,67 @@ describe("Wallee online payment (Integration)", () => {
       expect((await checkout()).status).to.equal("closed");
     });
 
-    it("returns to an approved payment even when the visit changed", async () => {
+    it("doesn't charge again for an approved payment, even when the visit changed", async () => {
       await seedVisit();
       await prepare();
       wallee.pay(9001, { state: "AUTHORIZED" });
-      expect(await prepare("co1", 5)).to.deep.equal(page(9001));
+      for (let i = 0; i < 2; i++) {
+        expect(await prepare("co1", 5)).to.deep.equal({ status: "paid" });
+      }
+      expect(wallee.created).to.have.length(1);
+    });
+
+    for (const [name, learn] of [
+      ["the person's return", () => check({ checkoutId: "co1" })],
+      ["the webhook", () => deliver(9001)],
+    ] as const) {
+      it(`approved, it awaits the money without a bill: ${name}`, async () => {
+        await seedVisit();
+        await prepare("co1", 3);
+        wallee.pay(9001, { state: "AUTHORIZED" });
+        await learn();
+        expect(await checkout()).to.include({ status: "awaiting_payment" });
+        expect((await checkout()).webApproval?.attempt).to.equal(1);
+        // No bill: nothing makes or mails a Quittung.
+        expect(await bills()).to.have.length(0);
+        const answer = { status: "approved", amount: 28, tip: 3, payerEmail: "alice@example.com" };
+        expect(await check({ checkoutId: "co1" })).to.deep.equal(answer);
+
+        wallee.pay(9001);
+        expect(await deliver(9001)).to.equal("settled");
+        expect(await bills()).to.have.length(1);
+        expect((await checkout()).status).to.equal("closed");
+        expect(await checkout()).to.not.have.any.keys("webApproval", "webAttempts");
+        // A late word of the approval changes nothing any more.
+        wallee.move(9001, "AUTHORIZED");
+        await deliver(9001);
+        expect((await checkout()).status).to.equal("closed");
+        expect(await check({ checkoutId: "co1" })).to.include({ status: "paid", amount: 28 });
+      });
+    }
+
+    it("alerts an approval whose money never comes, and doesn't reopen the visit", async () => {
+      await seedVisit();
+      await prepare();
+      wallee.pay(9001, { state: "AUTHORIZED" });
+      await deliver(9001);
+      wallee.move(9001, "VOIDED");
+      await deliver(9001);
+      expect((await check({ checkoutId: "co1" })).status).to.equal("approved");
+      expect((await checkout()).status).to.equal("awaiting_payment");
+      expect(await alertUnconfirmedApprovals()).to.deep.equal([]);
+      const later = new Date(Date.now() + UNCONFIRMED_GRACE_MS + 1000);
+      expect(await alertUnconfirmedApprovals(later)).to.deep.equal(["co1"]);
+      expect(await alertUnconfirmedApprovals(later)).to.deep.equal([]);
+    });
+
+    it("keeps the approval while Wallee can't be asked", async () => {
+      await seedVisit();
+      await prepare();
+      wallee.pay(9001, { state: "AUTHORIZED" });
+      await deliver(9001);
+      wallee.transactions.clear();
+      expect((await check({ checkoutId: "co1" })).status).to.equal("approved");
     });
 
     it("books what was paid when the visit changed meanwhile", async () => {
@@ -746,9 +803,23 @@ describe("Wallee online payment (Integration)", () => {
       wallee.move(9001, "PENDING");
     });
 
-    it("a payment not captured yet", async () => {
-      wallee.pay(9001, { state: "AUTHORIZED" });
-      expect(await deliver(9001)).to.equal("ignored");
+    it("an approval that couldn't be booked later", async () => {
+      for (const wrong of [
+        { authorizationEnvironment: "TEST" },
+        { authorizationAmount: 24 },
+        { currency: "EUR" },
+      ]) {
+        wallee.pay(9001, { state: "AUTHORIZED", ...wrong });
+        expect(await deliver(9001)).to.equal("ignored");
+        expect((await check({ checkoutId: "co1" })).status).to.equal("pending");
+        // Nor may the person pay another way on top.
+        await expectRejects(
+          closeCheckoutAndGetPaymentHandler(
+            request({ ...visitInput("co1"), paymentMethod: "rechnung" }) as never,
+          ),
+          "failed-precondition",
+        );
+      }
       expect(await alerts()).to.deep.equal([]);
     });
   });
@@ -820,6 +891,19 @@ describe("Wallee online payment (Integration)", () => {
       wallee.pay(9001);
       expect(await deliver(9001)).to.equal("settled");
       expect(await bill()).to.include({ paymentMethod: "rechnung", document: "beleg" });
+    });
+
+    it("approved, stays open until the money is there; a lost approval is reported", async () => {
+      await seedBill();
+      await prepareBill();
+      wallee.pay(9001, { state: "AUTHORIZED" });
+      await deliver(9001);
+      expect(await check({ billId: "b1" })).to.deep.equal({ status: "approved", amount: 40 });
+      expect((await bill()).paidAt).to.equal(null);
+      wallee.move(9001, "VOIDED");
+      await deliver(9001);
+      expect((await bill()).paidAt).to.equal(null);
+      expect(await alerts()).to.deep.equal(["9001_approval-lost"]);
     });
 
     it("continues the same page and starts anew after a failure", async () => {
@@ -946,12 +1030,26 @@ describe("Wallee online payment (Integration)", () => {
       wallee.move(9001, "FAILED");
       await cancel();
       expect((await checkout()).status).to.equal("cancelled");
+
+      await seedVisit("co1");
+      await itemsCol("co1").doc("i0").delete();
+      await prepare();
+      wallee.pay(9002, { state: "AUTHORIZED" });
+      await expectRejects(cancel(), "failed-precondition", "not-open");
+      expect((await checkout()).status).to.equal("awaiting_payment");
+
+      await seedVisit("co1");
+      await itemsCol("co1").doc("i0").delete();
+      await prepare();
+      wallee.move(9003, "FAILED");
+      await cancel();
+      expect((await checkout()).status).to.equal("cancelled");
       expect(await checkout()).to.not.have.property("webAttempts");
 
       await seedVisit();
       await itemsCol("co1").doc("i0").delete();
       await prepare();
-      wallee.pay(9002);
+      wallee.pay(9004);
       await expectRejects(cancel(), "failed-precondition", "not-open");
       expect((await checkout()).status).to.equal("closed");
     });
@@ -978,8 +1076,8 @@ describe("Wallee online payment (Integration)", () => {
       await seedVisit();
       await prepare();
       wallee.pay(9001, { state: "AUTHORIZED" });
-      await expectRejects(tap(), "failed-precondition");
-      expect((await checkout()).status).to.equal("open");
+      await expectRejects(tap(), "failed-precondition", "checkout-closed");
+      expect((await checkout()).status).to.equal("awaiting_payment");
       wallee.pay(9001);
       await expectRejects(tap(), "failed-precondition", "checkout-closed");
       expect((await checkout()).paymentMethod).to.equal("wallee_web");
@@ -1022,6 +1120,17 @@ describe("Wallee online payment (Integration)", () => {
       const report = await runReconcileTerminalPayments();
       expect(report).to.deep.include({ checked: 2, outcomes: { settled: 2 }, fromStoredAttempts: 0 });
       expect((await runReconcileTerminalPayments())?.outcomes).to.deep.equal({ "already-settled": 2 });
+    });
+
+    it("finds an approved visit by its stored id", async () => {
+      await seedVisit();
+      await prepare();
+      wallee.pay(9001, { state: "AUTHORIZED" });
+      await deliver(9001);
+      wallee.pay(9001);
+      wallee.searchFinds = false;
+      expect((await runReconcileTerminalPayments())?.fromStoredAttempts).to.equal(1);
+      expect((await checkout()).status).to.equal("closed");
     });
 
     it("finds them by their stored ids when Wallee's search doesn't", async () => {

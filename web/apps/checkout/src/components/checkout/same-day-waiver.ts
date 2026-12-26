@@ -13,6 +13,7 @@
  */
 
 import {
+  approvedPayment,
   sameDayCoveredPersons,
   type SameDayCheckout,
   type UsageType,
@@ -61,11 +62,10 @@ export function sameDayCheckoutFromWire(v: SameDayVisitWire): SameDayCheckout {
 export function toSameDayCheckout(
   c: CheckoutDoc & { id: string },
 ): SameDayCheckout {
-  // Awaiting payment (#812): the terminal charged what the approved attempt
-  // priced, and the approval report stands in for the close.
-  const approved = c.status === "awaiting_payment" && c.terminalApproval
-    ? c.terminalAttempts?.[String(c.terminalApproval.attempt)] ?? null
-    : null
+  // Awaiting payment (#812): what the approved attempt priced is charged,
+  // and the approval stands in for the close.
+  const approval = approvedPayment(c)
+  const approved = approval?.attempt ?? null
   return {
     id: c.id,
     status: c.status,
@@ -74,7 +74,7 @@ export function toSameDayCheckout(
     // regular (`usageDiscount`).
     usageType: (approved?.usageType ?? c.usageType) as UsageType,
     created: c.created?.toDate?.() ?? null,
-    closedAt: (approved ? c.terminalApproval?.reportedAt : c.closedAt)?.toDate?.() ?? null,
+    closedAt: (approved ? approval?.approval.reportedAt : c.closedAt)?.toDate?.() ?? null,
     persons: approved?.persons ?? c.persons ?? [],
   }
 }

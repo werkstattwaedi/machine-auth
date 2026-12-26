@@ -25,6 +25,7 @@ import {
 } from "firebase-admin/firestore";
 import {
   VISIT_PAYMENT_RETURN_PATH,
+  approvedPayment,
   billOnlinePayability,
   billPaymentReturnPath,
   formatWebPaymentReference,
@@ -38,7 +39,12 @@ import {
   type WebPaymentStatus,
   type WebPaymentTarget,
 } from "@oww/shared";
-import type { CheckoutEntity, StoredWebAttempt, WebAttemptEntity } from "../types/firestore_entities";
+import type {
+  CheckoutEntity,
+  StoredWebAttempt,
+  TerminalAttemptEntity,
+  WebAttemptEntity,
+} from "../types/firestore_entities";
 import { stableKey } from "./attempt_settlement";
 import {
   assertCheckoutPrincipal,
@@ -307,6 +313,10 @@ async function assertMayPayOnline(
 const paidOnline = (checkout: CheckoutEntity) =>
   checkout.status === "closed" && checkout.paymentMethod === "wallee_web";
 
+/** Paid online, or approved and awaiting the money. */
+const doneOnline = (checkout: CheckoutEntity) =>
+  paidOnline(checkout) || approvedPayment(checkout)?.channel === "web";
+
 /** The person would pay for the same thing again: reuse the page. */
 function samePricedVisit(
   a: AttemptContent<WebAttemptEntity>,
@@ -333,7 +343,7 @@ async function loadOwnVisit(
 /**
  * Callable (`billingCall`): start or continue paying an open visit online.
  * Takes the close's input and prices it on the server, like
- * `prepareTerminalPayment`; the visit stays open until Wallee confirms.
+ * `prepareTerminalPayment`; the visit stays open until Wallee approves.
  */
 export const prepareWebPaymentHandler = async (
   request: CallableRequest<Partial<PrepareWebPaymentRequest>>,
@@ -347,13 +357,16 @@ export const prepareWebPaymentHandler = async (
   const config = requireConfig();
   const isAnonymous = isAnonymousCaller(request);
   const { ref, checkout: before } = await loadOwnVisit(request, checkoutId, callerUid);
-  if (paidOnline(before)) return { status: "paid" };
+  if (doneOnline(before)) return { status: "paid" };
   const db = getFirestore();
   // Also refuses the method while the ops config offers it nowhere.
   assertPaymentMethodEnabled("wallee_web");
 
   const asked = await askWalleeOrRefuse(ref, before.webAttempts);
-  if (isSettled(asked)) return { status: "paid" };
+  // Approved counts too: asking has just taken the visit out of "open".
+  if (isSettled(asked) || [...asked.values()].includes("authorized")) {
+    return { status: "paid" };
+  }
   await assertMayPayOnline(asked, before.userId ?? null);
 
   const resolved = await resolveExistingClose(callerUid, isAnonymous, {
@@ -366,7 +379,7 @@ export const prepareWebPaymentHandler = async (
     if (!checkout) throw new HttpsError("not-found", `Checkout ${checkoutId} not found`);
     assertCheckoutPrincipal(checkout, callerUid, isAnonymous);
     // Its webhook can arrive between our question and this transaction.
-    if (paidOnline(checkout)) return { kind: "paid" };
+    if (doneOnline(checkout)) return { kind: "paid" };
     assertCheckoutOpen(checkout);
 
     const { priced, billingAddressToSave } =
@@ -467,7 +480,7 @@ type CreatedState = Exclude<WebAttemptState, "creating" | "not-created">;
 const STATUS_OF: Readonly<Record<CreatedState, WebPaymentStatus>> = {
   settled: "paid",
   refused: "pending",
-  authorized: "pending",
+  authorized: "approved",
   unfinished: "pending",
   failed: "failed",
 };
@@ -519,6 +532,10 @@ async function checkVisit(
   callerUid: string,
 ): Promise<CheckWebPaymentResponse> {
   const { ref, checkout } = await loadOwnVisit(request, checkoutId, callerUid);
+  const approved = approvedPayment(checkout);
+  if (approved?.channel === "web" && approved.attempt) {
+    return approvedVisitAnswer(ref, checkout, approved.attempt);
+  }
   if (checkout.status !== "open") return closedVisitAnswer(checkout);
   const attempts = createdAttempts(checkout.webAttempts);
   if (Object.keys(attempts).length === 0) return { status: "none" };
@@ -531,6 +548,28 @@ async function checkVisit(
   }
   return {
     status: STATUS_OF[state],
+    ...visitDetails(attempt.amount, attempt.persons, attempt.summary.tip),
+  };
+}
+
+/**
+ * An approved visit stays that way for the person until the money is there:
+ * they were told they are done, and may have another visit open by now. If the
+ * money never comes, the team is alerted (`alertUnconfirmedApprovals`). Not
+ * being able to ask Wallee changes nothing about the approval either.
+ */
+async function approvedVisitAnswer(
+  ref: DocumentReference,
+  checkout: CheckoutEntity,
+  attempt: TerminalAttemptEntity,
+): Promise<CheckWebPaymentResponse> {
+  const asked = await askWalleeOrRefuse(ref, checkout.webAttempts).catch(() => null);
+  if (asked && isSettled(asked)) {
+    const now = (await ref.get()).data() as CheckoutEntity | undefined;
+    if (now?.status === "closed") return closedVisitAnswer(now);
+  }
+  return {
+    status: "approved",
     ...visitDetails(attempt.amount, attempt.persons, attempt.summary.tip),
   };
 }

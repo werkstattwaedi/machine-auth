@@ -56,8 +56,8 @@ export const WALLEE_PAID_STATES: ReadonlySet<string> = new Set([
 /**
  * States in which an online payment counts as paid: the money is captured.
  * AUTHORIZED isn't enough here, unlike at the terminal — we ask for
- * immediate completion, so it lasts only seconds, and until then Wallee may
- * still void it.
+ * immediate completion, so it usually lasts seconds (135 s were seen), and
+ * until then Wallee may still void it.
  */
 export const WALLEE_WEB_PAID_STATES: ReadonlySet<string> = new Set(["COMPLETED", "FULFILL"]);
 

@@ -3,6 +3,7 @@
 
 import {
   BILL_DOCUMENT_INFO,
+  approvedPayment,
   billDocumentOf,
   billOnlinePayability,
   enabledPaymentMethods,
@@ -36,7 +37,7 @@ import { cn } from "@modules/lib/utils"
 import { awaitingPaymentAmount } from "@modules/lib/awaiting-payment"
 import { ChevronRight, FileText, Download, Loader2 } from "lucide-react"
 import { useId, useMemo, useState, type ReactNode } from "react"
-import { firstOfNextMonth } from "@/components/checkout/payment-methods"
+import { firstOfNextMonth, PAYMENT_APPROVED } from "@/components/checkout/payment-methods"
 import { groupBills, workshopNames, type BillRow } from "@/lib/bill-groups"
 import { ExplainedButton } from "@/components/explained-button"
 import {
@@ -104,8 +105,8 @@ function BillsContent({ userDoc }: { userDoc: UserDoc }) {
     where("userId", "==", ref),
     orderBy("created", "desc"),
   )
-  // The visits behind the bills say what each was for; those paid at the
-  // Wallee terminal but not confirmed yet (#812) have no bill to show.
+  // The visits behind the bills say what each was for; those approved
+  // by Wallee but not confirmed yet (#812) have no bill to show.
   const {
     data: checkouts,
     loading: checkoutsLoading,
@@ -232,7 +233,7 @@ function BillsContent({ userDoc }: { userDoc: UserDoc }) {
                 <Row
                   key={c.id}
                   title={workshopNames(c) || "Besuch"}
-                  details={[formatDate(c.terminalApproval?.reportedAt ?? c.created)]}
+                  details={[formatDate(approvedPayment(c)?.approval.reportedAt ?? c.created)]}
                   amount={awaitingPaymentAmount(c) ?? 0}
                   status={
                     <Badge variant="outline" data-testid="awaiting-payment">
@@ -498,6 +499,8 @@ function BillStatus({
 }) {
   // The server's word; the bill itself follows within moments.
   if (phase === "paid") return <PaidBadge via="wallee_web" />
+  // Nothing left to do: the bill is paid once Wallee has the money.
+  if (phase === "approved") return <Badge variant="outline">{PAYMENT_APPROVED}</Badge>
   if (phase === "checking") {
     return (
       <span role="status" className="inline-flex items-center gap-2 text-sm whitespace-nowrap">
