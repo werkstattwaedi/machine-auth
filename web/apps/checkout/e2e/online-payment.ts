@@ -18,6 +18,7 @@ import {
   clearCheckoutsDeep,
   clearCollections,
   getAdminFirestore,
+  setFeatureFlags,
   waitForLoginCode,
 } from "./helpers"
 import { AUTH_USER_EMAIL } from "./global-setup"
@@ -43,7 +44,8 @@ export function serverOffersOnlinePayment(): boolean {
 }
 
 /**
- * Switches the method on in the page only: it is off by default, and the
+ * Switches the method on: its feature flag (ADR-0058), and its entry in the
+ * method list, that one in the page only: it is off by default, and the
  * other specs and their screenshots show the default. Also answers for
  * Wallee's payment page, which must never be reached.
  */
@@ -51,6 +53,7 @@ export async function enableOnlinePayment(
   context: BrowserContext,
   methods = "rechnung,monthly,wallee_web",
 ) {
+  await setFeatureFlags({ walleeWeb: true })
   await context.route(/\/src\/lib\/payment-config\.ts/, async (route) => {
     const response = await route.fetch()
     const source = await response.text()

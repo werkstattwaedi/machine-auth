@@ -14,6 +14,7 @@ import { Route as AuthenticatedRouteImport } from "./routes/_authenticated"
 import { Route as LinkAccountRouteImport } from "./routes/link-account"
 import { Route as LoginRouteImport } from "./routes/login"
 import { Route as AuthenticatedAuditRouteImport } from "./routes/_authenticated/audit"
+import { Route as AuthenticatedFlagsRouteImport } from "./routes/_authenticated/flags"
 import { Route as AuthenticatedGreetingsRouteImport } from "./routes/_authenticated/greetings"
 import { Route as AuthenticatedInvoicesRouteImport } from "./routes/_authenticated/invoices"
 import { Route as AuthenticatedMachinesRouteImport } from "./routes/_authenticated/machines"
@@ -75,6 +76,11 @@ const LoginRoute = LoginRouteImport.update({
 const AuthenticatedAuditRoute = AuthenticatedAuditRouteImport.update({
   id: "/audit",
   path: "/audit",
+  getParentRoute: () => AuthenticatedRoute,
+} as any)
+const AuthenticatedFlagsRoute = AuthenticatedFlagsRouteImport.update({
+  id: "/flags",
+  path: "/flags",
   getParentRoute: () => AuthenticatedRoute,
 } as any)
 const AuthenticatedGreetingsRoute = AuthenticatedGreetingsRouteImport.update({
@@ -299,6 +305,7 @@ export interface FileRoutesByFullPath {
   "/link-account": typeof LinkAccountRoute
   "/login": typeof LoginRoute
   "/audit": typeof AuthenticatedAuditRoute
+  "/flags": typeof AuthenticatedFlagsRoute
   "/greetings": typeof AuthenticatedGreetingsRouteWithChildren
   "/invoices": typeof AuthenticatedInvoicesRouteWithChildren
   "/machines": typeof AuthenticatedMachinesRouteWithChildren
@@ -343,6 +350,7 @@ export interface FileRoutesByTo {
   "/link-account": typeof LinkAccountRoute
   "/login": typeof LoginRoute
   "/audit": typeof AuthenticatedAuditRoute
+  "/flags": typeof AuthenticatedFlagsRoute
   "/usages": typeof AuthenticatedUsagesRoute
   "/versions": typeof AuthenticatedVersionsRoute
   "/label-preview": typeof TestLabelPreviewRoute
@@ -381,6 +389,7 @@ export interface FileRoutesById {
   "/link-account": typeof LinkAccountRoute
   "/login": typeof LoginRoute
   "/_authenticated/audit": typeof AuthenticatedAuditRoute
+  "/_authenticated/flags": typeof AuthenticatedFlagsRoute
   "/_authenticated/greetings": typeof AuthenticatedGreetingsRouteWithChildren
   "/_authenticated/invoices": typeof AuthenticatedInvoicesRouteWithChildren
   "/_authenticated/machines": typeof AuthenticatedMachinesRouteWithChildren
@@ -427,6 +436,7 @@ export interface FileRouteTypes {
     | "/link-account"
     | "/login"
     | "/audit"
+    | "/flags"
     | "/greetings"
     | "/invoices"
     | "/machines"
@@ -471,6 +481,7 @@ export interface FileRouteTypes {
     | "/link-account"
     | "/login"
     | "/audit"
+    | "/flags"
     | "/usages"
     | "/versions"
     | "/label-preview"
@@ -508,6 +519,7 @@ export interface FileRouteTypes {
     | "/link-account"
     | "/login"
     | "/_authenticated/audit"
+    | "/_authenticated/flags"
     | "/_authenticated/greetings"
     | "/_authenticated/invoices"
     | "/_authenticated/machines"
@@ -592,6 +604,13 @@ declare module "@tanstack/react-router" {
       path: "/audit"
       fullPath: "/audit"
       preLoaderRoute: typeof AuthenticatedAuditRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    "/_authenticated/flags": {
+      id: "/_authenticated/flags"
+      path: "/flags"
+      fullPath: "/flags"
+      preLoaderRoute: typeof AuthenticatedFlagsRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
     "/_authenticated/greetings": {
@@ -1010,6 +1029,7 @@ const AuthenticatedVisitsRouteWithChildren =
 
 interface AuthenticatedRouteChildren {
   AuthenticatedAuditRoute: typeof AuthenticatedAuditRoute
+  AuthenticatedFlagsRoute: typeof AuthenticatedFlagsRoute
   AuthenticatedGreetingsRoute: typeof AuthenticatedGreetingsRouteWithChildren
   AuthenticatedInvoicesRoute: typeof AuthenticatedInvoicesRouteWithChildren
   AuthenticatedMachinesRoute: typeof AuthenticatedMachinesRouteWithChildren
@@ -1024,6 +1044,7 @@ interface AuthenticatedRouteChildren {
 
 const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedAuditRoute: AuthenticatedAuditRoute,
+  AuthenticatedFlagsRoute: AuthenticatedFlagsRoute,
   AuthenticatedGreetingsRoute: AuthenticatedGreetingsRouteWithChildren,
   AuthenticatedInvoicesRoute: AuthenticatedInvoicesRouteWithChildren,
   AuthenticatedMachinesRoute: AuthenticatedMachinesRouteWithChildren,

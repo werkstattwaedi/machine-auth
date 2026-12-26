@@ -43,6 +43,10 @@ import { privacyEraseHandler } from "../privacy/erase_subject";
 import { privacyTrimHandler } from "../privacy/trim";
 import { statsSubjectSalt } from "../privacy/subject_key";
 import { auditIdentityHandler } from "./identity-audit";
+import {
+  setFeatureFlagHandler,
+  setUserFeatureFlagHandler,
+} from "../feature_flags/feature_flags";
 import { syncUsageGroupsHandler } from "../usage_groups/sync_usage_groups";
 import { mcpOauthHandlers } from "../mcp/oauth/page_handlers";
 import { mcpChangeHandlers } from "../mcp/change/page_handlers";
@@ -84,6 +88,9 @@ const HANDLERS: Record<string, RpcHandler> = {
   auditIdentity: auditIdentityHandler,
   // Admin-only: the sync report runs the Workspace group sync now (ADR-0053).
   syncUsageGroups: syncUsageGroupsHandler,
+  // Admin-only: feature flags for everyone and for one account (ADR-0058).
+  setFeatureFlag: setFeatureFlagHandler,
+  setUserFeatureFlag: setUserFeatureFlagHandler,
   // Web app of the MCP server (ADR-0055): approval, connected apps and
   // the pages with real names. Grouped here like the DSAR tooling: rare, and
   // the approval mail needs the Resend key this function already holds.

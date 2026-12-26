@@ -24,7 +24,13 @@ import { kioskBearer } from "../config/tag-secrets";
 import { parseIntParamOrDie } from "../auth/login-code/helpers";
 import { resolveVerifiedMembership } from "../membership/verified_membership";
 import type { UserEntity } from "../types/firestore_entities";
-import { isProfileComplete, usageGroupsOf, type UsageGroup } from "@oww/shared";
+import {
+  featureFlagValuesOf,
+  isProfileComplete,
+  usageGroupsOf,
+  type FeatureFlagValues,
+  type UsageGroup,
+} from "@oww/shared";
 
 /**
  * How long an OTP-elevated kiosk session may reach the member area
@@ -66,6 +72,8 @@ export interface KioskUserPayload {
    * Freiwilligengruppe / Interne Nutzung the check-in offers it (CHK-51).
    */
   usageGroups: UsageGroup[];
+  /** Feature flags switched for the account itself (ADR-0058). */
+  featureFlags: FeatureFlagValues;
   /**
    * Epoch ms until which the minted session is elevated (ADR-0041), or
    * `null` for a plain checkout-only session. Mirrors the `elevatedUntil`
@@ -244,6 +252,7 @@ export async function buildKioskUserPayload(
     userType: userData?.userType,
     activeMembership: membership !== null,
     usageGroups: usageGroupsOf(userData?.usageGroups),
+    featureFlags: featureFlagValuesOf(userData?.featureFlags),
     elevatedUntil,
     profileComplete: userData ? isProfileComplete(userData) : false,
   };

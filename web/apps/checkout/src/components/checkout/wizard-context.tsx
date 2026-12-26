@@ -20,6 +20,7 @@ import {
   type UnregisteredBadge,
 } from "@modules/lib/token-auth"
 import { useBridge } from "@modules/lib/use-bridge"
+import { useFeatureFlags } from "@modules/hooks/use-feature-flags"
 import { useCollection, useDocument } from "@modules/lib/firestore"
 import {
   where,
@@ -90,7 +91,7 @@ import { ownerMustBeAlone, validatePerson } from "./validation"
 import { asCloseRefusal, asVisitClosed, VisitClosedError } from "./visit-closed"
 import { isStartedVisit } from "./visit-state"
 import { registerKioskSessionGuard } from "./kiosk-session-guard"
-import type { PaymentMethod } from "@oww/shared"
+import type { FeatureFlag, PaymentMethod } from "@oww/shared"
 import type { PaymentChoice, PaymentData } from "./payment-methods"
 import { computeCheckoutCosts } from "./step-checkout"
 import {
@@ -335,6 +336,8 @@ export interface WizardContextValue {
   /** The person's own browser, where Wallee's page can open: the server
    * refuses it for a badge session (ADR-0056). */
   ownDevice: boolean
+  /** Whether a feature flag is on for the identified person (ADR-0058). */
+  hasFeature: (flag: FeatureFlag) => boolean
   /**
    * The visit, its persons and items are loaded, so it can be priced: paying
    * right after a load would else start with nothing, or charge more than the
@@ -645,6 +648,17 @@ export function WizardProvider({
       ? tokenUser?.usageGroups
       : undefined
   const groupsKey = usageGroupsOf(groupsSource).join(",")
+
+  // ADR-0058, same dual source. Read here, not in step 3, so that what a
+  // flag shows is there when the step opens.
+  const hasFeature = useFeatureFlags(
+    isAccountLoggedIn
+      ? identifiedUserDoc?.featureFlags
+      : isTagIdentified
+        ? tokenUser?.featureFlags
+        : undefined,
+  )
+
   const ownerUsageGroups = useMemo(
     () => (groupsKey ? (groupsKey.split(",") as UsageGroup[]) : []),
     [groupsKey],
@@ -1480,6 +1494,7 @@ export function WizardProvider({
     webPayment: webPayment.webPayment,
     webPaymentShown: webPayment.webPaymentShown,
     ownDevice,
+    hasFeature,
     webPaymentReady: roster.inStep(checkoutId) && !checkoutCreateInFlight &&
       !itemsSubscriptionLoading,
     startWebPayment: webPayment.start,

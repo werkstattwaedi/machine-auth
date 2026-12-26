@@ -22,6 +22,7 @@ import {
   type ConfirmationResult,
 } from "firebase/auth"
 import { useFirebaseAuth, useFunctions } from "@modules/lib/firebase-context"
+import type { FeatureFlagValues } from "@oww/shared"
 import { rpcCallable } from "@modules/lib/rpc"
 import { resolveBridgeBearer } from "@modules/lib/use-bridge"
 import { establishKioskSession, type TokenUser } from "@modules/lib/token-auth"
@@ -35,6 +36,7 @@ export interface ExchangeKioskSessionResponse {
   userType?: string
   activeMembership?: boolean
   usageGroups?: string[]
+  featureFlags?: FeatureFlagValues
   elevatedUntil?: number | null
   profileComplete?: boolean
 }
@@ -135,6 +137,7 @@ export function useKioskSms() {
           userType: data.userType,
           activeMembership: data.activeMembership,
           usageGroups: data.usageGroups,
+          featureFlags: data.featureFlags,
           elevatedUntil: data.elevatedUntil ?? null,
           profileComplete: data.profileComplete,
         }

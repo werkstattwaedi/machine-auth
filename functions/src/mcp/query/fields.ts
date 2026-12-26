@@ -625,6 +625,7 @@ export const COLLECTIONS: Readonly<Record<CollectionName, CollectionSpec>> = {
       "edooboxLeaderId",
       "accountInstructionsSentAt",
       "celebratedMembershipId",
+      "featureFlags",
       "savedPersons",
     ],
     title: (data) =>

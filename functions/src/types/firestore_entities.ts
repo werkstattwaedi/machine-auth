@@ -1,5 +1,5 @@
 import { DocumentReference, Timestamp } from "firebase-admin/firestore";
-import type { PermissionGrants, UsageGroup } from "@oww/shared";
+import type { FeatureFlagValues, PermissionGrants, UsageGroup } from "@oww/shared";
 
 import type {
   DiscountLevel,
@@ -58,6 +58,9 @@ export interface UserEntity {
   // Freiwilligengruppe / Interne Nutzung usage types it may claim. Written
   // only by syncUsageGroups; absent = neither.
   usageGroups?: UsageGroup[];
+  // Feature flags switched for this account alone (ADR-0058); read through
+  // isFeatureEnabled (@oww/shared). Written only by setUserFeatureFlag.
+  featureFlags?: FeatureFlagValues;
   // Id of the last membership the kiosk greeting celebrated (#872, KIO-38).
   // Written only by verifyTagCheckout; a renewal keeps the id, so it isn't
   // celebrated again.

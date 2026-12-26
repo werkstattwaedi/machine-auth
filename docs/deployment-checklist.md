@@ -455,7 +455,9 @@ needs, in this order:
    payment has.
 4. **Offer it:** add `wallee_web` to `web.paymentMethodsWeb`,
    `npm run generate-env`, deploy functions and hosting. The kiosk list
-   refuses it.
+   refuses it. Then switch on its feature flag (ADR-0058) in the admin app:
+   for some accounts first (Personen → Profil), or for everyone
+   (Versionen → Feature-Flags).
 
 Open bills become payable online once a bank statement has been imported
 (admin → Rechnungen → Import), and then only those older than its end. Bills

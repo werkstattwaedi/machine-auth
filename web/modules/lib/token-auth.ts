@@ -15,7 +15,7 @@ import { resolveBridgeBearer } from "./use-bridge"
 import { untilServerReachable } from "./server-reachable"
 import { settlesWithin } from "./settles-within"
 import { rpcCallable } from "./rpc"
-import type { KioskGreeting } from "@oww/shared"
+import type { FeatureFlagValues, KioskGreeting } from "@oww/shared"
 
 export interface TokenUser {
   /**
@@ -45,6 +45,8 @@ export interface TokenUser {
    * Nutzung by them (CHK-51). A kiosk session never loads the users doc.
    */
   usageGroups?: string[]
+  /** Feature flags of the account alone (ADR-0058), for `useFeatureFlags`. */
+  featureFlags?: FeatureFlagValues
   /**
    * Epoch ms until which the kiosk session is OTP-elevated and may reach
    * the member area (ADR-0041); `null` for a plain badge-tap session.
@@ -103,6 +105,7 @@ type VerifyTagResponse =
       userType?: string
       activeMembership?: boolean
       usageGroups?: string[]
+      featureFlags?: FeatureFlagValues
       elevatedUntil?: number | null
       profileComplete?: boolean
       greeting?: KioskGreeting | null
@@ -351,6 +354,7 @@ export function useTokenAuth(
           userType: data.userType,
           activeMembership: data.activeMembership,
           usageGroups: data.usageGroups,
+          featureFlags: data.featureFlags,
           elevatedUntil: data.elevatedUntil ?? null,
           profileComplete: data.profileComplete,
           greeting: data.greeting ?? null,

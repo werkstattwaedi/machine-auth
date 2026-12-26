@@ -24,6 +24,7 @@ import {
   clearCollections,
   getAdminFirestore,
   openGuestSection,
+  setFeatureFlags,
 } from "./helpers"
 import {
   arriveAtWallee,
@@ -385,6 +386,8 @@ test.describe.serial("Billing Frequent Visual Journeys (BIL-J1..J4)", () => {
     const steps: DossierUiStep[] = []
     const db = getAdminFirestore()
 
+    // Online payment is behind a feature flag (ADR-0058).
+    await setFeatureFlags({ walleeWeb: true })
     await context.route("https://wallee.invalid/**", (route) =>
       route.fulfill({
         contentType: "text/html",

@@ -8,6 +8,7 @@ import {
   Timestamp,
   type Firestore,
 } from "firebase-admin/firestore"
+import type { FeatureFlag } from "@oww/shared"
 
 const PROJECT_ID = "oww-maco"
 
@@ -77,6 +78,24 @@ export async function setUsageGroups(uid: string, groups: string[]) {
     .collection("users")
     .doc(uid)
     .update({ usageGroups: groups.length > 0 ? groups : FieldValue.delete() })
+}
+
+/**
+ * Pin the feature flags (ADR-0058): exactly these are on or off for everyone,
+ * or for one account when `uid` is given; `{}` puts them back to the default.
+ * Written directly, since the rules let no client write them.
+ */
+export async function setFeatureFlags(
+  values: Partial<Record<FeatureFlag, boolean>>,
+  uid?: string,
+) {
+  const db = getAdminFirestore()
+  if (uid === undefined) await db.doc("config/flags").set({ values })
+  else {
+    await db.collection("users").doc(uid).update({
+      featureFlags: Object.keys(values).length > 0 ? values : FieldValue.delete(),
+    })
+  }
 }
 
 /** Get a user document by Auth UID */

@@ -5,12 +5,14 @@ import {
 import { getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import {
+  FieldValue,
   getFirestore as getAdminFirestore,
   Timestamp,
   type DocumentReference,
   type Firestore,
 } from "firebase-admin/firestore";
 import { getStorage } from "firebase-admin/storage";
+import type { FeatureFlag } from "@oww/shared";
 
 let testEnv: RulesTestEnvironment;
 
@@ -190,6 +192,23 @@ export async function seedTestData(data: {
         ...converted,
       });
     }
+  }
+}
+
+/**
+ * Pins the feature flags (ADR-0058): exactly these are on or off for everyone,
+ * or for one account when `uid` is given; `{}` puts them back to the default.
+ */
+export async function setFeatureFlags(
+  values: Partial<Record<FeatureFlag, boolean>>,
+  uid?: string
+): Promise<void> {
+  const db = getFirestore();
+  if (uid === undefined) await db.doc("config/flags").set({ values });
+  else {
+    await db.doc(`users/${uid}`).update({
+      featureFlags: Object.keys(values).length > 0 ? values : FieldValue.delete(),
+    });
   }
 }
 

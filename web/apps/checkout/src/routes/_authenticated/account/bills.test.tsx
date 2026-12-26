@@ -200,6 +200,7 @@ describe("paying an open bill online (ADR-0056)", () => {
       loading: false,
       sessionKind: "real",
     }
+    fakeDb.setDoc(fakeDb.doc("config", "flags"), { values: { walleeWeb: true } })
     fakeDb.setDoc(fakeDb.doc("config", "paymentImport"), {
       reconciledUntil: Timestamp.fromDate(new Date("2026-12-10")),
     })
@@ -247,6 +248,18 @@ describe("paying an open bill online (ADR-0056)", () => {
     renderBillsPage()
     expect(await screen.findByTestId("bills")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /online bezahlen/ })).toBeNull()
+  })
+
+  it("the feature flag follows live, without reloading the list", async () => {
+    fakeDb.setDoc(fakeDb.doc("config", "flags"), { values: { walleeWeb: false } })
+    openBill("b1", "2026-12-01")
+    renderBillsPage()
+    const list = await screen.findByTestId("bills")
+    expect(screen.queryByRole("button", { name: /online bezahlen/ })).toBeNull()
+    act(() => fakeDb.setDoc(fakeDb.doc("config", "flags"), { values: { walleeWeb: true } }))
+    expect(await payButton()).toBeEnabled()
+    // The same element: a spinner in between would have replaced it.
+    expect(screen.getByTestId("bills")).toBe(list)
   })
 
   it("nothing to pay on paid, cancelled and collected bills", async () => {

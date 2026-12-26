@@ -41,6 +41,7 @@ import {
   clearFirestore,
   teardownEmulator,
   getFirestore,
+  setFeatureFlags,
 } from "../emulator-helper";
 import {
   MAX_WEB_ATTEMPTS,
@@ -298,6 +299,7 @@ describe("Wallee online payment (Integration)", () => {
       workshops: { holz: { label: "Holzwerkstatt", order: 1 } },
       entryFees: { erwachsen: { regular: 15 }, kind: { regular: 7.5 }, firma: { regular: 30 } },
     });
+    await setFeatureFlags({ walleeWeb: true });
     await db.doc("config/paymentImport").set({
       reconciledUntil: Timestamp.fromMillis(Date.now() - 7 * DAY_MS),
     });
@@ -320,6 +322,58 @@ describe("Wallee online payment (Integration)", () => {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
+  });
+
+  describe("its feature flag (ADR-0058)", () => {
+    it("refuses to start while off, unless on for the person", async () => {
+      await seedVisit();
+      await setFeatureFlags({});
+      await expectRejects(prepare(), "failed-precondition");
+      expect(wallee.created).to.have.length(0);
+      await setFeatureFlags({ walleeWeb: true }, OWNER);
+      expect(await prepare()).to.deep.equal(page(9001));
+    });
+
+    it("refuses a person it is off for while everyone has it", async () => {
+      await seedBill();
+      await setFeatureFlags({ walleeWeb: false }, OWNER);
+      await expectRejects(prepareBill(), "failed-precondition");
+      expect(wallee.created).to.have.length(0);
+    });
+
+    for (const [target, seed, start, whenApproved] of [
+      ["visit", () => seedVisit(), () => prepare(), { status: "paid" }],
+      ["bill", () => seedBill(), () => prepareBill(), page(9001)],
+    ] as const) {
+      it(`switched off, a ${target}'s unpaid page isn't reopened`, async () => {
+        await seed();
+        await start();
+        await setFeatureFlags({});
+        await expectRejects(start(), "failed-precondition");
+        expect(wallee.created).to.have.length(1);
+      });
+
+      it(`switched off, a ${target} already paid for still says so`, async () => {
+        await seed();
+        await start();
+        await setFeatureFlags({});
+        wallee.pay(9001, { state: "AUTHORIZED" });
+        expect(await start()).to.deep.equal(whenApproved);
+        wallee.pay(9001);
+        expect(await start()).to.deep.equal({ status: "paid" });
+        expect(wallee.created).to.have.length(1);
+      });
+    }
+
+    it("still settles a payment started before it was switched off", async () => {
+      await seedVisit();
+      await prepare();
+      await setFeatureFlags({ walleeWeb: false });
+      wallee.pay(9001);
+      await deliver(9001);
+      expect((await checkout()).status).to.equal("closed");
+      expect(await bills()).to.have.length(1);
+    });
   });
 
   describe("a visit", () => {

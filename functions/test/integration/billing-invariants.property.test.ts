@@ -52,6 +52,7 @@ import {
 import {
   clearFirestore,
   getFirestore,
+  setFeatureFlags,
   setupEmulator,
   teardownEmulator,
 } from "../emulator-helper";
@@ -72,6 +73,7 @@ import {
   prepareWebPaymentHandler,
 } from "../../src/invoice/web_payment";
 import {
+  WALLEE_TRANSACTION_ENTITY_ID,
   setWalleeApiForTest,
   walleeListenerName,
   type NewWebTransaction,
@@ -966,7 +968,13 @@ class WalleeEventCommand implements fc.AsyncCommand<BillingModel, RealBillingSys
 
     await handleWalleeWebhook({
       method: "POST",
-      rawBody: Buffer.from(JSON.stringify({ entityId: tx.id, listenerEntityTechnicalName: "Transaction" })),
+      rawBody: Buffer.from(
+        JSON.stringify({
+          entityId: tx.id,
+          spaceId: Number(BILLING_ENV.WALLEE_SPACE_ID),
+          listenerEntityId: WALLEE_TRANSACTION_ENTITY_ID,
+        }),
+      ),
       signature: "sig",
     });
     if (meta.channel === "web-visit" && this.event === "settle") {
@@ -1277,6 +1285,8 @@ describe("Billing Domain Constitution — Stateful Property Verification (BIL-IN
       nextInvoiceNumber: 4200001,
       referenceNumberFormat: "shifted-v1",
     });
+    // Online payment is behind a feature flag (ADR-0058).
+    await setFeatureFlags({ walleeWeb: true });
     await db.doc("config/pricing").set({
       entryFees: {
         erwachsen: { regular: 15 },

@@ -189,6 +189,7 @@ service cloud.firestore {
                        request.resource.data.get('email', null) == request.auth.token.get('email', null) &&
                        request.resource.data.get('activeMembership', null) == null &&
                        request.resource.data.get('usageGroups', null) == null &&
+                       request.resource.data.get('featureFlags', null) == null &&
                        request.resource.data.get('edooboxLeaderId', null) == null &&
                        request.resource.data.get('celebratedMembershipId', null) == null &&
                        isValidUserProfile(request.resource.data);
@@ -247,13 +248,21 @@ service cloud.firestore {
                resource.data.get('celebratedMembershipId', null);
       }
 
+      // `featureFlags` switches unfinished features on for one account
+      // (ADR-0058). Only the setUserFeatureFlag callable writes it — no
+      // client, admins included.
+      function featureFlagsUnchanged() {
+        return request.resource.data.get('featureFlags', null) ==
+               resource.data.get('featureFlags', null);
+      }
+
       // Users can update their own doc but cannot change roles/permissions.
       // A plain tag-tap session cannot update users at all (its
       // request.auth.uid is synthetic, won't match userId, so the predicate
       // fails). An OTP-ELEVATED kiosk session (ADR-0041) may edit the
       // profile it acts on, under the same pins.
       // Firma users must provide a valid billing address.
-      allow update: if emailUnchanged() && usageGroupsUnchanged() && permissionsUnchanged() && edooboxLeaderUnchanged() && celebratedMembershipUnchanged() && (
+      allow update: if emailUnchanged() && usageGroupsUnchanged() && featureFlagsUnchanged() && permissionsUnchanged() && edooboxLeaderUnchanged() && celebratedMembershipUnchanged() && (
                        isAdmin() ||
                        (isSignedIn() &&
                         userId == request.auth.uid &&
@@ -571,8 +580,9 @@ service cloud.firestore {
     match /config/{configId} {
       allow read: if !isGreetingConfig(configId) || isAdmin();
       // paymentImport: only adminRecordStatementImport moves the date.
+      // flags: only setFeatureFlag switches them, with an audit entry (ADR-0058).
       allow write: if isAdmin() && !isGreetingConfig(configId) &&
-        configId != 'paymentImport';
+        !(configId in ['paymentImport', 'flags']);
     }
 
     // Kiosk greetings (#872): written by the catalogCall methods only, which

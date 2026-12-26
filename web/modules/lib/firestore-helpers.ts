@@ -32,6 +32,7 @@ import type {
   CourseLinkDoc,
   CheckoutDoc,
   CheckoutItemDoc,
+  FeatureFlagsDoc,
   ConfigDoc,
   DeviceStatusDoc,
   GreetingIllustrationDoc,
@@ -319,6 +320,13 @@ export function catalogReferencesRef(
     "config",
     "catalog-references",
   ) as DocumentReference<CatalogReferencesDoc>
+}
+
+/** Typed handle to the singleton `config/flags` document (ADR-0058). */
+export function featureFlagsRef(
+  db: Firestore,
+): DocumentReference<FeatureFlagsDoc> {
+  return doc(db, "config", "flags") as DocumentReference<FeatureFlagsDoc>
 }
 
 /** Typed handle to the singleton `config/paymentImport` document. */

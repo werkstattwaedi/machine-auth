@@ -8,7 +8,13 @@
  */
 
 import { test, expect } from "@playwright/test"
-import { clearCheckoutsDeep, clearCollections, getAdminFirestore, openGuestSection } from "./helpers"
+import {
+  clearCheckoutsDeep,
+  clearCollections,
+  getAdminFirestore,
+  openGuestSection,
+  setFeatureFlags,
+} from "./helpers"
 import {
   arriveAtWallee,
   chooseOnline,
@@ -44,6 +50,49 @@ test.afterEach(async () => {
   await clearCheckoutsDeep()
   await clearCollections("bills", "testing_wallee")
   await getAdminFirestore().doc("config/paymentImport").delete()
+})
+
+test.describe("The feature flag (ADR-0058)", () => {
+  const uid = process.env.E2E_AUTH_USER_UID!
+
+  test.afterEach(async () => {
+    await setFeatureFlags({}, uid)
+    await setFeatureFlags({})
+  })
+
+  test("off, a visit can't be paid online; one account can have it alone", async ({ page }) => {
+    await signIn(page)
+    await seedVisit()
+    await page.goto("/checkout")
+    // Starts on, so that its absence can't be a page still loading.
+    const online = page.getByTestId("payment-option-wallee_web")
+    await expect(online).toBeVisible({ timeout: 20_000 })
+
+    await setFeatureFlags({ walleeWeb: false })
+    await expect(online).toHaveCount(0)
+    await expect(page.getByTestId("checkout-total")).toBeVisible()
+
+    await setFeatureFlags({ walleeWeb: true }, uid)
+    await chooseOnline(page)
+    await arriveAtWallee(page)
+  })
+
+  test("off, an open bill can't be paid online; one account can be left out", async ({ page }) => {
+    await signIn(page)
+    await seedOpenBills()
+    await page.goto("/account/bills")
+    const online = page.getByRole("button", { name: /online bezahlen/i })
+    await expect(online).toHaveCount(2, { timeout: 20_000 })
+
+    await setFeatureFlags({ walleeWeb: false })
+    await expect(online).toHaveCount(0)
+    await setFeatureFlags({ walleeWeb: true })
+    await expect(online).toHaveCount(2)
+
+    await setFeatureFlags({ walleeWeb: false }, uid)
+    await expect(online).toHaveCount(0)
+    await expect(page.getByTestId("bills")).toBeVisible()
+  })
 })
 
 test.describe("Paying a visit online", () => {

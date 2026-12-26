@@ -414,6 +414,14 @@
     "clients": {
       "minVersion": "string | null" // e.g. "2026.11.4"
     },
+    // Feature flags for everyone (ADR-0058). Written only by the
+    // setFeatureFlag callable, which also writes the audit_log entry; who did
+    // it isn't stored here, because config docs are publicly readable. A
+    // missing flag is off.
+    "flags": {
+      "values": { "{flagId}": "boolean" }, // ids: shared/src/feature-flags.ts
+      "modifiedAt": "timestamp"
+    },
     // How far bank statements have been imported. Function-written
     // (adminRecordStatementImport), never moves back. Holds no person's data:
     // config docs are publicly readable.
@@ -946,6 +954,11 @@
       // Written only by the syncUsageGroups job (matched by `email`); the
       // rules pin it for every client, admins included. Absent = neither.
       "usageGroups": "('volunteering' | 'intern')[]",
+
+      // Feature flags switched for this account alone (ADR-0058): wins over
+      // config/flags. Function-only (setUserFeatureFlag); the rules pin it for
+      // every client. Absent = like everyone.
+      "featureFlags": { "{flagId}": "boolean" },
 
       // Id of the last membership the kiosk greeting celebrated (#872): each
       // new one is celebrated once, a renewal keeps the id. Function-only

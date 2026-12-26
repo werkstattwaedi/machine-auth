@@ -145,6 +145,7 @@ function ctx(overrides: Record<string, unknown> = {}) {
     kiosk: false,
     ownDevice: !overrides.kiosk,
     isMember: false,
+    hasFeature: () => true,
     isAccountLoggedIn: true,
     submitCheckout: vi.fn(async () => PAYMENT),
     startOver: vi.fn(),
@@ -377,6 +378,12 @@ describe("Check Out route — commit (#750)", () => {
       mockUseWizardContext.mockReturnValue(ctx())
       renderRoute()
       expect(stepProps?.paymentMethods).toEqual(["rechnung", "wallee_web"])
+      cleanup()
+
+      // Its feature flag is off for this person (ADR-0058).
+      mockUseWizardContext.mockReturnValue(ctx({ hasFeature: () => false }))
+      renderRoute()
+      expect(stepProps?.paymentMethods).toEqual(["rechnung"])
       cleanup()
 
       // A badge session, which the server refuses.
