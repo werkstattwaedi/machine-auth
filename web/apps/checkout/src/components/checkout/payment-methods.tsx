@@ -84,7 +84,7 @@ export interface PaymentChoiceUi {
 /** Where a person turns when a payment did not go through. */
 export const KASSE_EMAIL = "kasse@werkstattwaedi.ch"
 
-/** Of an online payment whose money Wallee doesn't have yet (ADR-0056). */
+/** Of a payment, online or at the terminal, that is approved but not confirmed yet (ADR-0051, ADR-0056). */
 export const PAYMENT_APPROVED = "Zahlung genehmigt"
 
 export const PAYMENT_CHOICE_UI: Record<PaymentChoice, PaymentChoiceUi> = {

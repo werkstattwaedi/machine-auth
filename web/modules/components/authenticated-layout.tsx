@@ -53,7 +53,7 @@ export interface AuthenticatedLayoutProps {
   /**
    * Optional ReactNode rendered prominently above the sidebar nav items
    * (and above them in the mobile menu sheet) — used by the checkout app
-   * for the state-aware "Mein Besuch" / "Neuer Besuch" CTA. Pass null to
+   * for the state-aware "Mein Besuch" / "Neuen Besuch starten" CTA. Pass null to
    * hide.
    */
   headerAction?: ReactNode

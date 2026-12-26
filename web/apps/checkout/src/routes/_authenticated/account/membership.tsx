@@ -708,7 +708,7 @@ function PendingMembershipCheckout({
         </h2>
         <p className="text-sm text-muted-foreground">
           Du hast bereits eine{" "}
-          {type === "family" ? "Familien" : "Einzel"}mitgliedschaft im
+          {kind}mitgliedschaft im
           offenen Checkout. Schliesse den Checkout ab, um sie zu aktivieren.
         </p>
         <Button asChild>

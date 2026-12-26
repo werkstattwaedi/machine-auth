@@ -56,7 +56,7 @@ describe("usePreFillPerson", () => {
     })
   })
 
-  it("re-pre-fills after a RESET when the nonce is bumped (Neuer Besuch)", () => {
+  it("re-pre-fills after a RESET when the nonce is bumped (Neuen Besuch starten)", () => {
     const { result } = renderHook(() => useHarness(userDoc))
     expect(result.current.persons[0].userId).toBe("u-self")
 

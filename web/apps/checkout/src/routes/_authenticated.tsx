@@ -126,7 +126,7 @@ function PaymentReturnSignedOut() {
  *
  *   no open checkout                  → "Neuen Besuch starten" (teal)
  *   open checkout from today          → "Mein Besuch"          (teal)
- *   open checkout from previous day   → "Offener Besuch …"     (red/orange)
+ *   open checkout from previous day   → "Offenen Besuch …"     (red/orange)
  *
  * All variants navigate to `/`; the root dispatcher routes to the right
  * wizard step.
