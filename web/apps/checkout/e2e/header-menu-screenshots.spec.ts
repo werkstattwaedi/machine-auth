@@ -51,7 +51,7 @@ test.describe("Header menu screenshots", () => {
       const sheet = page.getByTestId("app-menu-sheet")
       await expect(sheet).toBeVisible()
       await expect(
-        sheet.getByRole("link", { name: "Neuer Besuch starten" }),
+        sheet.getByRole("link", { name: "Neuen Besuch starten" }),
       ).toBeVisible()
       await expect(sheet.getByRole("button", { name: "Abmelden" })).toBeVisible()
       await page.waitForTimeout(600)

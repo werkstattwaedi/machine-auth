@@ -3,7 +3,7 @@
 
 /**
  * Regression cover for the logged-in pre-fill re-trigger. The wizard provider
- * stays mounted across wizard routes, so after "Neuer Besuch starten"
+ * stays mounted across wizard routes, so after "Neuen Besuch starten"
  * (resetWizard → persons RESET, same logged-in user) the pre-fill must re-run
  * even though userDoc.id is unchanged — otherwise /checkin shows empty
  * anonymous fields until a page reload. The trigger is a bumped `resetNonce`;

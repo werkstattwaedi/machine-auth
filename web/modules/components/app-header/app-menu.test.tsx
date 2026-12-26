@@ -162,7 +162,7 @@ describe("AppMenu — mobile sheet", () => {
         identity={identity}
         menuItems={menuItems}
         navItems={navItems}
-        headerAction={<a href="/">Neuer Besuch starten</a>}
+        headerAction={<a href="/">Neuen Besuch starten</a>}
         onSignOut={onSignOut}
       />,
     )
@@ -180,7 +180,7 @@ describe("AppMenu — mobile sheet", () => {
       (el) => el.textContent,
     )
     expect(rows).toEqual([
-      "Neuer Besuch starten",
+      "Neuen Besuch starten",
       "Rechnungen",
       "Profil",
       "Problem melden",

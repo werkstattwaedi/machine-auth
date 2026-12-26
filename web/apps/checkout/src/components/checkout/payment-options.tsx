@@ -150,13 +150,14 @@ export const FOOTER_BUTTON =
  */
 export function PaymentFrame({
   amount,
-  free,
+  due,
   footer,
   children,
 }: {
   /** Null while it isn't known yet (back from Wallee's page). */
   amount: number | null
-  free: boolean
+  /** Still to be paid: not for a free visit, nor once a payment is approved. */
+  due: boolean
   /** A row below the content, right-aligned (the confirmation's PDF). */
   footer?: ReactNode
   children: ReactNode
@@ -168,7 +169,7 @@ export function PaymentFrame({
     >
       <div className="flex items-baseline justify-between gap-4 bg-muted/60 px-5 sm:px-6 py-4 border-b border-border">
         <span className="font-heading font-bold text-lg">
-          {free ? "Total" : "Zu bezahlen"}
+          {due ? "Zu bezahlen" : "Total"}
         </span>
         <div className="text-right">
           <span className="font-heading font-bold text-2xl tabular-nums">

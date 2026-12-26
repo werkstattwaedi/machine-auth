@@ -130,6 +130,21 @@ describe("PaymentConfirmation", () => {
     )
   })
 
+  it("heads a confirmed payment like a free visit, not like one still to pay", () => {
+    const heading = (choice: PaymentChoice) => {
+      renderConfirmation(choice)
+      const text = screen.getByTestId("payment-frame").querySelector("span")!.textContent
+      cleanup()
+      return text
+    }
+    const nothingDue = heading("free")
+    expect(heading("wallee_web")).toBe(nothingDue)
+    expect(heading("wallee_terminal")).toBe(nothingDue)
+    expect(heading("rechnung")).not.toBe(nothingDue)
+    // Opening the paylink proves nothing.
+    expect(heading("raisenow")).not.toBe(nothingDue)
+  })
+
   it("offers the PDF on the own device only (BIL-15)", () => {
     renderConfirmation("rechnung", { ownDevice: true })
     expect(screen.getByRole("button", { name: /als PDF herunterladen/ })).toBeTruthy()
