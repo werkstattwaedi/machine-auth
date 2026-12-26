@@ -46,6 +46,8 @@ export type WebPaymentPhase =
   | "starting"
   | "checking"
   | "paid"
+  /** The person is done; Wallee is still capturing the money. */
+  | "approved"
   /** Declined, cancelled or timed out; nothing was charged. */
   | "failed"
   /** Wallee has not decided within the time we watched. */
@@ -86,7 +88,7 @@ interface UseWebPaymentArgs {
   saveEdits: () => Promise<unknown>
   /** The donation of the attempt, for step 3. */
   onTipRestored: (tip: number) => void
-  /** Shows the paid visit, wherever in the wizard the person is. */
+  /** Shows the paid or approved visit, wherever in the wizard the person is. */
   onPaid: () => void
   /** Takes the return out of the address, if it is there. */
   dropReturn: () => void | Promise<void>
@@ -95,6 +97,10 @@ interface UseWebPaymentArgs {
 function lastAttemptAmount(checkout: OpenCheckout | null): number | null {
   return lastOpenedWebAttempt(checkout?.webAttempts)?.[1].amount ?? null
 }
+
+/** Nothing left for the person to do. */
+const isDone = (status: string): status is "paid" | "approved" =>
+  status === "paid" || status === "approved"
 
 const visitIsClosed = (err: unknown): boolean =>
   (err as { details?: { reason?: unknown } | null } | null)?.details?.reason ===
@@ -127,18 +133,18 @@ export function useWebPayment(args: UseWebPaymentArgs) {
   })
   const { mutate: prepareMutate } = prepare
 
-  const showPaid = useCallback(
-    (checkoutId: string, amount: number | null, payerEmail: string) => {
+  const showDone = useCallback(
+    (phase: "paid" | "approved", checkoutId: string, amount: number | null, payerEmail: string) => {
       const { uid, onPaid } = latest.current
       if (uid) writeWebPaymentNote({ uid, checkoutId, seen: true })
-      show({ phase: "paid", checkoutId, amount, payerEmail })
+      show({ phase, checkoutId, amount, payerEmail })
       onPaid()
     },
     [show],
   )
 
-  /** Asks how the payment stands and shows it. `quiet`: only when it is paid;
-   * otherwise the person goes on with the visit. */
+  /** Asks how the payment stands and shows it. `quiet`: only when it is paid
+   * or approved; otherwise the person goes on with the visit. */
   const check = useCallback(
     async (checkoutId: string, amount: number | null, quiet: boolean) => {
       const run = ++runRef.current
@@ -157,8 +163,8 @@ export function useWebPayment(args: UseWebPaymentArgs) {
         amount: answer.amount ?? amount,
         payerEmail: answer.payerEmail ?? "",
       }
-      if (result.status === "paid") {
-        showPaid(checkoutId, known.amount, known.payerEmail)
+      if (isDone(result.status)) {
+        showDone(result.status, checkoutId, known.amount, known.payerEmail)
         return
       }
       // Another visit may be open by now: machine time that came too late for
@@ -175,7 +181,7 @@ export function useWebPayment(args: UseWebPaymentArgs) {
       }
       show({ ...known, phase: result.status === "denied" ? "elsewhere" : result.status })
     },
-    [functions, show, showPaid],
+    [functions, show, showDone],
   )
 
   /** Looks without touching the page, unless the payment went through. */
@@ -183,10 +189,11 @@ export function useWebPayment(args: UseWebPaymentArgs) {
     async (checkoutId: string) => {
       const run = runRef.current
       const result = await checkPayment(functions, { checkoutId }, "look")
-      if (run !== runRef.current || result.status !== "paid") return
-      showPaid(checkoutId, result.amount ?? null, result.payerEmail ?? "")
+      if (run !== runRef.current) return
+      if (result.status !== "paid" && result.status !== "approved") return
+      showDone(result.status, checkoutId, result.amount ?? null, result.payerEmail ?? "")
     },
-    [functions, showPaid],
+    [functions, showDone],
   )
 
   // ── An earlier payment, on arrival ────────────────────────────────────
@@ -286,7 +293,7 @@ export function useWebPayment(args: UseWebPaymentArgs) {
           if (!visitIsClosed(err)) throw err
           // Most likely an earlier attempt that Wallee has just settled.
           const { status } = await checkPayment(functions, { checkoutId }, "look")
-          if (status === "paid") return { status }
+          if (isDone(status)) return { status: "paid" }
           throw new VisitClosedError()
         }
       })

@@ -20,10 +20,12 @@ import {
   type DocumentReference,
 } from "firebase-admin/firestore";
 import { parseWebPaymentReference, type WebPaymentReference } from "@oww/shared";
-import type { StoredWebAttempt } from "../types/firestore_entities";
+import type { CheckoutEntity, StoredWebAttempt } from "../types/firestore_entities";
 import {
   alertIfReversed,
+  alertOnce,
   isReversed,
+  judgeCheckout,
   paidAtOf,
   paysAmount,
   reportOutcome,
@@ -51,6 +53,14 @@ export function classifyWebTransaction(
   config: WalleeConfig,
 ): SettleOutcome | WebPaymentReference {
   if (!WALLEE_WEB_PAID_STATES.has(transaction.state)) return "ignored";
+  return referenceOrRefusal(transaction, config);
+}
+
+/** `classifyWebTransaction` for a transaction with money, whatever its state. */
+function referenceOrRefusal(
+  transaction: WalleeTransaction,
+  config: WalleeConfig,
+): SettleOutcome | WebPaymentReference {
   const ref = parseWebPaymentReference(transaction.merchantReference);
   if (!ref) return "ignored";
   if (ref.env !== config.referenceEnv) return "other-environment";
@@ -81,9 +91,23 @@ export async function settleWebTransaction(
     const ref = parseWebPaymentReference(transaction.merchantReference);
     if (ref?.env === config.referenceEnv) {
       const collection = ref.target === "bill" ? "bills" : "checkouts";
-      await alertIfReversed("web", getFirestore().collection(collection).doc(ref.id), transaction, fields);
+      const paidRef = getFirestore().collection(collection).doc(ref.id);
+      await alertIfReversed("web", paidRef, transaction, fields);
+      // An approval taken back before the capture: the person was told they
+      // are done. A visit awaiting it is alerted hourly, but a bill just stays
+      // open.
+      const attempts = (await paidRef.get()).get("webAttempts") as
+        | Record<string, StoredWebAttempt>
+        | undefined;
+      if (ref.target === "bill" && ownAttempt(attempts, ref, transaction)) {
+        await alertOnce("web", "approval-lost", transaction.id, { ...fields, billId: ref.id });
+      }
     }
     return "ignored";
+  }
+
+  if (transaction.state === "AUTHORIZED") {
+    return (await noteApproval(transaction, config)) ? "approved" : "ignored";
   }
 
   const ref = classifyWebTransaction(transaction, config);
@@ -104,6 +128,58 @@ export async function settleWebTransaction(
     findAttempt: (checkout) => ownAttempt(checkout.webAttempts, ref, transaction),
     logFields: { ...fields, checkoutId: ref.id, attempt: ref.attempt },
   });
+}
+
+/**
+ * An approved payment whose money Wallee is still capturing: usually a second,
+ * but minutes have been seen. The person is done, so their visit stops being
+ * the open one and awaits payment like one approved at the terminal (#812); it
+ * gets no bill, and so no Quittung, before the capture. An open bill stays as
+ * it is. False when the payment couldn't be booked either once it is captured;
+ * the settlement alerts that, if it comes to it.
+ */
+async function noteApproval(
+  transaction: WalleeTransaction,
+  config: WalleeConfig,
+): Promise<boolean> {
+  const ref = referenceOrRefusal(transaction, config);
+  if (typeof ref === "string") return false;
+  const db = getFirestore();
+  if (ref.target === "bill") {
+    const bill = (await db.collection("bills").doc(ref.id).get()).data() as BillEntity | undefined;
+    if (!bill || bill.paidAt || bill.cancelledAt) return false;
+    const attempt = ownAttempt(bill.webAttempts, ref, transaction);
+    return (
+      !!attempt && paysAmount(transaction, attempt.amount) && paysAmount(transaction, bill.amount)
+    );
+  }
+
+  const checkoutRef = db.collection("checkouts").doc(ref.id);
+  const noted = await db.runTransaction(async (tx) => {
+    const judged = judgeCheckout(
+      (await tx.get(checkoutRef)).data() as CheckoutEntity | undefined,
+      transaction,
+      (checkout) => ownAttempt(checkout.webAttempts, ref, transaction),
+    );
+    // Captured and settled since Wallee was asked: approved all the same.
+    if (typeof judged === "string") return judged === "already-settled" ? "before" : null;
+    if (judged.checkout.status !== "open") return "before";
+    tx.update(checkoutRef, {
+      status: "awaiting_payment",
+      webApproval: { attempt: ref.attempt, reportedAt: Timestamp.now(), alertedAt: null },
+      modifiedAt: FieldValue.serverTimestamp(),
+    });
+    return "now";
+  });
+  if (noted === "now") {
+    logger.info("web_payment_approved", {
+      event: "web_payment_approved",
+      transactionId: transaction.id,
+      checkoutId: ref.id,
+      attempt: ref.attempt,
+    });
+  }
+  return noted !== null;
 }
 
 /** The attempt named by the reference, if this is the transaction we created for it. */
@@ -164,8 +240,8 @@ async function settleBill(
 
 /**
  * - `settled`: paid, and now booked.
- * - `refused`: paid, but it can't be booked (alerted).
- * - `authorized`: approved, captured within seconds.
+ * - `refused`: paid or approved, but it can't be booked (alerted once paid).
+ * - `authorized`: approved, not captured yet; its visit awaits payment.
  * - `unfinished`: can still be paid on its page.
  * - `failed`: final, no money.
  * - `creating`: a request is creating its transaction right now.
@@ -259,7 +335,9 @@ async function stateOf(
     return outcome === "settled" || outcome === "already-settled" ? "settled" : "refused";
   }
   if (WALLEE_UNPAID_FINAL_STATES.has(transaction.state)) return "failed";
-  return transaction.state === "AUTHORIZED" ? "authorized" : "unfinished";
+  if (transaction.state !== "AUTHORIZED") return "unfinished";
+  const approved = (await settleWebTransaction(transaction, source, config)) === "approved";
+  return approved ? "authorized" : "refused";
 }
 
 /**
@@ -282,13 +360,13 @@ export function recentWebAttempts<T extends StoredWebAttempt>(
 
 /**
  * The reconcile's second look: asks Wallee about the attempts still stored
- * on open visits and bills, by their ids. Doesn't depend on Wallee's search
+ * on unsettled visits and bills, by their ids. Doesn't depend on Wallee's search
  * finding them. Returns how many it settled.
  */
 export async function settleStoredWebAttempts(now: Date): Promise<number> {
   const db = getFirestore();
   const [visits, bills] = await Promise.all([
-    db.collection("checkouts").where("status", "==", "open").get(),
+    db.collection("checkouts").where("status", "in", ["open", "awaiting_payment"]).get(),
     // Only bills somebody ever started to pay online carry the counter.
     db.collection("bills").where("webAttemptCount", ">", 0).get(),
   ]);
@@ -307,7 +385,7 @@ export async function settleStoredWebAttempts(now: Date): Promise<number> {
         settled++;
         reportReconciled(doc.ref);
       } else if (states.includes("authorized")) {
-        // Normally captured within seconds; until then nothing else can
+        // Normally captured within minutes; until then nothing else can
         // close the visit.
         logger.warn("web_payment_not_captured", {
           event: "web_payment_not_captured",

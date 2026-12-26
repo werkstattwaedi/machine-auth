@@ -428,7 +428,7 @@ service cloud.firestore {
 
       function touchesOnlinePayment() {
         let changed = request.resource.data.diff(resource.data).affectedKeys();
-        return changed.hasAny(['webAttempts', 'webAttemptCount']) ||
+        return changed.hasAny(['webAttempts', 'webAttemptCount', 'webApproval']) ||
           (changed.hasAny(['paymentMethod']) &&
            request.resource.data.get('paymentMethod', null) == 'wallee_web');
       }
@@ -455,7 +455,7 @@ service cloud.firestore {
       // minted from it, and `wallee_terminal` / `wallee_web` are set only by
       // Wallee's confirmation together with the paid bill. Closed and cancelled
       // checkouts take no client writes at all, nor does one awaiting
-      // payment (#812: the terminal approved, Wallee hasn't confirmed).
+      // payment (#812: approved, Wallee hasn't confirmed the money).
       // The terminal and online attempt and approval fields are server-only
       // too. The online ones (ADR-0056) for admins as well: an attempt says
       // which transaction may close the visit, and at what price.
@@ -467,7 +467,7 @@ service cloud.firestore {
          !request.resource.data.diff(resource.data).affectedKeys().hasAny([
            'status', 'summary', 'closedAt', 'billRef', 'userId', 'firebaseUid', 'remindersSent',
            'paymentMethod', 'terminalAttempts', 'terminalAttemptCount', 'terminalApproval',
-           'webAttempts', 'webAttemptCount', 'walleeTransactionId',
+           'webAttempts', 'webAttemptCount', 'webApproval', 'walleeTransactionId',
            'cancelledAt', 'cancelledBy', 'cancellationReason', 'statsFlushedAt',
            'supersededByCheckoutRef', 'supersedesCheckoutRef'
          ])) ||
@@ -477,7 +477,7 @@ service cloud.firestore {
          !request.resource.data.diff(resource.data).affectedKeys().hasAny([
            'status', 'summary', 'closedAt', 'billRef', 'userId', 'firebaseUid', 'remindersSent',
            'paymentMethod', 'terminalAttempts', 'terminalAttemptCount', 'terminalApproval',
-           'webAttempts', 'webAttemptCount', 'walleeTransactionId',
+           'webAttempts', 'webAttemptCount', 'webApproval', 'walleeTransactionId',
            'cancelledAt', 'cancelledBy', 'cancellationReason', 'statsFlushedAt',
            'supersededByCheckoutRef', 'supersedesCheckoutRef'
          ]));

@@ -53,6 +53,8 @@ interface PaymentConfirmationProps {
   /** The bill for the PDF when there is no `paymentData`. */
   billId?: string | null
   copy: ChoiceCopyContext
+  /** Instead of the choice's own, while its payment isn't final. */
+  status?: string
   /** The person's own device: offers the PDF (BIL-15). */
   ownDevice: boolean
   /** Phone-width: no QR slip (nobody scans their own screen). */
@@ -69,6 +71,7 @@ export function PaymentConfirmation({
   paymentData,
   billId = paymentData?.billId ?? null,
   copy,
+  status,
   ownDevice,
   isPhone,
   qrOpen,
@@ -104,7 +107,7 @@ export function PaymentConfirmation({
         <div className="flex items-center gap-3" role="status">
           <AnimatedCheck />
           <span className="font-heading font-bold text-xl text-foreground">
-            {noRecipient ? NO_RECIPIENT_STATUS : ui.doneStatus}
+            {status ?? (noRecipient ? NO_RECIPIENT_STATUS : ui.doneStatus)}
           </span>
         </div>
 

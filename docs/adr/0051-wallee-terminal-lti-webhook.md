@@ -36,6 +36,7 @@ The first staging test showed the cost of decision 2: the A35 approved a card pa
 - **Audited, not trusted.** `prepareTerminalPayment` isn't kiosk-only, so the report could hide one's own checkout from "open" (reminders, the next-day badge-in block). It only takes the latest attempt within 10 min of its start, records who reported it, and `alertUnconfirmedTerminalPayments` (hourly, no Wallee call) raises `terminal_payment_unconfirmed` for every checkout still awaiting 30 min after the report, again weekly. It can never make a checkout paid.
 - **Best effort.** If the report doesn't get through (the UI waits up to 3 s on "Fertig"; a retry after the kiosk moved to the next person would run as someone else), the checkout stays open as before.
 - **Resolution is by hand** until an admin action exists: close it (no money came) or wait for Wallee — never just reopen it, since a newer open checkout may exist by then.
+- *(2026-12-25: online payments use the same status, on Wallee's approval read by the server; the hourly alert covers both. See [ADR-0056](0056-wallee-online-payment.md).)*
 - Machine time uploaded after the report now opens a new checkout (CHK-44) as it does after a close.
 
 ## Consequences

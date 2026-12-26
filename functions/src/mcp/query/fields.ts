@@ -498,6 +498,7 @@ export const COLLECTIONS: Readonly<Record<CollectionName, CollectionSpec>> = {
       "terminalAttempts",
       "terminalAttemptCount",
       "terminalApproval",
+      "webApproval",
       "webAttempts",
       "webAttemptCount",
       "walleeTransactionId",

@@ -28,4 +28,16 @@ describe("awaitingPaymentAmount (#812)", () => {
     ).toBeNull()
     expect(awaitingPaymentAmount({ status: "awaiting_payment" })).toBeNull()
   })
+
+  it("is what the approved online attempt priced (ADR-0056)", () => {
+    const at = approval.reportedAt
+    const attempt = (amount: number) => ({ amount, reference: "r", transactionId: 1, createdAt: at })
+    expect(
+      awaitingPaymentAmount({
+        status: "awaiting_payment",
+        webApproval: { attempt: 2, reportedAt: at },
+        webAttempts: { "1": attempt(10), "2": attempt(25) },
+      }),
+    ).toBe(25)
+  })
 })

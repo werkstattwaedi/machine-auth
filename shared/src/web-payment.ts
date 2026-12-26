@@ -116,7 +116,10 @@ export interface PrepareBillPaymentRequest {
   billId: string
 }
 
-/** Answer of both: go to Wallee's page, or an earlier attempt already paid. */
+/**
+ * Answer of both: go to Wallee's page, or an earlier attempt already paid. For
+ * a visit that includes one only approved so far; `checkWebPayment` tells.
+ */
 export type PrepareOnlinePaymentResponse =
   | { status: "redirect"; paymentUrl: string }
   | { status: "paid" }
@@ -126,11 +129,13 @@ export type CheckWebPaymentRequest = { checkoutId: string } | { billId: string }
 
 /**
  * - `paid`: settled, the visit is closed or the bill is paid.
- * - `pending`: Wallee has no final answer yet.
+ * - `approved`: the person is done. Wallee is still capturing the money; until
+ *   then a visit awaits payment and has no bill, and an open bill stays open.
+ * - `pending`: Wallee has no answer yet, or a person has to look at it.
  * - `failed`: declined, cancelled or timed out; nothing was charged.
  * - `none`: no online payment was ever started.
  */
-export type WebPaymentStatus = "paid" | "pending" | "failed" | "none"
+export type WebPaymentStatus = "paid" | "approved" | "pending" | "failed" | "none"
 
 export interface CheckWebPaymentResponse {
   status: WebPaymentStatus

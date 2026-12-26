@@ -37,6 +37,7 @@ import type {
   StoredWebAttempt,
 } from "../types/firestore_entities";
 import {
+  approvedPayment,
   PAYMENT_METHOD_INFO,
   computeCheckoutSummary,
   deriveVisitUsageType,
@@ -625,18 +626,17 @@ export async function loadSameDayCandidates(
 
   return priorSnap.docs.map((doc) => {
     const c = doc.data() as CheckoutEntity;
-    // Awaiting payment: the terminal charged what the approved attempt
-    // priced, and there is no close yet — the report stands in for it.
-    const approved = c.status === "awaiting_payment" && c.terminalApproval
-      ? c.terminalAttempts?.[String(c.terminalApproval.attempt)] ?? null
-      : null;
+    // Awaiting payment: what the approved attempt priced is charged, and
+    // there is no close yet — the approval stands in for it.
+    const approval = approvedPayment(c);
+    const approved = approval?.attempt ?? null;
     return {
       id: doc.id,
       status: c.status,
       cancelledAt: c.cancelledAt ?? null,
       usageType: approved?.usageType ?? c.usageType,
       created: c.created?.toDate?.() ?? null,
-      closedAt: (approved ? c.terminalApproval?.reportedAt : c.closedAt)?.toDate?.() ?? null,
+      closedAt: (approved ? approval?.approval.reportedAt : c.closedAt)?.toDate?.() ?? null,
       persons: approved?.persons ?? c.persons ?? [],
     };
   });
@@ -1179,11 +1179,21 @@ export async function settleOnlinePaymentsBeforeClose(
     }
     return;
   }
-  // Approved, booked within seconds: closing now would charge twice.
-  if ([...asked.values()].includes("authorized")) {
+  const states = [...asked.values()];
+  // Money arrived, or is about to, that couldn't be matched to the visit.
+  if (states.includes("refused")) {
     throw new HttpsError(
       "failed-precondition",
-      "Deine Online-Zahlung wird gerade bestätigt. Bitte versuche es in einem Moment nochmals.",
+      "Deine Zahlung konnte nicht zugeordnet werden. Bitte melde dich beim Team.",
+    );
+  }
+  // Approved: the visit awaits its money now, and closing it would charge
+  // twice.
+  if (states.includes("authorized")) {
+    throw new HttpsError(
+      "failed-precondition",
+      "Du hast diesen Besuch bereits online bezahlt.",
+      { reason: "checkout-closed", paidAtTerminal: false, paidOnline: true },
     );
   }
 }

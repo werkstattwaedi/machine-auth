@@ -255,8 +255,8 @@ export interface CatalogEntity {
 // Legacy docs lack the cancellation fields entirely — never filter on
 // `== null`; the `status == "closed"` queries exclude cancelled docs.
 //
-// "awaiting_payment" (#812): the Wallee terminal approved a payment for it
-// and Wallee hasn't confirmed it yet. Server-only. No bill, no
+// "awaiting_payment" (#812, ADR-0056): a payment for it was approved, at the
+// Wallee terminal or online, and Wallee hasn't confirmed the money yet. Server-only. No bill, no
 // `paymentMethod`, no `closedAt` — only Wallee's confirmation closes it —
 // but it is no longer the person's open checkout: the `status == "open"`
 // lookups skip it, so the next visit starts a new one.
@@ -402,18 +402,26 @@ export interface CheckoutEntity {
   webAttempts?: Record<string, WebAttemptEntity>;
   // Last online attempt number handed out; only ever grows.
   webAttemptCount?: number;
+  // Wallee's approval of one of them, which moved the checkout to
+  // "awaiting_payment" until the money is captured. Deleted at close.
+  webApproval?: PaymentApprovalEntity;
   // The Wallee transaction whose payment closed this checkout.
   walleeTransactionId?: number | null;
 }
 
-/** The kiosk's word that the terminal approved an attempt (#812): not money. */
-export interface TerminalApprovalEntity {
+/** An approved attempt whose money hasn't been confirmed. */
+export interface PaymentApprovalEntity {
   attempt: number;
+  /** When we learned of it. */
   reportedAt: Timestamp;
+  /** Last `*_payment_unconfirmed` alert; re-alerted after a week. */
+  alertedAt?: Timestamp | null;
+}
+
+/** The kiosk's word that the terminal approved an attempt (#812): not money. */
+export interface TerminalApprovalEntity extends PaymentApprovalEntity {
   /** The principal that reported it (the attempt's `preparedBy`, normally). */
   reportedBy: string;
-  /** Last `terminal_payment_unconfirmed` alert; re-alerted after a week. */
-  alertedAt?: Timestamp | null;
 }
 
 /**

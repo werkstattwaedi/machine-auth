@@ -11,11 +11,12 @@ import { useWizardContext } from "./wizard-context"
  * persists on /visit and /checkout — wherever the user is in
  * the wizard, they should be reminded that yesterday's visit needs to
  * be settled before machines unlock (server-side machine lock is a
- * follow-up).
+ * follow-up). Not next to the result of paying it online: until Wallee
+ * answers the visit is still open, and the person has done their part.
  */
 export function StaleCheckoutBanner() {
-  const { openCheckout } = useWizardContext()
-  if (!openCheckout) return null
+  const { openCheckout, webPaymentShown } = useWizardContext()
+  if (!openCheckout || webPaymentShown) return null
   const created = (openCheckout.created as { toDate(): Date } | undefined)?.toDate()
   if (!created) return null
   if (!isCheckoutStale(created)) return null

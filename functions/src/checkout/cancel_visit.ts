@@ -29,6 +29,7 @@ import {
 } from "../invoice/close_checkout_and_get_payment";
 import { sessionsOfVisit } from "./machine_time";
 import { APPROVAL_REPORT_WINDOW_MS } from "../invoice/terminal_payment";
+import { approvedPayment } from "@oww/shared";
 import { askWalleeOrRefuse, type AskedAttempts } from "../invoice/web_settlement";
 
 export interface CancelVisitRequest {
@@ -204,7 +205,10 @@ export const cancelVisitHandler = async (
       ) {
         return null;
       }
-      if (checkout.status === "awaiting_payment") refuse("payment-pending");
+      // Approved online it is simply over; at the terminal it may still be
+      // running for the kiosk.
+      const approvedOnline = approvedPayment(checkout)?.channel === "web";
+      if (checkout.status === "awaiting_payment" && !approvedOnline) refuse("payment-pending");
       if (checkout.status !== "open") refuse("not-open");
       if (!asked && Object.keys(checkout.webAttempts ?? {}).length > 0) return checkout;
 

@@ -24,15 +24,26 @@ Tests in a Wallee test space (`docs/plans/wallee-online.md`) showed what the des
 1. **A redirect to Wallee's payment page**, where the person chooses TWINT or card. No third-party script runs in our app.
 2. **New method `wallee_web`** ("Online bezahlen"): confirmed by the provider like the terminal, so the document is a Quittung. It works on a person's own device only. The shared method list refuses it for the kiosk, so a wrong config fails before the deploy. It is off until it is configured.
 3. **It pays a visit or a bill.**
-   - *Visit:* stays open until Wallee confirms. The priced close is stored as an attempt on the checkout, as in ADR-0051, reference `{P|S}-web-{checkoutId}-{n}`.
+   - *Visit:* stays open until Wallee approves the payment (see the 2026-12-25 amendment) and closes once it confirms the money. The priced close is stored as an attempt on the checkout, as in ADR-0051, reference `{P|S}-web-{checkoutId}-{n}`.
    - *Open bill:* the attempt is stored on the bill, reference `{P|S}-bill-{billId}-{n}`. Settling marks it paid; its method and document stay what was committed (ADR-0052). No mail.
 4. **Only Wallee's word, read by the server, settles.** Three things start that reading: the person's return, the webhook and the nightly reconcile. The return address is the same for success and failure and proves nothing. Unlike at the terminal we create the transaction, so its id is stored on the attempt and only that transaction counts.
-5. **Paid means captured** (`COMPLETED` or `FULFILL`), not merely `AUTHORIZED`. Payments complete by themselves within seconds; until then Wallee may still void them. At the terminal `AUTHORIZED` keeps counting, because it lasts until the daily closing.
+5. **Paid means captured** (`COMPLETED` or `FULFILL`), not merely `AUTHORIZED`. Payments usually complete by themselves within seconds; until then Wallee may still void them. *(2026-12-25: an approval now ends the visit for the person, see the amendment below. Paid still means captured.)* At the terminal `AUTHORIZED` keeps counting, because it lasts until the daily closing.
 6. **Before a new attempt, the server asks Wallee about the earlier ones.** The invoice close, the kiosk's terminal and "Besuch stornieren" ask too. A paid one is settled; an unfinished one with the same content is continued on its page; otherwise a new transaction is created. If an old page is paid after all, that is a double charge: alerted and refunded by hand, as in ADR-0051.
 7. **Production takes real money only.** The reference letter `P` creates transactions with `FORCE_PRODUCTION_ENVIRONMENT`, and the settlement refuses and alerts any payment not authorized in `PRODUCTION`. Every other environment forces simulated money.
 8. **An open bill is payable online only when the bank import has covered it:** it is due on its own (unpaid, not cancelled, not collected by a Sammelrechnung) and was created before `config/paymentImport.reconciledUntil`. A newer bill may already be paid by bank transfer without us knowing. A RaiseNow bill, and an old one that stores no method, is excluded altogether: a bank statement says nothing about it, and the RaiseNow report names no period it covers. It becomes payable once the last RaiseNow import is booked and the removal of RaiseNow has turned its method into the invoice. Server and page share one function for this (`billOnlinePayability`).
 9. **No client writes the attempts,** admins included: an attempt says which transaction may close a visit, and at what price.
 10. **The terminal becomes optional in the config.** An empty terminal id switches off the terminal only.
+
+## Amendment (2026-12-25): an approval ends the visit for the person
+
+A test payment on staging was approved at once but captured only 135 seconds later. The person was back after a second, watched a spinner for 20, could do nothing but ask again, and was told to finish the visit they had just paid.
+
+- **An approved visit awaits payment.** When the server reads `AUTHORIZED` from Wallee (on the person's return or from the webhook) and the payment could be booked, the visit moves from `open` to `awaiting_payment` with a `webApproval`, the state an approval at the terminal leads to (ADR-0051, #812). The person is done and can open another visit. It rests on Wallee's word read by the server, not on a report by a client.
+- **No bill before the capture.** The bill, its Quittung and the mail come only with `COMPLETED`/`FULFILL`, so no document ever calls money settled that isn't. The page says "Zahlung genehmigt" and changes to "Bezahlt" by itself.
+- **It never reopens by itself,** because another visit may be open by then. If the capture fails, the hourly job that watches the terminal's approvals alerts it after 30 minutes (`web_payment_unconfirmed`), and the team resolves it by hand.
+- **An open bill** stays open until the capture; only the page shows the approval. If Wallee takes the approval back, `web_approval_lost` is logged for the daily digest.
+- **An approval that can't be booked** (another amount or currency, simulated money) parks nothing, but still blocks closing the visit another way, or the person would pay twice.
+- **The Quittung names Wallee's transaction number** ("Zahlungsreferenz"). Wallee has no cardholder receipt for an online payment, unlike at the terminal.
 
 ## Consequences
 

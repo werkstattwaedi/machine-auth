@@ -35,6 +35,7 @@ import * as logger from "firebase-functions/logger";
 import { HttpsError, type CallableRequest } from "firebase-functions/v2/https";
 import { getFirestore, FieldValue, Timestamp } from "firebase-admin/firestore";
 import {
+  approvedPayment,
   chfToRappen,
   formatTerminalReference,
   parseTerminalReference,
@@ -64,7 +65,6 @@ import {
 } from "./attempt_settlement";
 import { assertPaymentMethodAllowed } from "./commit_payment_method";
 import {
-  approvedAttempt,
   assertCheckoutOpen,
   priceAttempt,
   saveBillingAddress,
@@ -290,8 +290,9 @@ export const UNCONFIRMED_GRACE_MS = 30 * 60 * 1000;
 export const UNCONFIRMED_REALERT_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
- * Alerts every checkout the terminal approved that Wallee hasn't confirmed
- * after the grace period (#812) — the kiosk said "paid", no money arrived.
+ * Alerts every checkout with an approved payment, at the terminal or online,
+ * that Wallee hasn't confirmed after the grace period (#812) — the person was
+ * told they are done, no money arrived.
  * Needs no Wallee call, so it still runs while Wallee is unreachable.
  * Resolution is by hand: close it (no money came) or wait for Wallee —
  * never just reopen it, as a newer open checkout may exist by then.
@@ -310,30 +311,32 @@ export async function alertUnconfirmedApprovals(now: Date = new Date()): Promise
       const snap = await tx.get(doc.ref);
       const checkout = snap.data() as CheckoutEntity | undefined;
       if (checkout?.status !== "awaiting_payment") return null;
-      const approval = checkout.terminalApproval;
-      if (!approval) {
+      const approved = approvedPayment(checkout);
+      if (!approved) {
         // Only a hand edit leaves it like this; nothing would ever clear it.
         logger.warn("terminal_awaiting_without_approval", { checkoutId: doc.id });
         return null;
       }
+      const { approval, channel } = approved;
       if (now.getTime() - approval.reportedAt.toMillis() < UNCONFIRMED_GRACE_MS) return null;
       const lastAlert = approval.alertedAt?.toMillis();
       if (lastAlert !== undefined && now.getTime() - lastAlert < UNCONFIRMED_REALERT_MS) {
         return null;
       }
-      tx.update(doc.ref, { "terminalApproval.alertedAt": Timestamp.fromDate(now) });
-      return { approval, attempt: approvedAttempt(checkout) };
+      tx.update(doc.ref, { [`${channel}Approval.alertedAt`]: Timestamp.fromDate(now) });
+      return { ...approved, reportedBy: checkout.terminalApproval?.reportedBy ?? null };
     });
     if (!due) continue;
-    const { approval, attempt } = due;
-    logger.error("terminal_payment_unconfirmed", {
-      event: "terminal_payment_unconfirmed",
+    const { approval, attempt, channel, reportedBy } = due;
+    const event = `${channel}_payment_unconfirmed`;
+    logger.error(event, {
+      event,
       checkoutId: doc.id,
       attempt: approval.attempt,
       reference: attempt?.reference ?? null,
       amount: attempt?.amount ?? null,
       preparedBy: attempt?.preparedBy ?? null,
-      reportedBy: approval.reportedBy,
+      reportedBy,
       reportedAt: approval.reportedAt.toDate().toISOString(),
     });
     alerted.push(doc.id);

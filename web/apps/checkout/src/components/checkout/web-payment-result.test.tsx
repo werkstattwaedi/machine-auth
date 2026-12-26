@@ -61,6 +61,21 @@ describe("WebPaymentResult", () => {
     expect(buttons()).toHaveLength(2)
   })
 
+  it("approved: done, but not called paid and without a PDF until the visit closes", () => {
+    checkout = { status: "awaiting_payment" }
+    show("approved")
+    const status = () => screen.getByRole("status").textContent
+    const approved = status()
+    expect(screen.getByTestId("payment-confirmation").textContent).toContain("max@example.com")
+    expect(screen.getByText(CLOSE_LINE)).toBeTruthy()
+    expect(buttons()).toHaveLength(1)
+    cleanup()
+    checkout = { status: "closed", billRef: { id: "b1" } }
+    show("approved")
+    expect(status()).not.toBe(approved)
+    expect(buttons()).toHaveLength(2)
+  })
+
   it("failed: again, or back to the visit", () => {
     show("failed")
     const [again, back] = buttons()

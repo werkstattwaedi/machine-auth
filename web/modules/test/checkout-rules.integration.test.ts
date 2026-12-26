@@ -440,6 +440,7 @@ describe("Checkout update: payment method and terminal fields are server-only (#
     ["webAttempts", { "1": { reference: "P-web-x-1", amount: 0.01, transactionId: 1 } }],
     ["webAttempts.1.transactionId", 1],
     ["webAttemptCount", 7],
+    ["webApproval", { attempt: 1 }],
     ["paymentMethod", "wallee_web"],
     ["paymentMethod", "rechnung"],
     // Cancelling goes through cancelVisit (#872), corrections through
@@ -487,6 +488,7 @@ describe("Checkout update: payment method and terminal fields are server-only (#
     for (const fields of [
       { webAttempts: { "1": { amount: 0.01, transactionId: 1 } } },
       { webAttemptCount: 1 },
+      { webApproval: { attempt: 1 } },
       { paymentMethod: "wallee_web" },
     ]) {
       await assertFails(updateDoc(doc(anonDb, "checkouts", "co-term3"), fields))
