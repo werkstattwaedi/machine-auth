@@ -18,6 +18,7 @@ import {
   clearCheckoutsDeep,
   clearCollections,
   getAdminFirestore,
+  setFeatureFlags,
   waitForLoginCode,
 } from "./helpers"
 import { AUTH_USER_EMAIL } from "./global-setup"
@@ -52,7 +53,7 @@ export async function enableOnlinePayment(
   context: BrowserContext,
   methods = "rechnung,monthly,wallee_web",
 ) {
-  await getAdminFirestore().doc("config/flags").set({ values: { walleeWeb: true } })
+  await setFeatureFlags({ walleeWeb: true })
   await context.route(/\/src\/lib\/payment-config\.ts/, async (route) => {
     const response = await route.fetch()
     const source = await response.text()

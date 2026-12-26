@@ -52,6 +52,7 @@ import {
 import {
   clearFirestore,
   getFirestore,
+  setFeatureFlags,
   setupEmulator,
   teardownEmulator,
 } from "../emulator-helper";
@@ -1278,7 +1279,7 @@ describe("Billing Domain Constitution — Stateful Property Verification (BIL-IN
       referenceNumberFormat: "shifted-v1",
     });
     // Online payment is behind a feature flag (ADR-0058).
-    await db.doc("config/flags").set({ values: { walleeWeb: true } });
+    await setFeatureFlags({ walleeWeb: true });
     await db.doc("config/pricing").set({
       entryFees: {
         erwachsen: { regular: 15 },
