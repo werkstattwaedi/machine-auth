@@ -43,7 +43,7 @@ const slug = (s: string) =>
 
 export class Recorder {
   private readonly out: string;
-  private readonly draft: boolean;
+  private readonly stillsOnly: boolean;
   private readonly view: { width: number; height: number };
   private readonly frames: Frame[] = [];
   private readonly taps: { t: number; x: number; y: number }[] = [];
@@ -58,7 +58,7 @@ export class Recorder {
     const out = process.env.WALKTHROUGH_OUT;
     if (!out) throw new Error("WALKTHROUGH_OUT is not set: start the script with `npm run walkthrough`");
     this.out = out;
-    this.draft = process.env.WALKTHROUGH_DRAFT === "1";
+    this.stillsOnly = process.env.WALKTHROUGH_STILLS === "1";
     const view = page.viewportSize();
     if (!view) throw new Error("the page has no viewport");
     this.view = view;
@@ -72,7 +72,7 @@ export class Recorder {
   /** Call it once signing in and seeding are done and the first screen is up. */
   static async start(page: Page, browser: Browser): Promise<Recorder> {
     const rec = new Recorder(page, browser);
-    if (!rec.draft) {
+    if (!rec.stillsOnly) {
       await page.screencast.start({
         size: { width: rec.view.width * 2, height: rec.view.height * 2 },
         quality: 90,
@@ -106,9 +106,9 @@ export class Recorder {
     await this.pause(2200);
   }
 
-  /** Time for the viewer to read; none in a draft. */
+  /** Time for the viewer to read; none when only stills are taken. */
   async pause(ms: number): Promise<void> {
-    if (!this.draft) await sleep(ms);
+    if (!this.stillsOnly) await sleep(ms);
   }
 
   async tap(target: Locator): Promise<void> {
@@ -189,9 +189,11 @@ export class Recorder {
     const end = Date.now();
     writeFileSync(
       join(this.out, "steps.json"),
-      JSON.stringify(this.steps.map(({ caption, clip, stills }) => ({ caption, clip, stills })), null, 2) + "\n",
+      JSON.stringify(this.steps.map(({ caption, clip, stills }) =>
+        this.stillsOnly ? { caption, stills } : { caption, clip, stills },
+      ), null, 2) + "\n",
     );
-    if (this.draft) return;
+    if (this.stillsOnly) return;
     await this.page.screencast.stop();
     await this.encode(end);
   }
@@ -216,6 +218,17 @@ export class Recorder {
   }
 
   private async shoot(name: string): Promise<void> {
+    // A menu that is still sliding in, a check that is still being drawn. Not
+    // the endless ones, like a spinner.
+    await this.page.evaluate(async () => {
+      const ending = document
+        .getAnimations()
+        .filter((a) => Number.isFinite(Number(a.effect?.getComputedTiming().endTime ?? 0)));
+      await Promise.race([
+        Promise.allSettled(ending.map((a) => a.finished)),
+        new Promise((r) => setTimeout(r, 3000)),
+      ]);
+    });
     await this.page.screenshot({ path: join(this.out, this.nextStill(name)), scale: "device", caret: "hide" });
   }
 

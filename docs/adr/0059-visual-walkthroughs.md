@@ -15,7 +15,7 @@ Agents write most changes, and a person decides whether they are good. For the U
 
 ## Decision
 
-1. **Every pull request that changes what people see carries a walkthrough**: a `## Walkthrough` section with who, the setup and the steps in words, and a recording. A flow is a video with one clip per step, before and after the change; something static is screenshots. It also names the domain journeys the change touches, and those are run too. A check requires the section or a reason for having none.
+1. **Every pull request that changes what people see carries a walkthrough**: a `## Walkthrough` section with who, the setup and the steps in words, and a recording. A flow is a video with one clip per step, before and after the change; something static is screenshots, however many steps lead there. It also names the domain journeys the change touches, and those are run too. A check requires the section or a reason for having none.
 2. **Words are kept, scripts are not.** The script that plays the steps is written for the occasion and thrown away. Steps in words still make sense after the next redesign; selectors don't.
 3. **A separate agent reviews the recording** without the code or a word about the change, with the screens before and after, against `docs/ux-review.md`. It blocks only for what that file lists and only for problems the change brought in. A person's comment that holds for other screens becomes a rule there.
 4. **The merge doesn't wait for a person.** They can look before or after it.

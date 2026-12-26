@@ -1,6 +1,6 @@
 ---
 name: walkthrough
-description: Record a visual walkthrough of a change that people can see (video per step, screenshots, before and after), have it reviewed, and put it on the pull request. Use before opening a PR that touches the UI or a PDF, and when a UI change on an open PR makes its recording out of date.
+description: Record a visual walkthrough of a change that people can see (screenshots, or a video when a flow changed; before and after), have it reviewed, and put it on the pull request. Use before opening a PR that touches the UI or a PDF, and when a UI change on an open PR makes its recording out of date.
 ---
 
 # Walkthrough of a UI change
@@ -8,6 +8,15 @@ description: Record a visual walkthrough of a change that people can see (video 
 Every PR that changes what people see carries a `## Walkthrough` section (ADR-0059, checked by `scripts/check-walkthrough.ts`): the flow in words, and a recording of it. A person can then review the change by looking, before or after the merge. Do it when the code is finished, before the review of the branch.
 
 Nothing looks different (a refactoring, a prop renamed)? Write `Walkthrough: none — <why>` and stop here. Texts and labels in plain `.ts` files count as visible, though the check doesn't see them.
+
+## Pictures or video?
+
+Decide by **what changed**, not by how long the way to it is:
+
+- **Pictures** when each changed screen can be judged by itself: a text, a label, a colour, a layout, a new field, a PDF. One step per changed screen, no steps in between.
+- **Video** when the change is in what happens from one screen to the next: a new or changed flow, what a button leads to, waiting, coming back, an animation.
+
+When in doubt, pictures: they are quicker to look at. Most fixes are pictures.
 
 ## 1. Write the words
 
@@ -66,10 +75,10 @@ The MCP app has no runner yet: attach stills taken in its e2e setup. Something v
 ## 3. Record
 
 ```bash
-npm run walkthrough -- --app checkout --script <name> --draft --keep   # in the background
+npm run walkthrough -- --app checkout --script <name> --stills --keep   # in the background
 ```
 
-A draft makes stills only and doesn't pause; with `--keep` the emulators stay up. It prints `TAKE-DONE`; fix the script, `touch .walkthrough/<name>/after/again` for the next take, and `touch .walkthrough/<name>/after/stop` when it's right. Then the real ones, one after the other:
+`--stills` takes only the pictures and doesn't pause; with `--keep` the emulators stay up. It prints `TAKE-DONE`; fix the script, `touch .walkthrough/<name>/after/again` for the next take, and `touch .walkthrough/<name>/after/stop` when it's right. Then both versions, one after the other, with `--stills` for pictures and without it for video:
 
 ```bash
 npm run walkthrough -- --app checkout --script <name>
@@ -77,7 +86,7 @@ git worktree add --detach <dir> "$(git merge-base origin/main HEAD)" && (cd <dir
 npm run walkthrough -- --app checkout --script <name> --before <dir>
 ```
 
-It builds the functions first, so the PDFs are the current ones. No `--before` for something entirely new. Remove the worktree at the end. For a purely static change, stills are enough: a script with one step per screen.
+It builds the functions first, so the PDFs are the current ones. No `--before` for something entirely new. Remove the worktree at the end.
 
 Open the stills yourself, and run the legs of the domain journeys you named (`npx tsx scripts/run-dossier-leg.ts --leg billing-checkout`; `--list-json` lists them).
 

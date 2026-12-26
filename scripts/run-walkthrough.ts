@@ -6,10 +6,13 @@
  * records it. How to write the script and what to do with the result:
  * `.agents/skills/walkthrough/SKILL.md`.
  *
+ * `--stills` takes only the pictures: for a change that isn't a flow, and while
+ * writing the script.
+ *
  * Usage:
  *   npm run walkthrough -- --app checkout --script pay-online            # → .walkthrough/pay-online/after
  *   npm run walkthrough -- --app checkout --script pay-online --before ../wt-before
- *   npm run walkthrough -- --app checkout --script pay-online --draft --keep
+ *   npm run walkthrough -- --app checkout --script pay-online --stills --keep
  */
 
 import { spawnSync } from "node:child_process";
@@ -23,7 +26,7 @@ const ROOT = resolve(import.meta.dirname, "..");
 const APPS = ["checkout", "admin"] as const;
 const USAGE =
   `Usage: npm run walkthrough -- --app ${APPS.join("|")} --script <name> ` +
-  "[--before <checkout of the version before>] [--draft] [--keep]";
+  "[--before <checkout of the version before>] [--stills] [--keep]";
 
 /** What the checkout of the earlier version needs to play today's script. */
 function toolingFiles(app: string, script: string): string[] {
@@ -41,7 +44,7 @@ function main(): void {
       app: { type: "string" },
       script: { type: "string" },
       before: { type: "string" },
-      draft: { type: "boolean", default: false },
+      stills: { type: "boolean", default: false },
       keep: { type: "boolean", default: false },
     },
     strict: true,
@@ -90,7 +93,7 @@ function main(): void {
     TZ: "Europe/Zurich",
     WALKTHROUGH_OUT: out,
     WALKTHROUGH_SCRIPT: `${script}.walkthrough.ts`,
-    WALKTHROUGH_DRAFT: values.draft ? "1" : "",
+    WALKTHROUGH_STILLS: values.stills ? "1" : "",
   });
   if (values.keep) {
     env.WALKTHROUGH_CONTROL = out;

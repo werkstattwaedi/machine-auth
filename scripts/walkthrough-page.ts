@@ -3,8 +3,8 @@
 
 /**
  * Turns the recordings of `npm run walkthrough` into one page (ADR-0059):
- * the videos before and after next to each other, the same steps with their
- * clips and stills, what the reviewer said, and the domain journeys the
+ * before and after next to each other, as a whole video and per step, or
+ * only as pictures when that is all that was taken; what the reviewer said, and the domain journeys the
  * change touches. Written to `.walkthrough/<script>/page/`, to be put online as it is.
  *
  * Usage:
@@ -23,7 +23,8 @@ const ROOT = resolve(import.meta.dirname, "..");
 
 export interface RecordedStep {
   caption: string;
-  clip: string;
+  /** Missing when only stills were taken. */
+  clip?: string;
   stills: string[];
 }
 
@@ -129,12 +130,13 @@ export function renderPage(o: PageInput, wide: boolean): string {
   const video = (src: string, what: string) =>
     `<video src="${esc(src)}" controls muted playsinline preload="metadata" aria-label="${esc(what)}"></video>`;
 
+  const filmed = o.after.some((s) => s.clip);
   const steps = pairSteps(o.before ?? [], o.after)
     .map((row) => {
       const cells = versions.map((v) => {
         const s = row[v];
         const body = s
-          ? video(`${v}/${s.clip}`, `${name[v]}: ${row.caption}`) +
+          ? (s.clip ? video(`${v}/${s.clip}`, `${name[v]}: ${row.caption}`) : "") +
             s.stills.map((f) => picture(`${v}/${f}`, `${name[v]}: ${row.caption}`)).join("")
           : '<div class="none">Not possible in this version</div>';
         return `<figure>${label(v)}${body}</figure>`;
@@ -170,17 +172,23 @@ export function renderPage(o: PageInput, wide: boolean): string {
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>${esc(`Walkthrough: ${o.title}`)}</title>
-<meta name="claude:search" content="Visual walkthrough of a change in a workshop's web app: video of the whole flow, a clip and screenshots per step, and a reviewer's findings.">
+<meta name="claude:search" content="Visual walkthrough of a change in a workshop's web app: ${
+    filmed ? "video of the whole flow, a clip and screenshots per step" : "screenshots of each changed screen, before and after"
+  }, and a reviewer's findings.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto+Slab:wght@600;700&family=Inter:wght@400;600&display=swap">
 <style>${CSS}</style></head><body${wide ? ' class="wide"' : ""}>
 <header><div class="in"><h1>${esc(o.title)}</h1>${o.intro ? `<p>${esc(o.intro)}</p>` : ""}
-<div class="${grid}" style="margin-top:22px">${versions
-    .map((v) => `<figure>${label(v)}${video(`${v}/video.webm`, name[v])}</figure>`)
-    .join("")}</div>
-${o.before ? '<button id="both">Play both from the start</button>' : ""}</div></header>
-${verdict}
-<section><div class="in"><h2>Step by step</h2>${steps}</div></section>
+${
+    filmed
+      ? `<div class="${grid}" style="margin-top:22px">${versions
+          .map((v) => `<figure>${label(v)}${video(`${v}/video.webm`, name[v])}</figure>`)
+          .join("")}</div>${o.before ? '<button id="both">Play both from the start</button>' : ""}`
+      : ""
+  }</div></header>
+${filmed ? verdict : ""}
+<section><div class="in"><h2>${filmed ? "Step by step" : "The screens"}</h2>${steps}</div></section>
+${filmed ? "" : verdict}
 ${journeys}
 <dialog id="big" aria-label="Screen, large"><button id="shut">Close</button><img id="bigimg" alt=""></dialog>
 <script>${SCRIPT}</script></body></html>
@@ -239,13 +247,17 @@ function main(): void {
   const read = (version: "before" | "after"): RecordedStep[] | null => {
     const from = join(dir, version);
     if (!existsSync(join(from, "steps.json"))) return null;
-    if (!existsSync(join(from, "video.webm"))) throw new Error(`${version} is only a draft: record it without --draft`);
-    for (const f of ["video.webm", "clips", "stills"]) cpSync(join(from, f), join(out, version, f), { recursive: true });
+    for (const f of ["video.webm", "clips", "stills"]) {
+      if (existsSync(join(from, f))) cpSync(join(from, f), join(out, version, f), { recursive: true });
+    }
     return JSON.parse(readFileSync(join(from, "steps.json"), "utf8")) as RecordedStep[];
   };
   const before = read("before");
   const after = read("after");
   if (!after) throw new Error("nothing recorded: run `npm run walkthrough` first");
+  if (before && !before[0]?.clip !== !after[0]?.clip) {
+    throw new Error("one version was recorded with --stills and the other without: record both the same way");
+  }
   const verdictFile = join(dir, "verdict.json");
   const html = renderPage(
     {

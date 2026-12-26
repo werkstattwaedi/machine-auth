@@ -17,6 +17,15 @@ test("steps are paired by caption, and one that only one version has keeps its p
   assert.equal(pairSteps([], [step("a")]).length, 1);
 });
 
+test("pictures alone make a page without any video", () => {
+  const still = { caption: "a", stills: ["stills/01-a.png"] };
+  const input = { title: "t", intro: "", before: [still], verdict: null, journeys: [] };
+  const html = renderPage({ ...input, after: [still] }, false);
+  assert.equal(html.includes("<video"), false);
+  assert.equal(html.split("<img loading").length - 1, 2);
+  assert.match(renderPage({ ...input, after: [{ ...still, clip: "clips/a.webm" }] }, false), /<video/);
+});
+
 test("text from outside stays text", () => {
   const evil = '<img src=x onerror="alert(1)">';
   const html = renderPage(
