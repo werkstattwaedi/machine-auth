@@ -130,7 +130,9 @@ emulator to 4510+offset. These are deliberately not firebase's defaults
 (4400/4500): ci-1's logging port would then be 14500, the default port
 of xpra, whose `xpra-server.socket` listens there wherever xpra is
 installed and makes every ci-1 run fail with "Logging Emulator, port
-taken".
+taken". The Eventarc (4610), Cloud Tasks (4710) and Firestore websocket
+(4810) ports are pinned the same way: two runs starting in the same second
+used to take the same defaults, and one of them failed.
 
 Block list is in [`scripts/port-blocks.json`](../scripts/port-blocks.json) —
 add more blocks there if you need higher concurrency.

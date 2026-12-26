@@ -52,6 +52,12 @@ const baseE2eConfigPath = resolve(projectRoot, "firebase.e2e.json");
 // package's systemd socket holds on any machine with xpra installed.
 const HUB_BASE_PORT = 4410;
 const LOGGING_BASE_PORT = 4510;
+// These come up with the functions and firestore emulators. Without a port of
+// their own, two runs that start in the same second both find the default
+// free, and one of them dies with "An unexpected error has occurred".
+const EVENTARC_BASE_PORT = 4610;
+const TASKS_BASE_PORT = 4710;
+const FIRESTORE_WEBSOCKET_BASE_PORT = 4810;
 
 function tryAcquire(port: number): Promise<{ release: () => void } | null> {
   return new Promise((resolveBind) => {
@@ -102,6 +108,10 @@ function applyOffsetToFirebaseConfig(
   if (!emulators.logging) {
     emulators.logging = { port: LOGGING_BASE_PORT + offset };
   }
+  emulators.eventarc ??= { port: EVENTARC_BASE_PORT + offset };
+  emulators.tasks ??= { port: TASKS_BASE_PORT + offset };
+  const firestore = emulators.firestore as { websocketPort?: number } | undefined;
+  if (firestore) firestore.websocketPort = FIRESTORE_WEBSOCKET_BASE_PORT + offset;
   raw.hosting = mcpHostingForTests(
     JSON.parse(readFileSync(resolve(dirname(basePath), "firebase.json"), "utf-8")).hosting
   );
@@ -122,7 +132,13 @@ function shiftedKillPorts(basePath: string, offset: number): number[] {
     }
   }
   // emulator-exec.sh also kills hub/logging defaults
-  ports.push(HUB_BASE_PORT + offset, LOGGING_BASE_PORT + offset);
+  ports.push(
+    HUB_BASE_PORT + offset,
+    LOGGING_BASE_PORT + offset,
+    EVENTARC_BASE_PORT + offset,
+    TASKS_BASE_PORT + offset,
+    FIRESTORE_WEBSOCKET_BASE_PORT + offset
+  );
   return [...new Set(ports)].sort((a, b) => a - b);
 }
 

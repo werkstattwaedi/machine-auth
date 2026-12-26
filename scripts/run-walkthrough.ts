@@ -6,17 +6,19 @@
  * records it. How to write the script and what to do with the result:
  * `.agents/skills/walkthrough/SKILL.md`.
  *
- * `--stills` takes only the pictures: for a change that isn't a flow, and while
- * writing the script.
+ * With `--before` it records that checkout as well, at the same time.
+ * `--stills` takes only the pictures: for a change that isn't a flow, and
+ * while writing the script. With `--keep` everything stays up for more takes:
+ * `echo stills > .walkthrough/<script>/again` (or `video`), and
+ * `touch .walkthrough/<script>/stop` at the end.
  *
  * Usage:
- *   npm run walkthrough -- --app checkout --script pay-online            # → .walkthrough/pay-online/after
- *   npm run walkthrough -- --app checkout --script pay-online --before ../wt-before
- *   npm run walkthrough -- --app checkout --script pay-online --stills --keep
+ *   npm run walkthrough -- --app checkout --script pay-online --before ../wt-before --stills --keep
  */
 
-import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { DOSSIER_LEGS } from "./dossier/registry.ts";
@@ -38,7 +40,7 @@ function toolingFiles(app: string, script: string): string[] {
   ];
 }
 
-function main(): void {
+async function main(): Promise<void> {
   const { values } = parseArgs({
     options: {
       app: { type: "string" },
@@ -61,9 +63,9 @@ function main(): void {
     process.exit(2);
   }
 
-  let root = ROOT;
+  const versions: { name: "after" | "before"; root: string }[] = [{ name: "after", root: ROOT }];
   if (values.before) {
-    root = resolve(values.before);
+    const root = resolve(values.before);
     if (!existsSync(join(root, "web/apps", app)) || realpathSync(root) === realpathSync(ROOT)) {
       console.error(`--before must be another checkout of this repository: ${root}`);
       process.exit(2);
@@ -71,50 +73,118 @@ function main(): void {
     for (const file of toolingFiles(app, script)) {
       cpSync(join(ROOT, file), join(root, file), { recursive: true });
     }
-  }
-
-  // The recording shows what the functions really do, PDFs included, and
-  // nothing else builds them. Builds @oww/shared first.
-  if (spawnSync("npm", ["--prefix", "functions", "run", "build"], { cwd: root, stdio: "inherit" }).status !== 0) {
-    process.exit(1);
+    versions.push({ name: "before", root });
   }
 
   const dir = join(ROOT, ".walkthrough", script);
-  // A verdict is about the recording it was given.
-  for (const old of ["verdict.json", "page"]) rmSync(join(dir, old), { recursive: true, force: true });
-  const out = join(dir, values.before ? "before" : "after");
-  mkdirSync(out, { recursive: true });
-  // The dossier leg of the app has the same environment: payment methods,
-  // IBAN, allowed origins of its port.
-  const leg = DOSSIER_LEGS.find((l) => l.app === app)!;
-  const { env, patchFunctionsEnvCmd } = buildDossierLegEnv(leg, join(out, "env"));
-  rmSync(join(out, "env"), { recursive: true, force: true });
-  Object.assign(env, {
-    TZ: "Europe/Zurich",
-    WALKTHROUGH_OUT: out,
-    WALKTHROUGH_SCRIPT: `${script}.walkthrough.ts`,
-    WALKTHROUGH_STILLS: values.stills ? "1" : "",
-  });
-  if (values.keep) {
-    env.WALKTHROUGH_CONTROL = out;
-    for (const f of ["again", "stop"]) rmSync(join(out, f), { force: true });
+  // All of the last recording, or its parts pass for the new one's.
+  for (const old of ["after", "before", "verdict.json", "page", "again", "stop"]) {
+    rmSync(join(dir, old), { recursive: true, force: true });
   }
 
-  const res = spawnSync(
-    "npx",
-    [
-      "tsx",
-      "scripts/port-block.ts",
-      "--",
-      "bash",
-      "-c",
-      `${patchFunctionsEnvCmd} && ` +
+  const results = await Promise.all(
+    versions.map(async ({ name, root }) => {
+      const out = join(dir, name);
+      mkdirSync(out, { recursive: true });
+      // The Storage emulator keeps its files in one fixed folder of the
+      // temporary directory and deletes it when it stops, whoever else is
+      // using it. Short, because sockets go there too.
+      const tmp = mkdtempSync(join(tmpdir(), "wt-"));
+      const env = {
+        ...takeEnv(app, name, dir),
+        TMPDIR: tmp,
+        WALKTHROUGH_OUT: out,
+        WALKTHROUGH_SCRIPT: `${script}.walkthrough.ts`,
+        WALKTHROUGH_SOURCE: join(ROOT, source),
+        WALKTHROUGH_STILLS: values.stills ? "1" : "",
+        WALKTHROUGH_CONTROL: values.keep ? dir : "",
+      };
+      const command =
+        // The recording shows what the functions really do, PDFs included,
+        // and nothing else builds them. Builds @oww/shared first.
+        "npm --prefix functions run build && " +
+        `npx tsx scripts/port-block.ts -- bash -c '${env.PATCH_FUNCTIONS_ENV} && ` +
         'scripts/emulator-exec.sh --config "$FIREBASE_E2E_CONFIG" --only firestore,auth,functions,storage ' +
-        `"cd web/apps/${app} && npx tsx ../../../scripts/walkthrough/session.ts"`,
-    ],
-    { cwd: root, stdio: "inherit", env },
+        `"cd web/apps/${app} && npx tsx ../../../scripts/walkthrough/session.ts"'`;
+      try {
+        return await play(name, command, root, env, out, values.keep);
+      } finally {
+        rmSync(tmp, { recursive: true, force: true });
+      }
+    }),
   );
-  process.exit(res.status ?? 1);
+  process.exit(results.every((code) => code === 0) ? 0 : 1);
 }
 
-main();
+/** The environment of the app's dossier leg, on ports of our own per version. */
+function takeEnv(app: (typeof APPS)[number], version: "after" | "before", dir: string) {
+  const leg = DOSSIER_LEGS.find((l) => l.app === app)!;
+  const scratch = join(dir, `env-${version}`);
+  const { env, patchFunctionsEnvCmd } = buildDossierLegEnv(leg, scratch);
+  rmSync(scratch, { recursive: true, force: true });
+  const [checkout, admin] = version === "after" ? ["5294", "5295"] : ["5296", "5297"];
+  return {
+    ...env,
+    TZ: "Europe/Zurich",
+    DOSSIER_CHECKOUT_PORT: checkout,
+    DOSSIER_ADMIN_PORT: admin,
+    PATCH_FUNCTIONS_ENV: patchFunctionsEnvCmd.replaceAll(":5288", `:${checkout}`).replaceAll(":5289", `:${admin}`),
+  };
+}
+
+/**
+ * Everything goes to a log; here appear the takes, and what went wrong. The
+ * child writes to the file itself: through a pipe of ours, the emulators
+ * would die of the closed pipe when we go, and not clean up.
+ */
+async function play(
+  name: string,
+  command: string,
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  out: string,
+  keep: boolean,
+): Promise<number> {
+  const logFile = join(out, "run.log");
+  const log = openSync(logFile, "w");
+  // A group of its own, so that a signal reaches everything in it, once.
+  const child = spawn("bash", ["-c", command], { cwd, env, detached: true, stdio: ["ignore", log, log] });
+  closeSync(log);
+  let stopped = false;
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+    process.on(signal, () => {
+      if (stopped) return;
+      stopped = true;
+      try {
+        process.kill(-child.pid!, "SIGINT");
+      } catch {
+        // Already gone.
+      }
+    });
+  }
+
+  let reported = 0;
+  const report = () => {
+    const takes = readFileSync(logFile, "utf8").split("\n").slice(0, -1).filter((l) => l.startsWith("TAKE-DONE"));
+    for (const take of takes.slice(reported)) {
+      console.log(`${name}: ${take}`);
+      if (!take.includes("status=0")) console.log(readFileSync(join(out, "take.log"), "utf8").trimEnd());
+    }
+    reported = takes.length;
+  };
+  const watching = setInterval(report, 300);
+  const code = await new Promise<number>((done) => {
+    child.on("close", (c) => done(c ?? 1));
+    child.on("error", () => done(1));
+  });
+  clearInterval(watching);
+  report();
+  const asked = stopped || (keep && existsSync(join(out, "..", "stop")));
+  if (!asked && (reported === 0 || keep)) {
+    console.error(`${name}: ended by itself (${code}), see ${logFile}`);
+    console.error(readFileSync(logFile, "utf8").trimEnd().split("\n").slice(-15).join("\n"));
+  }
+  return code;
+}
+
+await main();

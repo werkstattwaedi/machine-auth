@@ -74,19 +74,22 @@ The MCP app has no runner yet: attach stills taken in its e2e setup. Something v
 
 ## 3. Record
 
-```bash
-npm run walkthrough -- --app checkout --script <name> --stills --keep   # in the background
-```
-
-`--stills` takes only the pictures and doesn't pause; with `--keep` the emulators stay up. It prints `TAKE-DONE`; fix the script, `touch .walkthrough/<name>/after/again` for the next take, and `touch .walkthrough/<name>/after/stop` when it's right. Then both versions, one after the other, with `--stills` for pictures and without it for video:
+One command records both versions at the same time:
 
 ```bash
-npm run walkthrough -- --app checkout --script <name>
 git worktree add --detach <dir> "$(git merge-base origin/main HEAD)" && (cd <dir> && scripts/wt-init.sh)
-npm run walkthrough -- --app checkout --script <name> --before <dir>
+npm run walkthrough -- --app checkout --script <name> --before <dir> --stills --keep   # in the background
 ```
 
-It builds the functions first, so the PDFs are the current ones. No `--before` for something entirely new. Remove the worktree at the end.
+`--stills` takes only the pictures. With `--keep` everything stays up, so the next take costs seconds and not a new start. Each take prints one `TAKE-DONE` line per version, with the errors if it failed (all of it: `take.log` and `run.log` in `.walkthrough/<name>/{after,before}/`). Then:
+
+- Something is wrong in the script: fix it and `echo stills > .walkthrough/<name>/again`. Both versions play the script as it is by then.
+- The pictures are right and it's a flow: `echo video > .walkthrough/<name>/again`.
+- Done: `touch .walkthrough/<name>/stop` (killing the npm command can leave the emulators running), and remove the worktree at the end of the work.
+
+Get the script right with pictures first; record the video once. A new take removes the old recording and its verdict. Each take plays against the same emulators, so the script seeds what it needs itself and must not trip over what the last take left. The functions are built at the start: after changing them, stop and start again. No `--before` for something entirely new.
+
+In the video, a pause for the viewer starts when the screen has stopped changing. Data that arrives later than a moment needs an `expect` at the end of its step, or the video shows the screen without it.
 
 Open the stills yourself, and run the legs of the domain journeys you named (`npx tsx scripts/run-dossier-leg.ts --leg billing-checkout`; `--list-json` lists them).
 

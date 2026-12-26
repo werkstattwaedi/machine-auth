@@ -12,10 +12,11 @@
  */
 
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { existsSync, rmSync } from "node:fs";
+import { copyFileSync, rmSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { nextRequest } from "./control.ts";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -68,9 +69,11 @@ function stop(vite: ChildProcess): void {
 
 async function main(): Promise<number> {
   const script = process.env.WALKTHROUGH_SCRIPT!;
+  const source = process.env.WALKTHROUGH_SOURCE!;
+  const out = process.env.WALKTHROUGH_OUT!;
   const control = process.env.WALKTHROUGH_CONTROL;
   // A pattern for Playwright: whole name, or `online` would play `pay-online` too.
-  const only = `/${script.replace(".", "\\.").replace(".ts", "\\.ts")}$`;
+  const only = `/${script.replaceAll(".", "\\.")}$`;
   const vite = await serve();
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.on(signal, () => {
@@ -78,24 +81,38 @@ async function main(): Promise<number> {
       process.exit(130);
     });
   }
-  const play = () =>
-    spawnSync("npx", ["playwright", "test", "-c", "playwright.walkthrough.config.ts", only], {
-      stdio: "inherit",
-    }).status ?? 1;
+  const play = (stills: boolean) => {
+    const from = Date.now();
+    // Before the take, not in it: one that fails early must not leave the
+    // last recording, or a verdict about it, to be taken for this one.
+    for (const old of ["stills", "clips", "video.webm", "steps.json", "../verdict.json", "../page"]) {
+      rmSync(join(out, old), { recursive: true, force: true });
+    }
+    // The version before plays today's script, as it is by now.
+    if (resolve("e2e", script) !== source) copyFileSync(source, resolve("e2e", script));
+    const take = spawnSync("npx", ["playwright", "test", "-c", "playwright.walkthrough.config.ts", only], {
+      encoding: "utf8",
+      env: { ...process.env, WALKTHROUGH_STILLS: stills ? "1" : "" },
+    });
+    writeFileSync(join(out, "take.log"), take.stdout + take.stderr);
+    const status = take.status ?? 1;
+    console.log(`TAKE-DONE status=${status} seconds=${Math.round((Date.now() - from) / 1000)}`);
+    return status;
+  };
   try {
-    let status = play();
+    let status = play(process.env.WALKTHROUGH_STILLS === "1");
     if (!control) return status;
-    const again = join(control, "again");
-    const quit = join(control, "stop");
-    for (;;) {
-      console.log(`TAKE-DONE status=${status} (next: touch ${again} or ${quit})`);
-      while (!existsSync(again) && !existsSync(quit)) await sleep(300);
-      if (existsSync(quit)) {
-        rmSync(quit);
-        return status;
+    for (let seen = 0; ; await sleep(300)) {
+      const request = nextRequest(control, seen);
+      if (request.kind === "stop") return status;
+      if (request.kind === "none") continue;
+      seen = request.stamp;
+      if (request.kind === "take") {
+        status = play(request.stills);
+      } else {
+        writeFileSync(join(out, "take.log"), `"${request.word}" is not a take: write stills or video\n`);
+        console.log("TAKE-DONE status=2 seconds=0");
       }
-      rmSync(again);
-      status = play();
     }
   } finally {
     stop(vite);

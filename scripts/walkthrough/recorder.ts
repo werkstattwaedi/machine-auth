@@ -22,6 +22,15 @@ import type { Browser, Locator, Page } from "@playwright/test";
 import { timeline, type SpeedChange } from "./timeline.ts";
 
 const FPS = 25;
+/**
+ * So long without a new frame, and the screen is done changing: data that
+ * loads in steps would otherwise be stretched half loaded.
+ */
+const QUIET_MS = 300;
+const STRETCHED_MS = 80;
+/** The ring around a tap, in the video; it grows in steps, so few frames are drawn. */
+const RING_MS = 960;
+const RING_STEP_MS = 120;
 
 interface Frame {
   t: number;
@@ -51,6 +60,7 @@ export class Recorder {
   private readonly steps: Step[] = [];
   private speed = 1;
   private stillCount = 0;
+  private lastFrame = 0;
   /** While a PDF is shown: what the page behind it looks like by now. */
   private behind: Frame | null = null;
 
@@ -62,10 +72,6 @@ export class Recorder {
     const view = page.viewportSize();
     if (!view) throw new Error("the page has no viewport");
     this.view = view;
-    // An earlier take of the same version.
-    for (const old of ["stills", "clips", "video.webm", "steps.json"]) {
-      rmSync(join(out, old), { recursive: true, force: true });
-    }
     for (const dir of ["stills", "clips"]) mkdirSync(join(out, dir), { recursive: true });
   }
 
@@ -79,6 +85,7 @@ export class Recorder {
         fps: FPS,
         onFrame: (f) => {
           const frame: Frame = { t: Date.now(), data: f.data.toString("base64"), type: "jpeg" };
+          rec.lastFrame = frame.t;
           if (rec.behind) rec.behind = frame;
           else rec.frames.push(frame);
         },
@@ -106,9 +113,25 @@ export class Recorder {
     await this.pause(2200);
   }
 
-  /** Time for the viewer to read; none when only stills are taken. */
+  /**
+   * Time for the viewer to look, `ms` of the video. As long as something
+   * changes it is recorded at its own speed; the rest is a short moment,
+   * stretched.
+   */
   async pause(ms: number): Promise<void> {
-    if (!this.stillsOnly) await sleep(ms);
+    if (this.stillsOnly) return;
+    const from = Date.now();
+    while (Date.now() - from < ms && Date.now() - Math.max(from, this.lastFrame) < QUIET_MS) await sleep(20);
+    const left = ms - (Date.now() - from);
+    if (left <= 0) return;
+    const before = this.speed;
+    this.setSpeed(1);
+    const stretch = this.speeds.at(-1)!;
+    await sleep(Math.min(left, STRETCHED_MS));
+    // By the time it really took: on a busy machine a sleep runs over, and
+    // every millisecond of that would be stretched too.
+    stretch.v = Math.min(1, (Date.now() - stretch.t) / left);
+    this.setSpeed(before);
   }
 
   async tap(target: Locator): Promise<void> {
@@ -218,18 +241,24 @@ export class Recorder {
   }
 
   private async shoot(name: string): Promise<void> {
-    // A menu that is still sliding in, a check that is still being drawn. Not
-    // the endless ones, like a spinner.
-    await this.page.evaluate(async () => {
+    await this.settled(3000);
+    await this.page.screenshot({ path: join(this.out, this.nextStill(name)), scale: "device", caret: "hide" });
+  }
+
+  /**
+   * Waits for a menu that is still sliding in or a check that is still being
+   * drawn; not for the endless ones, like a spinner.
+   */
+  private async settled(atMost: number): Promise<void> {
+    await this.page.evaluate(async (ms) => {
       const ending = document
         .getAnimations()
         .filter((a) => Number.isFinite(Number(a.effect?.getComputedTiming().endTime ?? 0)));
       await Promise.race([
         Promise.allSettled(ending.map((a) => a.finished)),
-        new Promise((r) => setTimeout(r, 3000)),
+        new Promise((r) => setTimeout(r, ms)),
       ]);
-    });
-    await this.page.screenshot({ path: join(this.out, this.nextStill(name)), scale: "device", caret: "hide" });
+    }, atMost);
   }
 
   private async encode(end: number): Promise<void> {
@@ -250,19 +279,33 @@ export class Recorder {
     let drawn = "";
     let sent = -1;
     let jpeg = Buffer.alloc(0);
+    let ringOf: object | undefined;
+    let ringSince = 0;
+    // They finish beside the next one: nothing waits for a clip.
+    const closing: Promise<void>[] = [];
+    const close = (e: Encoder) => {
+      const closed = e.close();
+      // Reported at the end, by the one who waits for all of them.
+      closed.catch(() => {});
+      closing.push(closed);
+    };
     try {
       for (const { t, v } of timeline(this.speeds, end, FPS)) {
         const step = this.steps.findLast((s) => s.t <= t);
         if (!step) continue;
         if (step !== clipStep) {
-          await clip?.close();
+          if (clip) close(clip);
           clip = new Encoder(join(this.out, step.clip));
           clipStep = step;
         }
         const index = Math.max(this.frames.findLastIndex((f) => f.t <= t), 0);
         const tap = this.taps.findLast((x) => x.t <= t);
-        const age = tap ? t - tap.t : Infinity;
-        const ring = tap && age < 1000 ? { x: tap.x, y: tap.y, age } : null;
+        if (tap !== ringOf) {
+          ringOf = tap;
+          ringSince = all.frames;
+        }
+        const age = Math.floor(((all.frames - ringSince) * 1000) / FPS / RING_STEP_MS) * RING_STEP_MS;
+        const ring = tap && age < RING_MS ? { x: tap.x, y: tap.y, age } : null;
         const badge = v > 1 ? `${v}× speed` : "";
         const key = [index, step.t, badge, ring?.age].join("|");
         if (key !== drawn) {
@@ -287,8 +330,8 @@ export class Recorder {
         await clip!.write(jpeg);
       }
     } finally {
-      await clip?.close();
-      await all.close();
+      if (clip) close(clip);
+      await Promise.all([...closing, all.close()]);
       await context.close();
     }
     console.log(`Walkthrough: ${this.steps.length} steps, ${(all.frames / FPS).toFixed(0)} s, in ${this.out}`);
@@ -382,7 +425,7 @@ class Encoder {
         "-y", "-loglevel", "error",
         "-f", "image2pipe", "-avioflags", "direct", "-c:v", "mjpeg", "-framerate", String(FPS), "-i", "pipe:0",
         "-c:v", "libvpx-vp9", "-crf", "28", "-b:v", "0", "-g", "125",
-        "-deadline", "good", "-cpu-used", "5", "-row-mt", "1", "-threads", "8", "-an", file,
+        "-deadline", "realtime", "-cpu-used", "8", "-row-mt", "1", "-threads", "8", "-an", file,
       ],
       { stdio: ["pipe", "inherit", "inherit"] },
     );
