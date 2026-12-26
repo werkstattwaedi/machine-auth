@@ -15,6 +15,23 @@ Deploy: <fill in>
      here as well. Name exactly the step files this PR adds. Checked by the
      Deploy line workflow; see docs/deploy/README.md. -->
 
+## Walkthrough
+
+<!-- Only if people see a difference (UI or PDF); otherwise replace the
+     section with one line: Walkthrough: none — <why nothing looks different>
+     Words, not selectors: the release recording is made from them. How to
+     record it: .agents/skills/walkthrough/SKILL.md. -->
+
+**Who:** <the person and their device>
+**Setup:** <what is already there>
+
+1. <what they do, step by step>
+
+**Domain journeys:** <e.g. BIL-J4, or none>
+
+<!-- The recording: a link to the page, or the videos attached. Public
+     repository, so only made-up data. Then what the reviewer found. -->
+
 ## Test plan
 
 <!-- What you ran, and what covers the change. -->

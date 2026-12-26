@@ -286,6 +286,10 @@ Before the first push of a branch, and before pushing substantial later changes,
 
 Fix each finding or answer it explicitly, and tell the human which ones you left. Skip the review only for descriptive docs or snapshots; deploy steps (`docs/deploy/`) and agent instructions are always reviewed. `/workqueue` workers skip it: they spawn no subagents, and Phase 4c reviews their PRs.
 
+**Walkthrough of UI changes (ADR-0059):**
+
+A PR that changes what people see, PDFs included, carries a `## Walkthrough` section: the flow in words and a recording, before and after, judged by the `walkthrough-reviewer` agent against [`docs/ux-review.md`](docs/ux-review.md). Follow the `walkthrough` skill (`.agents/skills/walkthrough/SKILL.md`); `Walkthrough: none — <why>` when nothing looks different. The check only sees `.tsx`, styles and PDF builders, so a changed text in a `.ts` file is yours to notice. `/workqueue` workers write only the words; Phase 4c records. Read `docs/ux-review.md` before designing a screen, too.
+
 **GitHub native PR stacks:**
 - Inspect stacks with `gh api repos/werkstattwaedi/machine-auth/stacks/<n>` (`gh pr view` / `gh issue view` cannot resolve stack numbers).
 - Merge stacked PRs bottom-up via `gh api -X PUT repos/werkstattwaedi/machine-auth/pulls/<n>/merge-async -f merge_method=merge -f merge_action=direct_merge` (`gh pr merge` is refused on stacked PRs), waiting for each PR to merge and the next PR to retarget/rebase before merging it.

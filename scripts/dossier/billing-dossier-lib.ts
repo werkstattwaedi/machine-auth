@@ -132,7 +132,7 @@ function adminDb(): Firestore {
   return getFirestore(ensureAdminApp());
 }
 
-async function downloadStoragePdf(storagePath: string): Promise<Buffer> {
+export async function downloadStoragePdf(storagePath: string): Promise<Buffer> {
   adminDb();
   const storage = getStorage();
   const candidates = [
@@ -155,7 +155,7 @@ async function downloadStoragePdf(storagePath: string): Promise<Buffer> {
   throw new Error(`PDF ${storagePath} not found in Storage emulator buckets`);
 }
 
-async function renderPdfBufferToPngFiles(
+export async function renderPdfBufferToPngFiles(
   pdfBuffer: Buffer,
   outDir: string,
   prefix: string,

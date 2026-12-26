@@ -15,6 +15,10 @@ CLI tools for device provisioning and configuration. User/token management has m
 | `deploy/` | The deploy tooling — every deploy path, preflight, release, deploy record; [its README](deploy/README.md) lists what every deploy does, in order | — |
 | `predeploy.sh` | Build every deployable artifact by hand, deploy nothing (`npm run predeploy`) — no deploy runs it | firebase, bazelisk, gcloud |
 | `check-deploy-line.ts` | CI: the PR's `Deploy:` line names exactly the step files it adds (ADR-0049) | — |
+| `run-walkthrough.ts` | Record a walkthrough of a UI change from a throwaway script (`npm run walkthrough`, ADR-0059) | Emulators |
+| `walkthrough-page.ts` | Make one page of the recordings (`npm run walkthrough:page`) | — |
+| `release-walkthroughs.ts` | List the walkthroughs of all PRs since the last deploy (`npm run walkthrough:release`) | gh |
+| `check-walkthrough.ts` | CI: a PR that touches the UI has a walkthrough or says why not (ADR-0059) | — |
 
 ## Setup
 

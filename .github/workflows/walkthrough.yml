@@ -1,0 +1,36 @@
+name: Walkthrough
+
+# Deterministic half of the walkthrough rule (ADR-0059): a PR that touches
+# what people see carries a `## Walkthrough` section with the steps in words
+# and the recording, or says why nothing looks different. The screens
+# themselves are judged by the walkthrough-reviewer agent.
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  walkthrough:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Check walkthrough
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          # One object per line, so pagination just appends.
+          PR_FILES="$(gh api "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files" \
+            --paginate --jq '.[] | {path: .filename, status: .status}')"
+          export PR_FILES
+          node scripts/check-walkthrough.ts

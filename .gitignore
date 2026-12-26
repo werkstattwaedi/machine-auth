@@ -123,3 +123,7 @@ web/apps/*/e2e/**/*.capture.ts
 
 # Ephemeral domain verification dossiers (scripts/run-billing-dossier.ts)
 .dossier/
+
+# Walkthroughs (ADR-0059): the words are in the PR, scripts and recordings are thrown away
+web/apps/*/e2e/**/*.walkthrough.ts
+.walkthrough/

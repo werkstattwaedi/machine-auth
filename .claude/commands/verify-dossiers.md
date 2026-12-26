@@ -1,5 +1,5 @@
 ---
-description: Build (via GitHub Actions parallel matrix or local port blocks) and visually audit all full-seam domain verification dossiers at HEAD before deploying.
+description: Record what the release changes on the screens, then build (via GitHub Actions parallel matrix or local port blocks) and visually audit all full-seam domain verification dossiers at HEAD before deploying.
 ---
 
 Read and follow `.agents/skills/verify-dossiers/SKILL.md`.

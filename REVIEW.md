@@ -34,6 +34,10 @@ only says what to do with them in a review.
   a running environment; if a fresh installation needs the same thing,
   `docs/deployment-checklist.md` must say so in the same PR. The BigQuery schema
   and the standard order functions → rules → hosting are not steps.
+- **Walkthrough (ADR-0059):** a change of what people see, PDFs and texts in
+  `.ts` files included, comes with a `## Walkthrough` section whose steps cover
+  what changed. Flag a `Walkthrough: none` that hides a visible change. The
+  screens are the walkthrough reviewer's job, not yours.
 - **Tests:** changed logic is covered. Flag tests that string-match UI copy to
   lock in a product rule; tests cover logic and layout.
 - **Leftovers:** stale references after a rename or move, stale generated files,

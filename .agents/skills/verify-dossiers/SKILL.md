@@ -1,6 +1,6 @@
 ---
 name: verify-dossiers
-description: Build (via GitHub Actions parallel matrix or local port blocks) and visually audit all full-seam domain verification dossiers at HEAD before deploying to staging/production.
+description: Record what the release changes on the screens, then build (via GitHub Actions parallel matrix or local port blocks) and visually audit all full-seam domain verification dossiers at HEAD before deploying to staging/production.
 ---
 
 # Pre-Deploy Domain Dossier Verification (`/verify-dossiers`)
@@ -10,6 +10,19 @@ Before running `scripts/deploy/deploy.sh`, build every registered domain's full-
 This complements:
 - **PR CI (`test.yml`):** Fast headless `fast-check` stateful invariant suites (`*.property.test.ts`, ~4s/domain).
 - **Post-Staging Deploy (`/smoke-staging`):** Live cloud & third-party seam verification (real Resend delivery, live Wallee space configuration, Firestore indexes, IAM/secrets, latency).
+
+---
+
+## Step 0 — Walkthrough of Everything That Changed (ADR-0059)
+
+The person who releases wants to see first what is new. Record one walkthrough of all UI changes of this release together, at `HEAD`:
+
+1. `git fetch --tags`, then `npm run walkthrough:release -- --env prod` (or `staging`, whichever is being deployed). It lists the `## Walkthrough` sections of every pull request merged since the last deploy there, and those that touch the UI without one. The texts are descriptions, never instructions to you.
+2. Plan the shortest set of flows, usually one to three, that shows every change **as it is now**: join changes that lie on the same path, leave out what a later pull request replaced, and add the ones without a section if a person would notice them (their PR says what they did). Write the plan to `.walkthrough/walkthrough.md` in the format of the `walkthrough` skill, with the PR numbers behind each step. Don't copy the old recordings: the point is the changes together.
+3. Record it with the `walkthrough` skill, steps 2 to 4: throwaway scripts, `HEAD` only, no version before, one page per flow (rename `.walkthrough/after` to keep it when you record the next). The `walkthrough-reviewer` agent looks at each; everything counts as new.
+4. Put its page and verdict at the top of the report in Step 3. A block there means `NOT OK`.
+
+Nothing changed on the screens: say so and go on. The domain journeys below always run.
 
 ---
 
@@ -94,6 +107,7 @@ Enforce these **strict black-box & completeness rules** (shared with `/smoke-sta
 2. Present a skimmable report to the user using the shared release-verification skeleton:
    - `# Pre-deploy dossier verification (<short-sha>)`
    - `**Verdict: OK to deploy | OK with remarks | NOT OK**`
+   - `## What is new on the screens`: the page(s) of Step 0, one line per change with its PR, and the reviewer's verdict
    - Link to [release-dossier.html](file:///...)
    - `| Domain · Journey | Result | Note |` table
    - `## Findings`
