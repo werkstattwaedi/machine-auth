@@ -75,13 +75,15 @@ export function WebPaymentResult({ payment }: { payment: WebPaymentState }) {
               <Status testId="web-payment-failed" icon={<Cross />}>
                 Zahlung nicht abgeschlossen
               </Status>
-              <PanelButton
-                onClick={() => void ctx.startWebPayment()}
-                disabled={starting || !ctx.webPaymentReady}
-                busy={starting}
-              >
-                Nochmals versuchen
-              </PanelButton>
+              {ctx.hasFeature("walleeWeb") && (
+                <PanelButton
+                  onClick={() => void ctx.startWebPayment()}
+                  disabled={starting || !ctx.webPaymentReady}
+                  busy={starting}
+                >
+                  Nochmals versuchen
+                </PanelButton>
+              )}
             </div>
           </Frame>
         </Page>

@@ -27,6 +27,19 @@ import { resolveVerifiedMembership } from "../membership/verified_membership";
 import type { BillEntity } from "./types";
 import type { PaymentMethod, UserEntity } from "../types/firestore_entities";
 
+/** The person can get here by a switch in mid-visit, so they read the message. */
+const methodUnavailable = (method: PaymentMethod, why: object = {}) =>
+  new HttpsError(
+    "failed-precondition",
+    "Diese Zahlungsart ist im Moment nicht verfügbar.",
+    { reason: "payment-method-unavailable", method, ...why },
+  );
+
+/** Refuses a method no client offers. */
+export function assertPaymentMethodEnabled(method: PaymentMethod): void {
+  if (!isPaymentMethodEnabled(method)) throw methodUnavailable(method);
+}
+
 /**
  * Refuses a method no client offers, one whose feature flag is off for the
  * account holder (ADR-0058), and a members-only method for anyone without an
@@ -42,18 +55,10 @@ export async function assertPaymentMethodAllowed(
   method: PaymentMethod,
   accountHolder: DocumentReference | null,
 ): Promise<void> {
-  if (!isPaymentMethodEnabled(method)) {
-    throw new HttpsError(
-      "failed-precondition",
-      `paymentMethod ${method} is not enabled`,
-    );
-  }
+  assertPaymentMethodEnabled(method);
   const { requiresMembership, featureFlag } = PAYMENT_METHOD_INFO[method];
   if (featureFlag && !(await hasFeature(featureFlag, accountHolder))) {
-    throw new HttpsError(
-      "failed-precondition",
-      `paymentMethod ${method} is switched off (feature flag ${featureFlag})`,
-    );
+    throw methodUnavailable(method, { featureFlag });
   }
   if (!requiresMembership) return;
   if (!(await hasVerifiedMembership(accountHolder))) {

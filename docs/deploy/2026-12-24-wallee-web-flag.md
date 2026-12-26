@@ -22,7 +22,13 @@ means real payments.
 people with their own value, and such an account is offered "Online bezahlen"
 at the end of a visit.
 
-**Already done?** `config/flags` exists, or the page lists a person.
+Look at the people the page lists, too. Right after this deploy there should
+be none: only this admin app sets the value. Have the admin confirm that each
+one listed was switched on by an admin (the person's audit log names who); set
+any other back to "Wie alle".
+
+**Already done?** `config/flags` exists, or an admin confirms having switched
+it on for the people listed.
 
 **Without it:** nobody can start an online payment. Payments already started
 still settle, and every other method is unaffected. Nothing to do where

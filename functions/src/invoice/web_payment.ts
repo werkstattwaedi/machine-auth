@@ -47,7 +47,7 @@ import {
   payerFromPersons,
   resolveExistingClose,
 } from "./close_checkout_and_get_payment";
-import { assertPaymentMethodAllowed } from "./commit_payment_method";
+import { assertPaymentMethodAllowed, assertPaymentMethodEnabled } from "./commit_payment_method";
 import {
   assertCheckoutOpen,
   CHECKOUT_CLOSED_REASON,
@@ -288,6 +288,20 @@ async function storeTransactionId(
 const isSettled = (asked: AskedAttempts) =>
   [...asked.values()].includes("settled");
 
+/**
+ * Refuses to open a payment page while the feature flag is off (ADR-0058).
+ * Once an attempt took money, `resumableAttempt` answers for it instead:
+ * "not available" would tell the person that they haven't paid.
+ */
+async function assertMayPayOnline(
+  asked: AskedAttempts,
+  accountHolder: DocumentReference | null,
+): Promise<void> {
+  const states = [...asked.values()];
+  if (states.includes("authorized") || states.includes("refused")) return;
+  await assertPaymentMethodAllowed("wallee_web", accountHolder);
+}
+
 // ── A visit ──────────────────────────────────────────────────────────────
 
 const paidOnline = (checkout: CheckoutEntity) =>
@@ -335,12 +349,12 @@ export const prepareWebPaymentHandler = async (
   const { ref, checkout: before } = await loadOwnVisit(request, checkoutId, callerUid);
   if (paidOnline(before)) return { status: "paid" };
   const db = getFirestore();
-  // Also refuses the method while the ops config offers it nowhere, or its
-  // feature flag is off for the person.
-  await assertPaymentMethodAllowed("wallee_web", before.userId ?? null);
+  // Also refuses the method while the ops config offers it nowhere.
+  assertPaymentMethodEnabled("wallee_web");
 
   const asked = await askWalleeOrRefuse(ref, before.webAttempts);
   if (isSettled(asked)) return { status: "paid" };
+  await assertMayPayOnline(asked, before.userId ?? null);
 
   const resolved = await resolveExistingClose(callerUid, isAnonymous, {
     checkoutId,
@@ -410,10 +424,11 @@ export const prepareBillPaymentHandler = async (
   const before = (await ref.get()).data() as BillEntity | undefined;
   assertOwnBill(before, callerUid);
   if (before.paidAt) return { status: "paid" };
-  await assertPaymentMethodAllowed("wallee_web", before.userId);
+  assertPaymentMethodEnabled("wallee_web");
 
   const asked = await askWalleeOrRefuse(ref, before.webAttempts);
   if (isSettled(asked)) return { status: "paid" };
+  await assertMayPayOnline(asked, before.userId);
 
   const reconciledUntilMs = await loadReconciledUntilMs();
   const decision = await db.runTransaction(async (tx): Promise<Decision> => {

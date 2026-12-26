@@ -15,6 +15,7 @@ vi.mock("@modules/lib/firestore", () => ({ useDocument: () => ({ data: checkout 
 const ctx = {
   isAccountLoggedIn: true,
   webPaymentReady: true,
+  hasFeature: vi.fn(() => true),
   checkoutId: "co1" as string | null,
   startWebPayment: vi.fn(async () => {}),
   recheckWebPayment: vi.fn(),
@@ -68,6 +69,15 @@ describe("WebPaymentResult", () => {
     expect(ctx.startWebPayment).toHaveBeenCalledOnce()
     fireEvent.click(back)
     expect(ctx.clearWebPayment).toHaveBeenCalledOnce()
+  })
+
+  it("failed: only back to the visit once the feature flag is off", () => {
+    ctx.hasFeature.mockReturnValueOnce(false)
+    show("failed")
+    expect(buttons()).toHaveLength(1)
+    fireEvent.click(buttons()[0])
+    expect(ctx.clearWebPayment).toHaveBeenCalledOnce()
+    expect(ctx.startWebPayment).not.toHaveBeenCalled()
   })
 
   it("can't be tried again before the visit is loaded, nor twice", () => {

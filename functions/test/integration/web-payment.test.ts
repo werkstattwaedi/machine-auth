@@ -340,6 +340,30 @@ describe("Wallee online payment (Integration)", () => {
       expect(wallee.created).to.have.length(0);
     });
 
+    for (const [target, seed, start] of [
+      ["visit", () => seedVisit(), () => prepare()],
+      ["bill", () => seedBill(), () => prepareBill()],
+    ] as const) {
+      it(`switched off, a ${target}'s unpaid page isn't reopened`, async () => {
+        await seed();
+        await start();
+        await flags().delete();
+        await expectRejects(start(), "failed-precondition");
+        expect(wallee.created).to.have.length(1);
+      });
+
+      it(`switched off, a ${target} already paid for still says so`, async () => {
+        await seed();
+        await start();
+        await flags().delete();
+        wallee.pay(9001, { state: "AUTHORIZED" });
+        expect(await start()).to.deep.equal(page(9001));
+        wallee.pay(9001);
+        expect(await start()).to.deep.equal({ status: "paid" });
+        expect(wallee.created).to.have.length(1);
+      });
+    }
+
     it("still settles a payment started before it was switched off", async () => {
       await seedVisit();
       await prepare();

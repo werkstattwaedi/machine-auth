@@ -124,11 +124,14 @@ function BillsContent({ userDoc }: { userDoc: UserDoc }) {
   // whose session the server refuses.
   const { sessionKind } = useAuth()
   const hasFeature = useFeatureFlags(userDoc.featureFlags)
-  const paysOnline =
-    enabledPaymentMethods(paymentMethodConfig, "web", { isMember: false, hasFeature })
+  const offersOnline = (has: typeof hasFeature) =>
+    enabledPaymentMethods(paymentMethodConfig, "web", { isMember: false, hasFeature: has })
       .includes("wallee_web") && sessionKind !== "tag"
+  const paysOnline = offersOnline(hasFeature)
   const { data: paymentImport, loading: paymentImportLoading } = useDocument(
-    paysOnline ? paymentImportRef(db) : null,
+    // Whatever the flag says: it can change while the page is open, and
+    // loading this only then would replace the page with the spinner.
+    offersOnline(() => true) ? paymentImportRef(db) : null,
   )
   const reconciledUntilMs = paymentImport?.reconciledUntil?.toMillis() ?? null
   const { paid: returnedBillId } = Route.useSearch()

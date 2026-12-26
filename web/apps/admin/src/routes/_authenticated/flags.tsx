@@ -62,7 +62,7 @@ function FlagCard({ flag, enabled }: { flag: FeatureFlag; enabled: boolean }) {
     context: "admin.setFeatureFlag",
     successMessage: "Gespeichert",
   })
-  const { data: people } = useCollection(
+  const { data: people, error: peopleError } = useCollection(
     usersCollection(useDb()),
     where(`featureFlags.${flag}`, "in", [true, false]),
   )
@@ -89,6 +89,11 @@ function FlagCard({ flag, enabled }: { flag: FeatureFlag; enabled: boolean }) {
             />
           </div>
         </div>
+        {peopleError && (
+          <p className="text-sm text-destructive" role="alert">
+            Personen konnten nicht geladen werden: {peopleError.message}
+          </p>
+        )}
         {people.length > 0 && (
           <ul className="divide-y divide-border border-t border-border">
             {people.map((person) => (
