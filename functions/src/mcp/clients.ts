@@ -3,11 +3,13 @@
 
 /**
  * The only OAuth clients we accept (ADR-0055): the published identities of
- * claude.ai and Claude Code. Copied here instead of fetched on each sign-in,
- * so nobody who controls a client document can add a redirect address. If
- * Anthropic changes them, sign-in stops until this file follows.
+ * claude.ai, Claude Code, and Google Antigravity. Copied here instead of
+ * fetched on each sign-in, so nobody who controls a client document can add a
+ * redirect address. If a vendor changes them, sign-in stops until this file
+ * follows.
  *
- * Checked against the published documents on 2026-12-22.
+ * Checked against the published documents on 2026-12-22 (Claude) and
+ * 2026-12-24 (Google Antigravity).
  */
 
 export interface McpClient {
@@ -31,6 +33,12 @@ export const MCP_CLIENTS: readonly McpClient[] = [
     name: "Claude Code",
     redirectUris: ["http://localhost/callback", "http://127.0.0.1/callback"],
     loopback: true,
+  },
+  {
+    clientId: "https://antigravity.google/oauth/client-metadata.json",
+    name: "Google Antigravity",
+    redirectUris: ["https://antigravity.google/oauth-callback"],
+    loopback: false,
   },
 ];
 
