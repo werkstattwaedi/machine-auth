@@ -338,9 +338,10 @@ PR_EOF
 )"
 
 The `## Walkthrough` section is checked in CI when the PR touches the UI or a
-PDF (ADR-0059). Replace the whole section with one line where it doesn't apply:
-`Walkthrough: none — <why nothing looks different>`, or `Walkthrough: none —
-not captured: <why>` when capturing failed for a reason outside your change.
+PDF (ADR-0059). If people see no difference, replace the
+whole section with one line: `Walkthrough: none — <why nothing looks different>`.
+If they do but you have no captures (a PDF, the MCP app, a failed capture),
+keep who and the steps, and write `**Not recorded:** <why>` instead of the media.
 
 If you published screenshots in Step 6c, post the same markdown on the issue
 too, so it is visible to whoever follows the issue rather than the PR:

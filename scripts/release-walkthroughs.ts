@@ -23,18 +23,23 @@ export interface MergedPr {
   ui: string[];
 }
 
+export interface GithubPr {
+  number: number;
+  title: string;
+  body: string;
+  mergeCommit: { oid: string } | null;
+}
+
 /**
- * `<sha> <subject>` lines of a git log → merged pull requests, oldest first.
- * Merge commits only: this repository doesn't squash, and `(#12)` at the end
- * of a subject usually names an issue.
+ * Those whose merge is in the range, oldest first. By commit, not by date or
+ * subject: some land without a merge commit, and one of a stack is merged
+ * into another branch first.
  */
-export function mergedPrs(log: string): { sha: string; number: number }[] {
-  const found = new Map<number, string>();
-  for (const line of log.split("\n")) {
-    const m = /^([0-9a-f]+) Merge pull request #(\d+) /.exec(line);
-    if (m) found.set(Number(m[2]), m[1]);
-  }
-  return [...found].map(([number, sha]) => ({ sha, number })).reverse();
+export function inRange(prs: GithubPr[], commits: string[]): GithubPr[] {
+  const at = new Map(commits.map((sha, i) => [sha, i]));
+  return prs
+    .filter((p) => p.mergeCommit && at.has(p.mergeCommit.oid))
+    .sort((x, y) => at.get(y.mergeCommit!.oid)! - at.get(x.mergeCommit!.oid)!);
 }
 
 export function report(prs: MergedPr[], since: string): string {
@@ -78,19 +83,21 @@ function main(): void {
     console.error(`no deploy/${values.env}/firebase/* tag here: run \`git fetch --tags\`, or pass --since <ref>`);
     process.exit(1);
   }
-  // Without --first-parent, so that the pull requests of a stack count too.
-  const prs = mergedPrs(run("git", ["log", "--format=%h %s", `${since}..HEAD`])).map(({ sha, number }) => {
-    const pr = JSON.parse(run("gh", ["pr", "view", String(number), "--json", "title,body"])) as {
-      title: string;
-      body: string;
-    };
-    return {
-      number,
-      title: pr.title,
-      walkthrough: parseWalkthrough(pr.body),
-      ui: run("git", ["diff", "--name-only", `${sha}^1`, sha]).split("\n").filter(isUiFile),
-    };
-  });
+  // A pull request can't be merged before the commit it was deployed after.
+  const day = run("git", ["log", "-1", "--format=%cs", since]);
+  const merged = JSON.parse(
+    run("gh", [
+      "pr", "list", "--state", "merged", "--search", `merged:>=${day}`,
+      "--limit", "1000", "--json", "number,title,body,mergeCommit",
+    ]),
+  ) as GithubPr[];
+  const commits = run("git", ["rev-list", "--topo-order", `${since}..HEAD`]).split("\n");
+  const prs = inRange(merged, commits).map((pr) => ({
+    number: pr.number,
+    title: pr.title,
+    walkthrough: parseWalkthrough(pr.body),
+    ui: run("git", ["diff", "--name-only", `${pr.mergeCommit!.oid}^1`, pr.mergeCommit!.oid]).split("\n").filter(isUiFile),
+  }));
   process.stdout.write(report(prs, since));
 }
 

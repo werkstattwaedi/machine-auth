@@ -41,6 +41,10 @@ const MEDIA = [
 
 const whoOf = (text: string) => /\*\*who:?\*\*:?[ \t]*(.*)/i.exec(text)?.[1].trim();
 
+// Something visible that couldn't be recorded keeps its words, so that the
+// release recording can still show it.
+const NOT_RECORDED = /\*\*not recorded:?\*\*:?[ \t]*(?!<[^>]*>[ \t]*$)\S/im;
+
 /** What the description says, or undefined when it says nothing. */
 export function parseWalkthrough(body: string): Walkthrough | undefined {
   const lines = stripQuoted(body).split(/\r?\n/);
@@ -86,8 +90,10 @@ export function checkWalkthrough(input: { body: string; author: string; paths: s
   if (!/^\s*\d+\.\s+(?!<[^>]*>\s*$)\S/m.test(found.text)) {
     errors.push("the walkthrough has no numbered steps in words");
   }
-  if (!MEDIA.some((m) => m.test(found.text))) {
-    errors.push("the walkthrough has no recording: attach the video or pictures to the PR, or link the page");
+  if (!MEDIA.some((m) => m.test(found.text)) && !NOT_RECORDED.test(found.text)) {
+    errors.push(
+      "the walkthrough has no recording: attach the video or pictures to the PR, link the page, or write `**Not recorded:** <why>`",
+    );
   }
   return errors;
 }

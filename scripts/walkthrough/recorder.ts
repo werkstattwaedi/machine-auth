@@ -123,6 +123,7 @@ export class Recorder {
 
   /** A real wait, played faster; the video says so. */
   async fast(times: number, wait: () => Promise<unknown>): Promise<void> {
+    this.leavePdf();
     this.setSpeed(times);
     try {
       await wait();
@@ -158,8 +159,8 @@ export class Recorder {
   }
 
   /**
-   * Shows the pages of a PDF the functions wrote to Storage, until the step
-   * ends or goes on.
+   * Shows the pages of a PDF the functions wrote to Storage, until the next
+   * step, tap, still or sped-up wait. Do anything else in a new step.
    */
   async pdf(storagePath: string): Promise<void> {
     this.setSpeed(Infinity);

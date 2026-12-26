@@ -61,7 +61,7 @@ test("walkthrough", async ({ page, browser }) => {
 - The default is a phone for the checkout and a desktop for the admin app. For the kiosk or another size use `test.use({ viewport, isMobile: false, hasTouch: false })`.
 - **Only made-up data.** The repository is public, and so is everything attached to its PRs.
 
-The MCP app has no runner yet: attach stills taken in its e2e setup.
+The MCP app has no runner yet: attach stills taken in its e2e setup. Something visible that can't be recorded at all keeps its words, with `**Not recorded:** <why>` in place of the recording.
 
 ## 3. Record
 

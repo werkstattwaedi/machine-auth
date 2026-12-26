@@ -4,21 +4,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { mergedPrs, report } from "./release-walkthroughs.ts";
+import { inRange, report } from "./release-walkthroughs.ts";
 
-test("finds the merged pull requests, oldest first and once each", () => {
-  const log = [
-    "ccc3 Merge pull request #12 from org/feat/b",
-    "bbb9 Merge remote-tracking branch 'origin/main' into feat/b",
-    "bbb2 fix(web): names an issue (#896)",
-    "bbb1 fix: mentions #99 only",
-    "aaa1 Merge pull request #10 from org/feat/a",
-  ].join("\n");
-  assert.deepEqual(mergedPrs(log), [
-    { sha: "aaa1", number: 10 },
-    { sha: "ccc3", number: 12 },
-  ]);
-  assert.deepEqual(mergedPrs(""), []);
+test("takes the pull requests whose merge is in the range, oldest first", () => {
+  const pr = (number: number, oid: string | null) => ({
+    number,
+    title: "",
+    body: "",
+    mergeCommit: oid ? { oid } : null,
+  });
+  // git rev-list prints the newest first.
+  const found = inRange([pr(3, "c"), pr(1, "a"), pr(9, "before the deploy"), pr(8, null)], ["c", "b", "a"]);
+  assert.deepEqual(found.map((p) => p.number), [1, 3]);
+  assert.deepEqual(inRange([pr(1, "a")], [""]), []);
 });
 
 test("a UI change without a walkthrough is not lost", () => {

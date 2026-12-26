@@ -61,6 +61,10 @@ test("a missing section or part fails", () => {
   assert.match(check(GOOD.replace("**Who:** a member on their phone.", "**Who:**"))[0], /who/);
   assert.match(check(GOOD.replace(/\d\. .*/g, ""))[0], /steps/);
   assert.match(check(GOOD.replace(PAGE, "later"))[0], /recording/);
+  const unrecorded = (why: string) => check(GOOD.replace(`[Video](${PAGE})`, `**Not recorded:** ${why}`));
+  assert.deepEqual(unrecorded("the capture script has no way to the PDF"), []);
+  assert.match(unrecorded("<why>")[0], /recording/);
+  assert.match(unrecorded("")[0], /recording/);
   // What stands in another section doesn't count.
   assert.match(check(GOOD.replace(`[Video](${PAGE})`, "") + PAGE)[0], /recording/);
 });
