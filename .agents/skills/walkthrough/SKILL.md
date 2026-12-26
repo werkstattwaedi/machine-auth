@@ -79,7 +79,7 @@ npm run walkthrough -- --app checkout --script <name> --before <dir>
 
 No `--before` for something entirely new. Remove the worktree at the end. For a purely static change, stills are enough: a script with one step per screen.
 
-Open the stills yourself, and run the legs of the domain journeys you named (`npx tsx scripts/run-dossier-leg.ts --list-json` lists them).
+Open the stills yourself, and run the legs of the domain journeys you named (`npx tsx scripts/run-dossier-leg.ts --leg billing-checkout`; `--list-json` lists them).
 
 ## 4. Have it reviewed
 

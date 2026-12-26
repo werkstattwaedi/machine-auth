@@ -214,7 +214,7 @@ function journeysById(ids: string[], out: string): PageInput["journeys"] {
   }
   const missing = ids.filter((id) => !found.has(id));
   if (missing.length > 0) {
-    throw new Error(`no recording of ${missing.join(", ")} in .dossier: run its leg first (npx tsx scripts/run-dossier-leg.ts <leg>)`);
+    throw new Error(`no recording of ${missing.join(", ")} in .dossier: run its leg first (npx tsx scripts/run-dossier-leg.ts --leg <leg>)`);
   }
   return ids.map((id) => found.get(id)!);
 }
