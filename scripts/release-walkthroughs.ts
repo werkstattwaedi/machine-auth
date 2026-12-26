@@ -23,12 +23,16 @@ export interface MergedPr {
   ui: string[];
 }
 
-/** `<sha> <subject>` lines of a git log → merged pull requests, oldest first. */
+/**
+ * `<sha> <subject>` lines of a git log → merged pull requests, oldest first.
+ * Merge commits only: this repository doesn't squash, and `(#12)` at the end
+ * of a subject usually names an issue.
+ */
 export function mergedPrs(log: string): { sha: string; number: number }[] {
   const found = new Map<number, string>();
   for (const line of log.split("\n")) {
-    const m = /^([0-9a-f]+) (?:Merge pull request #(\d+) |.*\(#(\d+)\)$)/.exec(line);
-    if (m) found.set(Number(m[2] ?? m[3]), m[1]);
+    const m = /^([0-9a-f]+) Merge pull request #(\d+) /.exec(line);
+    if (m) found.set(Number(m[2]), m[1]);
   }
   return [...found].map(([number, sha]) => ({ sha, number })).reverse();
 }

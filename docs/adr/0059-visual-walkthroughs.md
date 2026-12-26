@@ -22,6 +22,8 @@ Agents write most changes, and a person decides whether they are good. For the U
 5. **Walkthroughs don't accumulate.** At a release, `/verify-dossiers` collects the words of all pull requests since the last deploy, plans one new recording of all changes together at `HEAD`, and then runs all domain journeys.
 6. **Only made-up data is recorded**, from the emulators or the smoke accounts on staging. The repository is public.
 
+7. **The workqueue keeps its captures.** Its workers already publish stills before and after (`scripts/wq-capture.sh`); these fill the section, with the steps in words, and no agent reviews them. The release recording shows those changes too.
+
 ## Consequences
 
 **Pros:**

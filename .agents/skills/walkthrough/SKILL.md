@@ -28,10 +28,10 @@ They stay in the PR, and at release time a new recording of all changes together
 ```
 
 - Cover the state the change is about, how the person gets there and away again, and where it ends. Say how they come back to a page.
-- One flow, about a minute. Two unrelated flows are two walkthroughs with a script each.
+- One flow, about a minute. Two unrelated flows are two scripts, each with its own folder, reviewer and page; in the PR they share the one `## Walkthrough` section, with numbered steps for both.
 - **Domain journeys:** the ones of `docs/domains/*.md` the change touches, or "none".
 
-Save the section's text as `.walkthrough/walkthrough.md`.
+Save the section's text as `.walkthrough/<name>/walkthrough.md`; `<name>` is the one of the script below.
 
 ## 2. Write a throwaway script
 
@@ -69,21 +69,21 @@ The MCP app has no runner yet: attach stills taken in its e2e setup.
 npm run walkthrough -- --app checkout --script <name> --draft --keep   # in the background
 ```
 
-A draft makes stills only and doesn't pause; with `--keep` the emulators stay up. It prints `TAKE-DONE`; fix the script, `touch .walkthrough/after/again` for the next take, and `touch .walkthrough/after/stop` when it's right. Then the real ones, one after the other:
+A draft makes stills only and doesn't pause; with `--keep` the emulators stay up. It prints `TAKE-DONE`; fix the script, `touch .walkthrough/<name>/after/again` for the next take, and `touch .walkthrough/<name>/after/stop` when it's right. Then the real ones, one after the other:
 
 ```bash
 npm run walkthrough -- --app checkout --script <name>
-git worktree add --detach <dir> "$(git merge-base origin/main HEAD)" && (cd <dir> && scripts/wt-init.sh && npm --prefix functions run build)
+git worktree add --detach <dir> "$(git merge-base origin/main HEAD)" && (cd <dir> && scripts/wt-init.sh)
 npm run walkthrough -- --app checkout --script <name> --before <dir>
 ```
 
-No `--before` for something entirely new. Remove the worktree at the end. For a purely static change, stills are enough: a script with one step per screen.
+It builds the functions first, so the PDFs are the current ones. No `--before` for something entirely new. Remove the worktree at the end. For a purely static change, stills are enough: a script with one step per screen.
 
 Open the stills yourself, and run the legs of the domain journeys you named (`npx tsx scripts/run-dossier-leg.ts --leg billing-checkout`; `--list-json` lists them).
 
 ## 4. Have it reviewed
 
-Start the `walkthrough-reviewer` agent, never a fork: it must not know what you changed. Give it the path of `.walkthrough/` and nothing else. It writes `.walkthrough/verdict.json`.
+Start the `walkthrough-reviewer` agent, never a fork: it must not know what you changed. Give it the path of `.walkthrough/<name>/` and nothing else. It writes `verdict.json` there; recording again removes it.
 
 - **block:** fix it, record again, and have a new reviewer look at it. If you think it's wrong, leave it and say so to the human.
 - **remark, question:** fix what is quick and belongs to the change; tell the human the rest. Something old gets its own PR or issue.
@@ -91,13 +91,15 @@ Start the `walkthrough-reviewer` agent, never a fork: it must not know what you 
 ## 5. Put it on the PR
 
 ```bash
-npm run walkthrough:page -- --title "<what changed>" --intro "PR #…. <one sentence>" --journeys BIL-J4
+npm run walkthrough:page -- --script <name> --title "<what changed>" --intro "PR #…. <one sentence>" --journeys BIL-J4
 ```
 
-makes one page in `.walkthrough/page/`. Then either
+makes one page in `.walkthrough/<name>/page/`. Then either
 
 - publish that folder as an artifact (Claude Code: `publish_files`, with every file of the folder; private until its owner shares it) and link it in the section, or
-- attach `video.webm` of both versions and the important stills to the PR (`gh pr create --attach`, from gh 2.99 on).
+- attach `video.webm` of both versions and the important stills to the PR (`gh pr edit --attach`, from gh 2.99 on; `gh pr edit --help` shows whether yours has it).
+
+If neither is possible here, ask the human to drop the files into the PR.
 
 Say in the section what the reviewer found and what you left. When a later push changes the screens, record again and replace the link.
 

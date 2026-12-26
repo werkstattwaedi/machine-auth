@@ -7,7 +7,7 @@
  * `.agents/skills/walkthrough/SKILL.md`.
  *
  * Usage:
- *   npm run walkthrough -- --app checkout --script pay-online            # → .walkthrough/after
+ *   npm run walkthrough -- --app checkout --script pay-online            # → .walkthrough/pay-online/after
  *   npm run walkthrough -- --app checkout --script pay-online --before ../wt-before
  *   npm run walkthrough -- --app checkout --script pay-online --draft --keep
  */
@@ -70,7 +70,16 @@ function main(): void {
     }
   }
 
-  const out = join(ROOT, ".walkthrough", values.before ? "before" : "after");
+  // The recording shows what the functions really do, PDFs included, and
+  // nothing else builds them. Builds @oww/shared first.
+  if (spawnSync("npm", ["--prefix", "functions", "run", "build"], { cwd: root, stdio: "inherit" }).status !== 0) {
+    process.exit(1);
+  }
+
+  const dir = join(ROOT, ".walkthrough", script);
+  // A verdict is about the recording it was given.
+  for (const old of ["verdict.json", "page"]) rmSync(join(dir, old), { recursive: true, force: true });
+  const out = join(dir, values.before ? "before" : "after");
   mkdirSync(out, { recursive: true });
   // The dossier leg of the app has the same environment: payment methods,
   // IBAN, allowed origins of its port.

@@ -974,17 +974,6 @@ npm run test:precommit   # Bash timeout: 600000
   failed (include the failing test name). The findings still get posted
   so the human can act on them manually.
 
-### 4c.4b. Walkthrough of a UI change (ADR-0059)
-
-If `.github/workflows/walkthrough.yml` fails on the PR because the recording
-is missing (workers only write the words of the `## Walkthrough` section), or
-because a commit after it changed the screens, follow
-`.agents/skills/walkthrough/SKILL.md` from step 2 on the checked-out branch and
-put the link into the PR description. Its script and `.walkthrough/` are
-ignored by git. If recording fails, say so in the PR comment and go on: the
-check stays red for the human to see. Report what the reviewer found in the
-comment; fix nothing here.
-
 ### 4c.5. Post the PR comment
 
 Compute the final head SHA (after push, or the unchanged `BEFORE_SHA` if

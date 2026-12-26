@@ -51,6 +51,8 @@ export class Recorder {
   private readonly steps: Step[] = [];
   private speed = 1;
   private stillCount = 0;
+  /** While a PDF is shown: what the page behind it looks like by now. */
+  private behind: Frame | null = null;
 
   private constructor(private readonly page: Page, private readonly browser: Browser) {
     const out = process.env.WALKTHROUGH_OUT;
@@ -76,7 +78,9 @@ export class Recorder {
         quality: 90,
         fps: FPS,
         onFrame: (f) => {
-          rec.frames.push({ t: Date.now(), data: f.data.toString("base64"), type: "jpeg" });
+          const frame: Frame = { t: Date.now(), data: f.data.toString("base64"), type: "jpeg" };
+          if (rec.behind) rec.behind = frame;
+          else rec.frames.push(frame);
         },
       });
       const deadline = Date.now() + 10_000;
@@ -93,6 +97,7 @@ export class Recorder {
    * does, in neutral words: the reviewer reads it too.
    */
   async step(caption: string, act: () => Promise<void>): Promise<void> {
+    this.leavePdf();
     const n = String(this.steps.length + 1).padStart(2, "0");
     this.steps.push({ t: Date.now(), caption, clip: `clips/${n}-${slug(caption)}.webm`, stills: [] });
     this.setSpeed(1);
@@ -107,6 +112,7 @@ export class Recorder {
   }
 
   async tap(target: Locator): Promise<void> {
+    this.leavePdf();
     await target.scrollIntoViewIfNeeded();
     const box = await target.boundingBox();
     if (!box) throw new Error("the thing to tap is not on the screen");
@@ -127,6 +133,7 @@ export class Recorder {
 
   /** The viewport as the person sees it; `scrolled` adds the end of the page. */
   async still(name: string, opts: { scrolled?: boolean } = {}): Promise<void> {
+    this.leavePdf();
     const before = this.speed;
     // Cut the time it takes out of the video.
     this.setSpeed(Infinity);
@@ -150,7 +157,10 @@ export class Recorder {
     this.setSpeed(before);
   }
 
-  /** Shows the pages of a PDF the functions wrote to Storage, inside a step. */
+  /**
+   * Shows the pages of a PDF the functions wrote to Storage, until the step
+   * ends or goes on.
+   */
   async pdf(storagePath: string): Promise<void> {
     this.setSpeed(Infinity);
     // Loaded here: it needs the emulators, which a plain screen doesn't.
@@ -167,6 +177,7 @@ export class Recorder {
     });
     rmSync(join(this.out, "assets"), { recursive: true, force: true });
     this.setSpeed(1);
+    this.behind ??= this.frames.at(-1) ?? null;
     for (const png of pages) {
       this.frames.push({ t: Date.now(), data: png.toString("base64"), type: "png" });
       await this.pause(2500);
@@ -182,6 +193,12 @@ export class Recorder {
     if (this.draft) return;
     await this.page.screencast.stop();
     await this.encode(end);
+  }
+
+  private leavePdf(): void {
+    if (!this.behind) return;
+    this.frames.push({ ...this.behind, t: Date.now() });
+    this.behind = null;
   }
 
   private setSpeed(v: number): void {

@@ -322,21 +322,34 @@ Deploy: <none — <why nothing has to be run around the deploy> | docs/deploy/YY
 ## Test results
 <pass/fail summary from Step 6>
 
-<media markdown from Step 6d, if any — renders the before/after screenshots>
+## Walkthrough
+**Who:** <the person and their device>
+**Setup:** <what is already there>
+
+1. <what they do in your captures, step by step, in words>
+
+**Domain journeys:** <IDs from docs/domains/*.md the change touches, or none>
+
+<media markdown from Step 6c — renders the before/after screenshots>
 
 ---
 🤖 Automated by `/workqueue`
 PR_EOF
 )"
 
-If you published screenshots in Step 6d, post the same markdown on the issue
+The `## Walkthrough` section is checked in CI when the PR touches the UI or a
+PDF (ADR-0059). Replace the whole section with one line where it doesn't apply:
+`Walkthrough: none — <why nothing looks different>`, or `Walkthrough: none —
+not captured: <why>` when capturing failed for a reason outside your change.
+
+If you published screenshots in Step 6c, post the same markdown on the issue
 too, so it is visible to whoever follows the issue rather than the PR:
 
 .claude/scripts/wq-gh.sh issue comment <N> --repo werkstattwaedi/machine-auth --body "$(cat <<'COMMENT_EOF'
 <!-- claude-workqueue -->
 Fix in <PR URL> — so sieht es aus:
 
-<media markdown from Step 6d>
+<media markdown from Step 6c>
 COMMENT_EOF
 )"
 

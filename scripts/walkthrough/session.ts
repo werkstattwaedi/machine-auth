@@ -69,6 +69,8 @@ function stop(vite: ChildProcess): void {
 async function main(): Promise<number> {
   const script = process.env.WALKTHROUGH_SCRIPT!;
   const control = process.env.WALKTHROUGH_CONTROL;
+  // A pattern for Playwright: whole name, or `online` would play `pay-online` too.
+  const only = `/${script.replace(".", "\\.").replace(".ts", "\\.ts")}$`;
   const vite = await serve();
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.on(signal, () => {
@@ -77,7 +79,7 @@ async function main(): Promise<number> {
     });
   }
   const play = () =>
-    spawnSync("npx", ["playwright", "test", "-c", "playwright.walkthrough.config.ts", script], {
+    spawnSync("npx", ["playwright", "test", "-c", "playwright.walkthrough.config.ts", only], {
       stdio: "inherit",
     }).status ?? 1;
   try {

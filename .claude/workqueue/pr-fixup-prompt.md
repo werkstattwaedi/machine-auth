@@ -89,7 +89,9 @@ and Step 6c): write a throwaway `web/apps/<app>/e2e/wq-issue-<N>.capture.ts`
 for the screens the review was about, run
 `scripts/wq-capture.sh <app> .wq-capture/pr-<PR>/after`, check the PNGs with
 Read, publish with `npx tsx scripts/wq-media.ts <N> .wq-capture/pr-<PR> --title "Nach Review"`
-and post the printed markdown as a PR comment in Step 6. Delete the spec
+and post the printed markdown as a PR comment in Step 6. Also put it into the
+`## Walkthrough` section of the PR description in place of the outdated images,
+and correct the steps there if the flow changed (`gh pr edit --body-file`). Delete the spec
 and `.wq-capture/` afterwards. Emulator data only — the media branch is public.
 
 ## Step 5: Commit and push

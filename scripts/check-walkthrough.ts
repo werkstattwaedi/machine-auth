@@ -39,6 +39,8 @@ const MEDIA = [
   /<(img|video)\s[^>]*src=/i,
 ];
 
+const whoOf = (text: string) => /\*\*who:?\*\*:?[ \t]*(.*)/i.exec(text)?.[1].trim();
+
 /** What the description says, or undefined when it says nothing. */
 export function parseWalkthrough(body: string): Walkthrough | undefined {
   const lines = stripQuoted(body).split(/\r?\n/);
@@ -55,7 +57,8 @@ export function parseWalkthrough(body: string): Walkthrough | undefined {
     // Anything else after the colon is prose, not an answer.
     if (none) return { kind: "none", reason: none[1].trim() };
   }
-  return text ? { kind: "section", text } : undefined;
+  // The template as it came is not an answer.
+  return text && !/^<[^>]*>$/.test(whoOf(text) ?? "") ? { kind: "section", text } : undefined;
 }
 
 export function checkWalkthrough(input: { body: string; author: string; paths: string[] }): string[] {
@@ -67,7 +70,7 @@ export function checkWalkthrough(input: { body: string; author: string; paths: s
   const example = `${ui[0]}${ui.length > 1 ? ` and ${ui.length - 1} more` : ""}`;
   if (!found) {
     return [
-      `this PR changes what people see (${example}) but its description has no \`## Walkthrough\` section — ` +
+      `this PR changes what people see (${example}) but its description has no \`## Walkthrough\` section with content — ` +
         "see .agents/skills/walkthrough/SKILL.md, or write `Walkthrough: none — <why nothing looks different>`",
     ];
   }
@@ -79,8 +82,7 @@ export function checkWalkthrough(input: { body: string; author: string; paths: s
   }
 
   const errors: string[] = [];
-  const who = /\*\*who:?\*\*:?[ \t]*(.*)/i.exec(found.text)?.[1].trim();
-  if (!who || /^<[^>]*>$/.test(who)) errors.push("the walkthrough doesn't say who the person is (`**Who:** …`)");
+  if (!whoOf(found.text)) errors.push("the walkthrough doesn't say who the person is (`**Who:** …`)");
   if (!/^\s*\d+\.\s+(?!<[^>]*>\s*$)\S/m.test(found.text)) {
     errors.push("the walkthrough has no numbered steps in words");
   }

@@ -5,13 +5,13 @@
  * Turns the recordings of `npm run walkthrough` into one page (ADR-0059):
  * the videos before and after next to each other, the same steps with their
  * clips and stills, what the reviewer said, and the domain journeys the
- * change touches. Written to `.walkthrough/page/`, to be put online as it is.
+ * change touches. Written to `.walkthrough/<script>/page/`, to be put online as it is.
  *
  * Usage:
- *   npm run walkthrough:page -- --title "Pay online" [--intro "<text>"] [--journeys BIL-J4,BIL-J1]
+ *   npm run walkthrough:page -- --script pay-online --title "Pay online" [--intro "<text>"] [--journeys BIL-J4,BIL-J1]
  *
- * It reads `.walkthrough/{before,after}` and, when it is there, the
- * reviewer's `.walkthrough/verdict.json`; `before` may be missing.
+ * It reads `{before,after}` in `.walkthrough/<script>` and, when it is there,
+ * the reviewer's `verdict.json`; `before` may be missing.
  */
 
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -20,7 +20,6 @@ import { parseArgs } from "node:util";
 import type { DossierJourneyRecord } from "./dossier/billing-dossier-lib.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
-const DIR = join(ROOT, ".walkthrough");
 
 export interface RecordedStep {
   caption: string;
@@ -222,21 +221,23 @@ function journeysById(ids: string[], out: string): PageInput["journeys"] {
 function main(): void {
   const { values } = parseArgs({
     options: {
+      script: { type: "string" },
       title: { type: "string" },
       intro: { type: "string", default: "" },
       journeys: { type: "string", default: "" },
     },
     strict: true,
   });
-  if (!values.title) {
-    console.error('Usage: npm run walkthrough:page -- --title "<what changed>" [--intro "<text>"] [--journeys BIL-J4]');
+  if (!values.title || !values.script || !/^[\w-]+$/.test(values.script)) {
+    console.error('Usage: npm run walkthrough:page -- --script <name> --title "<what changed>" [--intro "<text>"] [--journeys BIL-J4]');
     process.exit(2);
   }
-  const out = join(DIR, "page");
+  const dir = join(ROOT, ".walkthrough", values.script);
+  const out = join(dir, "page");
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
   const read = (version: "before" | "after"): RecordedStep[] | null => {
-    const from = join(DIR, version);
+    const from = join(dir, version);
     if (!existsSync(join(from, "steps.json"))) return null;
     if (!existsSync(join(from, "video.webm"))) throw new Error(`${version} is only a draft: record it without --draft`);
     for (const f of ["video.webm", "clips", "stills"]) cpSync(join(from, f), join(out, version, f), { recursive: true });
@@ -245,7 +246,7 @@ function main(): void {
   const before = read("before");
   const after = read("after");
   if (!after) throw new Error("nothing recorded: run `npm run walkthrough` first");
-  const verdictFile = join(DIR, "verdict.json");
+  const verdictFile = join(dir, "verdict.json");
   const html = renderPage(
     {
       title: values.title,

@@ -6,7 +6,7 @@ This file grows from comments on walkthroughs. A rule belongs here when it would
 
 ## What blocks
 
-Only something the change brought in. A problem that was there before is a remark, however bad: it gets its own fix.
+Only something the change brought in (without a version before, all of it). A problem that was there before is a remark, however bad: it gets its own fix.
 
 - The person can't finish, or can't tell whether they are finished.
 - The screen contradicts itself, or contradicts what the person just did.

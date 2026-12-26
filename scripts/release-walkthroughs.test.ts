@@ -6,17 +6,16 @@ import assert from "node:assert/strict";
 
 import { mergedPrs, report } from "./release-walkthroughs.ts";
 
-test("finds merged and squashed pull requests, oldest first and once each", () => {
+test("finds the merged pull requests, oldest first and once each", () => {
   const log = [
     "ccc3 Merge pull request #12 from org/feat/b",
     "bbb9 Merge remote-tracking branch 'origin/main' into feat/b",
-    "bbb2 fix(web): something (#11)",
+    "bbb2 fix(web): names an issue (#896)",
     "bbb1 fix: mentions #99 only",
     "aaa1 Merge pull request #10 from org/feat/a",
   ].join("\n");
   assert.deepEqual(mergedPrs(log), [
     { sha: "aaa1", number: 10 },
-    { sha: "bbb2", number: 11 },
     { sha: "ccc3", number: 12 },
   ]);
   assert.deepEqual(mergedPrs(""), []);

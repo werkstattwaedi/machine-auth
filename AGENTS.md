@@ -288,7 +288,7 @@ Fix each finding or answer it explicitly, and tell the human which ones you left
 
 **Walkthrough of UI changes (ADR-0059):**
 
-A PR that changes what people see, PDFs included, carries a `## Walkthrough` section: the flow in words and a recording, before and after, judged by the `walkthrough-reviewer` agent against [`docs/ux-review.md`](docs/ux-review.md). Follow the `walkthrough` skill (`.agents/skills/walkthrough/SKILL.md`); `Walkthrough: none — <why>` when nothing looks different. The check only sees `.tsx`, styles and PDF builders, so a changed text in a `.ts` file is yours to notice. `/workqueue` workers write only the words; Phase 4c records. Read `docs/ux-review.md` before designing a screen, too.
+A PR that changes what people see, PDFs included, carries a `## Walkthrough` section: the flow in words and a recording, before and after, judged by the `walkthrough-reviewer` agent against [`docs/ux-review.md`](docs/ux-review.md). Follow the `walkthrough` skill (`.agents/skills/walkthrough/SKILL.md`); `Walkthrough: none — <why>` when nothing looks different. The check only sees `.tsx`, styles and PDF builders, so a changed text in a `.ts` file is yours to notice. `/workqueue` workers fill the section with their own before/after captures (`scripts/wq-capture.sh`), without a video or the reviewer. Read `docs/ux-review.md` before designing a screen, too.
 
 **GitHub native PR stacks:**
 - Inspect stacks with `gh api repos/werkstattwaedi/machine-auth/stacks/<n>` (`gh pr view` / `gh issue view` cannot resolve stack numbers).

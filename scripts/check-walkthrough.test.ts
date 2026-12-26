@@ -75,5 +75,6 @@ test("none needs a reason", () => {
 test("the untouched template fails", () => {
   const template = readFileSync(new URL("../.github/pull_request_template.md", import.meta.url), "utf8");
   assert.notEqual(check(template).length, 0);
+  assert.equal(parseWalkthrough(template), undefined);
   assert.equal(parseWalkthrough("<!-- ## Walkthrough\n1. x -->"), undefined);
 });
