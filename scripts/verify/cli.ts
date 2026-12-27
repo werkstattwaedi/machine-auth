@@ -33,6 +33,7 @@ const BOOLEAN_FLAGS = new Set([
   "scrolled",
   "video",
   "build",
+  "skip-build",
   "no-mail",
   "terminal",
   "record",
@@ -40,7 +41,7 @@ const BOOLEAN_FLAGS = new Set([
 ]);
 
 const USAGE = `verify commands (ADR-0059)
-  start --out <dir> [--ref <git-ref>] [--video] [--build]
+  start --out <dir> [--ref <git-ref>] [--video]
   stop [--out <dir>]
   info [--out <dir>]
 
@@ -55,7 +56,7 @@ const USAGE = `verify commands (ADR-0059)
   upload <session> <target> <filePath> [--as label]
   wait <session> <ms> [--as label]
   waitfor <session> <target> [--timeout ms] [--as label]
-  step <session> "<caption>"
+  step <session> "<caption>" [--prs 926,927]
   still <session> [name] [--scrolled]
   batch "<cmd1>" "<cmd2>" …   (or newline-separated commands on stdin)
 
@@ -270,6 +271,7 @@ async function startDaemon(flags: Record<string, string | boolean>): Promise<voi
   if (typeof flags.ref === "string") daemonArgs.push("--ref", flags.ref);
   if (flags.video) daemonArgs.push("--video");
   if (flags.build) daemonArgs.push("--build");
+  if (flags["skip-build"]) daemonArgs.push("--skip-build");
 
   let supervisorPid: number;
   try {

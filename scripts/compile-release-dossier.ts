@@ -19,11 +19,15 @@ import { parseArgs } from "node:util";
 import { DOSSIER_DOMAINS } from "./dossier/registry.ts";
 import {
   compileDomainDossierHtml,
+  DELIVERABLE_AND_ZOOM_CSS,
   escapeHtml,
   loadDomainJourneys,
+  loadStepZeroRecording,
   RELEASE_DELTA_CSS,
   renderReleaseDeltaHtml,
+  renderStepZeroHtml,
   renderVerdictBannerHtml,
+  ZOOM_MODAL_HTML_AND_SCRIPT,
 } from "./verify/render-html.ts";
 import type {
   DossierDomainVerdict,
@@ -39,8 +43,21 @@ export interface ReleaseDossierSummary {
   verifiedHeadPath: string | null;
 }
 
-function commitMatches(verdictCommit: string | undefined, gitSha: string, fullSha: string): boolean {
+function commitMatches(
+  verdictCommit: string | undefined,
+  gitSha: string,
+  fullSha: string,
+  verdictPathHint?: string,
+): boolean {
   if (!verdictCommit) return false;
+  if (verdictCommit.trim().toUpperCase() === "HEAD") {
+    if (verdictPathHint) {
+      console.warn(
+        `[compile-release-dossier] Warning: ${verdictPathHint} has literal commit "HEAD" instead of a hex git SHA; withholding verified-head.json`,
+      );
+    }
+    return false;
+  }
   return (
     verdictCommit === fullSha ||
     verdictCommit === gitSha ||
@@ -85,6 +102,7 @@ export function compileReleaseDossier(opts: {
       : existsSync(releaseSummaryPath)
         ? (JSON.parse(readFileSync(releaseSummaryPath, "utf-8")) as ReleaseWalkthroughSummary)
         : null;
+  const stepZero = loadStepZeroRecording(dossierRootDir);
 
   const domainEntries: Array<{
     domainId: string;
@@ -150,9 +168,21 @@ export function compileReleaseDossier(opts: {
           releaseDelta: {
             sinceRef: releaseSummary.sinceRef,
             prCount: releaseSummary.entries.length,
-            extraWalkPrs: releaseSummary.entries
-              .filter((e) => e.needsExtraReleaseWalk)
+            walkPrs: releaseSummary.entries
+              .filter((e) => e.needsReleaseWalk)
               .map((e) => e.number),
+          },
+        }
+      : {}),
+    ...(stepZero
+      ? {
+          stepZero: {
+            stepCount: stepZero.manifest.steps.length,
+            prs: stepZero.prs,
+            pngCount: stepZero.pngFiles.length,
+            pngFiles: stepZero.pngFiles,
+            verdict: stepZero.verdict?.verdict ?? null,
+            verdictCommit: stepZero.verdict?.commit ?? null,
           },
         }
       : {}),
@@ -174,23 +204,47 @@ export function compileReleaseDossier(opts: {
   writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n");
 
   // Stamp verified-head.json only when EVERY registered domain is present AND
-  // carries a verdict matching the target commit.
+  // carries a verdict matching the target commit (plus Step 0's verdict when
+  // `.dossier/changes/` exists — an incomplete/unflushed `.dossier/changes/`
+  // directory also withholds `verified-head.json`).
   const candidateReceiptPath = join(dossierRootDir, "verified-head.json");
   let verifiedHeadPath: string | null = null;
+  const hasChangesDir = existsSync(join(dossierRootDir, "changes"));
+  const stepZeroVerifiedForCommit =
+    !hasChangesDir ||
+    (stepZero !== null &&
+      stepZero.manifest.steps.length > 0 &&
+      stepZero.verdict !== null &&
+      commitMatches(
+        stepZero.verdict.commit,
+        gitSha,
+        fullSha,
+        join(dossierRootDir, "changes/verdict.json"),
+      ));
   const allDomainsVerifiedForCommit =
     domainEntries.length > 0 &&
+    stepZeroVerifiedForCommit &&
     DOSSIER_DOMAINS.every((reg) =>
       domainEntries.some(
         (d) =>
           d.domainId === reg.domainId &&
           d.verdict !== null &&
-          commitMatches(d.verdict.commit, gitSha, fullSha),
+          commitMatches(
+            d.verdict.commit,
+            gitSha,
+            fullSha,
+            join(dossierRootDir, d.domainId, "verdict.json"),
+          ),
       ),
     );
   if (allDomainsVerifiedForCommit) {
-    const worstVerdict = domainEntries.some((d) => d.verdict?.verdict === "NOT OK")
+    const allVerdicts = [
+      ...(stepZero?.verdict ? [stepZero.verdict.verdict] : []),
+      ...domainEntries.map((d) => d.verdict!.verdict),
+    ];
+    const worstVerdict = allVerdicts.includes("NOT OK")
       ? "NOT OK"
-      : domainEntries.some((d) => d.verdict?.verdict === "OK with remarks")
+      : allVerdicts.includes("OK with remarks")
         ? "OK with remarks"
         : "OK to deploy";
     verifiedHeadPath = candidateReceiptPath;
@@ -202,6 +256,7 @@ export function compileReleaseDossier(opts: {
           shortCommit: gitSha,
           verdict: worstVerdict,
           verifiedAt: new Date().toISOString(),
+          ...(stepZero?.verdict ? { stepZeroVerdict: stepZero.verdict.verdict } : {}),
           domains: domainEntries.map((d) => ({
             domainId: d.domainId,
             verdict: d.verdict!.verdict,
@@ -218,7 +273,7 @@ export function compileReleaseDossier(opts: {
   const releaseHtmlPath = join(dossierRootDir, "release-dossier.html");
   if (domainEntries.length === 1) {
     // Single domain: render self-contained single-file HTML directly into release-dossier.html,
-    // embedding the release delta section at the top when present.
+    // embedding Step 0 first and the release delta section right above the domain tabs.
     const d = domainEntries[0];
     compileDomainDossierHtml({
       dossierDir: join(dossierRootDir, d.domainId),
@@ -229,6 +284,7 @@ export function compileReleaseDossier(opts: {
       domainTitle: d.title,
       charterPath: d.charterPath,
       releaseSummary,
+      stepZero,
       outFileName: "../release-dossier.html",
     });
   } else {
@@ -284,6 +340,13 @@ export function compileReleaseDossier(opts: {
     .vpill.pending { background:rgba(148,163,184,0.15); color:var(--muted); border-color:var(--border); }
     .inv-pill { font-family:ui-monospace,monospace; font-size:11px; padding:3px 8px; border-radius:6px; background:rgba(56,189,248,0.14); border:1px solid rgba(56,189,248,0.35); color:var(--accent); }
     .open-btn { text-decoration:none; background:#0284c7; color:white; font-weight:600; font-size:13px; padding:8px 14px; border-radius:8px; }
+    .steps-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:14px; }
+    .step-card { background:var(--surface2); border:1px solid var(--border); border-radius:10px; overflow:hidden; display:flex; flex-direction:column; }
+    .step-head { padding:10px 12px; display:flex; gap:10px; align-items:flex-start; border-bottom:1px solid var(--border); }
+    .step-num { width:22px; height:22px; border-radius:999px; background:#0284c7; color:white; font-size:12px; font-weight:700; display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; }
+    .step-title { font-size:13px; font-weight:700; }
+    .shot-img { width:100%; height:auto; display:block; cursor:zoom-in; background:#fff; }
+    ${DELIVERABLE_AND_ZOOM_CSS}
     ${RELEASE_DELTA_CSS}
   </style>
 </head>
@@ -291,9 +354,11 @@ export function compileReleaseDossier(opts: {
   <div class="wrap">
     <h1>Pre-Deploy Release Verification Dossier</h1>
     <p style="color:var(--muted);">Commit <code>${escapeHtml(gitSha)}</code> · ${domainEntries.length} verified domain slices</p>
+    ${renderStepZeroHtml(stepZero, releaseSummary)}
     ${renderReleaseDeltaHtml(releaseSummary)}
     ${cards}
   </div>
+  ${ZOOM_MODAL_HTML_AND_SCRIPT}
 </body>
 </html>`,
     );

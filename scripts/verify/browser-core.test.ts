@@ -15,6 +15,7 @@ import {
   kioskBridgeScript,
   kioskPath,
   locate,
+  parsePrNumbers,
   parseStepTokens,
   tokenizeStep,
 } from "./browser-core.ts";
@@ -82,6 +83,13 @@ test("tokenizeStep and parseStepTokens handle quotes, escapes, and boolean vs va
   // Empty quoted argument stays an empty string token (e.g. clearing an input).
   assert.deepEqual(tokenizeStep('fill member Vorname ""'), ["fill", "member", "Vorname", ""]);
   assert.throws(() => tokenizeStep('click member "unclosed'), /Unclosed "/);
+
+  // Step PR number parsing (`--prs 926,927` / `#926 #927`).
+  assert.equal(parsePrNumbers(undefined), undefined);
+  assert.deepEqual(parsePrNumbers("926,927,926"), [926, 927]);
+  assert.deepEqual(parsePrNumbers("#912 #930"), [912, 930]);
+  assert.throws(() => parsePrNumbers(true), /requires one or more PR numbers/);
+  assert.throws(() => parsePrNumbers("abc"), /Invalid PR number/);
 });
 
 test("kioskPath appends ?kiosk on relative paths without duplicating or breaking hashes", () => {
@@ -496,7 +504,7 @@ test("Recorder in filmed mode encodes video.webm, per-step clips, scrolled still
 
     const longCaption =
       "1. Member taps Auf Rechnung bezahlen on a tall mobile checkout screen and inspects the two-page invoice PDF and mail preview card.";
-    await core.handle("step", ["v", longCaption], {});
+    await core.handle("step", ["v", longCaption], { prs: "926,930" });
     await core.handle("click", ["v", "Auf Rechnung bezahlen"], {});
     const stillOut = await core.handle("still", ["v", "confirmation"], { scrolled: true });
     const stillPaths = stillOut.trim().split("\n");
@@ -524,13 +532,48 @@ test("Recorder in filmed mode encodes video.webm, per-step clips, scrolled still
 
     const manifests = await core.finishRecorders();
     assert.equal(manifests.v.filmed, true);
+    assert.equal(manifests.v.webpVideo, "video.webp");
     assert.deepEqual(manifests.v.viewport, { width: 390, height: 844, mobile: true });
     assert.equal(manifests.v.steps.length, 1);
+    assert.deepEqual(manifests.v.steps[0].prs, [926, 930]);
     assert.equal(manifests.v.steps[0].stills.length, 4);
     assert.equal(manifests.v.steps[0].deliverables?.length, 1);
     assert.ok(manifests.v.steps[0].clip);
+    assert.ok(manifests.v.steps[0].webpClip);
     assert.ok(existsSync(join(dir, "video.webm")));
+    assert.ok(existsSync(join(dir, "video.webp")));
     assert.ok(existsSync(join(dir, manifests.v.steps[0].clip!)));
+    assert.ok(existsSync(join(dir, manifests.v.steps[0].webpClip!)));
+
+    // Verify our muxed Animated WebP contains >= 2 ANMF frames and renders cleanly inside Chromium <img>!
+    const webpBuf = readFileSync(join(dir, "video.webp"));
+    let anmfCount = 0;
+    for (let pos = 12; pos + 8 <= webpBuf.length; ) {
+      const cc = webpBuf.toString("ascii", pos, pos + 4);
+      const sz = webpBuf.readUInt32LE(pos + 4);
+      if (cc === "ANMF") anmfCount++;
+      pos += 8 + sz + (sz & 1);
+    }
+    assert.ok(anmfCount >= 2, `expected >= 2 animated WebP ANMF frames, got ${anmfCount}`);
+
+    const browser = await getSharedBrowser();
+    const decodePage = await browser.newPage();
+    try {
+      const webpB64 = webpBuf.toString("base64");
+      const decodedInfo = await decodePage.evaluate(async (b64) => {
+        const img = new Image();
+        img.src = `data:image/webp;base64,${b64}`;
+        await img.decode();
+        return {
+          width: img.naturalWidth,
+          height: img.naturalHeight,
+        };
+      }, webpB64);
+      assert.equal(decodedInfo.width, 720);
+      assert.ok(decodedInfo.height > 1500);
+    } finally {
+      await decodePage.close();
+    }
   } finally {
     await core.close();
     rmSync(dir, { recursive: true, force: true });

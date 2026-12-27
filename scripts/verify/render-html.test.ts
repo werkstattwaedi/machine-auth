@@ -275,7 +275,7 @@ test("compileDomainDossierHtml embeds release delta section and strictly offline
             domainJourneys: [],
           },
           uiFiles: ["web/apps/checkout/src/routes/checkout.tsx"],
-          needsExtraReleaseWalk: true,
+          needsReleaseWalk: true,
         },
       ],
     };
@@ -294,7 +294,7 @@ test("compileDomainDossierHtml embeds release delta section and strictly offline
     assert.match(html, /href="https:\/\/github\.com\/werkstattwaedi\/machine-auth\/pull\/931"/);
     assert.match(html, /#931 Show in-flight authorized Wallee return/);
     assert.match(html, /Signed-in member on phone/);
-    assert.match(html, /Extra release walk/);
+    assert.match(html, /Walk in Step 0/);
     assert.equal(/\bonclick=/i.test(html), false);
     assert.match(html, /data-tab="BIL-J1"/);
     assert.doesNotMatch(html, /<link\b[^>]*rel=["']?stylesheet/i);

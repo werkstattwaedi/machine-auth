@@ -20,8 +20,8 @@ Deploy: <fill in>
 <!-- Required when this PR changes what people see (web UI, kiosk renderer,
      PDFs, or email-contract.ts); otherwise replace the whole section with:
        Walkthrough: none — <why nothing looks different>
-     Write prose intent, never selectors: /verify-dossiers walks uncovered
-     flows from these words at release time. See .agents/skills/walkthrough/SKILL.md. -->
+     Write prose intent, never selectors: /verify-dossiers walks all release UI
+     changes together in Step 0 from these words at release time. See .agents/skills/walkthrough/SKILL.md. -->
 
 **Who:** <the person and their device>
 **Setup:** <what is already there>

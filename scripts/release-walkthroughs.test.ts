@@ -73,8 +73,53 @@ test("inRange filters strictly by commit membership, orders oldest-first, and ha
   assert.deepEqual(inRange(prs, [""]), []);
 });
 
-test("buildReleaseSummary classifies domain-covered walkthroughs, extra release walks, missing walkthroughs, and none PRs", () => {
-  const prCovered = makePr({
+test("a PR that names BIL-J4 still has needsReleaseWalk: true and must be walked in Step 0", () => {
+  const prNamingBilJ4 = makePr({
+    number: 912,
+    title: "Payment approved while money is still on its way",
+    mergeCommit: { oid: "sha-912" },
+    files: [{ path: "web/apps/checkout/src/routes/pay.tsx" }],
+    body: `## Walkthrough
+
+**Who:** signed-in member on their mobile phone.
+**Setup:** open visit paid online in AUTHORIZED state before capture completes.
+
+1. They pay online and return while capture is still pending.
+2. They see that payment is approved and the receipt will arrive once settled.
+
+**Domain journeys:** BIL-J4
+
+![shot](https://raw.githubusercontent.com/werkstattwaedi/machine-auth/workqueue-media/912/a.png)
+`,
+  });
+
+  const summary = buildReleaseSummary(
+    [prNamingBilJ4],
+    ["sha-912"],
+    "deploy/prod/firebase/2026-12-20",
+  );
+
+  assert.equal(summary.entries.length, 1);
+  assert.equal(summary.entries[0].number, 912);
+  assert.equal(summary.entries[0].needsReleaseWalk, true);
+  assert.deepEqual(
+    summary.entries[0].walkthrough?.kind === "section"
+      ? summary.entries[0].walkthrough.domainJourneys
+      : [],
+    ["BIL-J4"],
+  );
+
+  const md = report(summary);
+  assert.match(md, /1 UI PR\(s\) to walk in Step 0/);
+  assert.match(
+    md,
+    /### \[#912\]\(.*\/912\) Payment approved while money is still on its way — \*\*walk in Step 0\*\* \(charter context: `BIL-J4`\)/,
+  );
+  assert.doesNotMatch(md, /covered by domain journeys/);
+});
+
+test("buildReleaseSummary flags section walkthroughs and missing-walkthrough UI PRs for Step 0 while excluding Walkthrough: none", () => {
+  const prWithJourney = makePr({
     number: 101,
     title: "Show pending online capture state",
     mergeCommit: { oid: "sha-101" },
@@ -92,7 +137,7 @@ test("buildReleaseSummary classifies domain-covered walkthroughs, extra release 
 `,
   });
 
-  const prExtraFlow = makePr({
+  const prWithoutJourney = makePr({
     number: 102,
     title: "Add kiosk idle screensaver",
     mergeCommit: { oid: "sha-102" },
@@ -138,7 +183,7 @@ test("buildReleaseSummary classifies domain-covered walkthroughs, extra release 
   });
 
   const summary = buildReleaseSummary(
-    [prBackendOnly, prNone, prMissingWalkthrough, prExtraFlow, prCovered],
+    [prBackendOnly, prNone, prMissingWalkthrough, prWithoutJourney, prWithJourney],
     ["sha-101", "sha-102", "rebase-child-1", "sha-103", "sha-104", "sha-105"],
     "deploy/prod/firebase/2026-12-20",
   );
@@ -149,7 +194,7 @@ test("buildReleaseSummary classifies domain-covered walkthroughs, extra release 
     [101, 102, 103, 104],
   );
 
-  assert.equal(summary.entries[0].needsExtraReleaseWalk, false);
+  assert.equal(summary.entries[0].needsReleaseWalk, true);
   assert.deepEqual(
     summary.entries[0].walkthrough?.kind === "section"
       ? summary.entries[0].walkthrough.domainJourneys
@@ -157,28 +202,38 @@ test("buildReleaseSummary classifies domain-covered walkthroughs, extra release 
     ["BIL-J4"],
   );
 
-  assert.equal(summary.entries[1].needsExtraReleaseWalk, true);
+  assert.equal(summary.entries[1].needsReleaseWalk, true);
   // Test file excluded from uiFiles
   assert.deepEqual(summary.entries[1].uiFiles, ["checkout-kiosk/renderer/App.tsx"]);
 
   assert.equal(summary.entries[2].walkthrough, undefined);
   assert.deepEqual(summary.entries[2].uiFiles, ["shared/src/email-contract.ts"]);
-  assert.equal(summary.entries[2].needsExtraReleaseWalk, false);
+  assert.equal(summary.entries[2].needsReleaseWalk, true);
 
   assert.deepEqual(summary.entries[3].walkthrough, {
     kind: "none",
     reason: "identical DOM and styles",
   });
+  assert.equal(summary.entries[3].needsReleaseWalk, false);
 
   const md = report(summary);
   assert.match(md, /# Changes on the screens since deploy\/prod\/firebase\/2026-12-20/);
-  assert.match(md, /2 UI PR\(s\) with walkthroughs \(1 needing an explicit extra release flow\)/);
-  assert.match(md, /### \[#101\]\(.*\/101\) Show pending online capture state — covered by domain journeys: `BIL-J4`/);
   assert.match(
     md,
-    /### \[#102\]\(.*\/102\) Add kiosk idle screensaver — \*\*\[extra release flow — walk explicitly in \/verify-dossiers\]\*\*/,
+    /3 UI PR\(s\) to walk in Step 0 \(2 with walkthroughs, 1 missing a walkthrough\), 1 `Walkthrough: none` PR\(s\)\./,
   );
-  assert.match(md, /## UI PRs missing a walkthrough\n\n- \[#103\]\(.*\/103\) Hotfix mail subject variable \(shared\/src\/email-contract\.ts\)/);
+  assert.match(
+    md,
+    /### \[#101\]\(.*\/101\) Show pending online capture state — \*\*walk in Step 0\*\* \(charter context: `BIL-J4`\)/,
+  );
+  assert.match(
+    md,
+    /### \[#102\]\(.*\/102\) Add kiosk idle screensaver — \*\*walk in Step 0\*\* \(domain journeys: none\)/,
+  );
+  assert.match(
+    md,
+    /## UI PRs missing a walkthrough \(include in Step 0 if user-visible\)\n\n- \[#103\]\(.*\/103\) Hotfix mail subject variable \(shared\/src\/email-contract\.ts\)/,
+  );
   assert.match(md, /## `Walkthrough: none` PRs\n\n- \[#104\]\(.*\/104\) Extract Tailwind button helper: identical DOM and styles/);
   assert.doesNotMatch(md, /Tune Firestore batch chunk size/);
 });

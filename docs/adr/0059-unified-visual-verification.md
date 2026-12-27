@@ -20,13 +20,13 @@ Agents author most changes in this repository, and a human decides whether the r
    - **Human & agent visual/full-seam judgment:** PR walkthroughs (`walkthrough` skill), `/workqueue`, `/design-session`, pre-deploy `/verify-dossiers`, and post-deploy `/smoke-staging` share **one interactive browser and seam driver** (`scripts/verify/`, sharing `scripts/verify/browser-core.ts` with `machine-auth-operations/smoke/agent/driver.ts`) driven directly by agents from prose intent—zero un-gated selector suites to rot.
 
 2. **Offscreen freeze-between-commands `Recorder` and full-seam deliverables:**
-   - `scripts/verify/recorder.ts` composites clean PNG stills, tap rings, captions, and speed badges on an offscreen `<canvas>` and encodes VP9 `.webm` step clips + full videos.
+   - `scripts/verify/recorder.ts` composites clean PNG stills, tap rings, captions, and speed badges on an offscreen `<canvas>` and encodes both VP9 `.webm` and RFC 9649 animated `.webp` step clips + full videos.
    - Whenever the `npm run verify` HTTP daemon is idle between CLI calls while the driving agent thinks, the timeline freezes (`speed = Infinity`), automatically cutting 100% of LLM pauses out of recorded videos.
    - `verify seam bill <billId>` pulls the real generated PDF from the Storage emulator, renders **all pages** (`-p1.png`, `-p2.png`, …) to PNG, and renders the `EMAIL_CONTRACT` transactional email preview card alongside UI stills.
    - Each daemon session acquires an isolated `PORT_BLOCK` (`scripts/port-block.ts`) with dynamic per-block Vite ports and temporary detached worktrees for `--ref <git-ref>` `before` recordings, mutating zero tracked files.
 
 3. **PR `## Walkthrough` contract gated by `walkthrough.yml`:**
-   - Every PR touching web UI (`web/apps/*/src/**`, `web/modules/**`), `checkout-kiosk/renderer/**`, PDF builders (`functions/src/**/*_pdf.ts`), or `shared/src/email-contract.ts` must carry either `Walkthrough: none — <why>` or a `## Walkthrough` section containing `**Who:**`, numbered prose steps, `**Domain journeys:** <IDs or none>`, and published media (`workqueue-media` via `npm run verify:publish` / `scripts/wq-media.ts`, or GitHub attachments) or `**Not recorded:** <why>`.
+   - Every PR touching web UI (`web/apps/*/src/**`, `web/modules/**`), `checkout-kiosk/renderer/**`, PDF builders (`functions/src/**/*_pdf.ts`), or `shared/src/email-contract.ts` must carry either `Walkthrough: none — <why>` or a `## Walkthrough` section containing `**Who:**`, numbered prose steps, `**Domain journeys:** <IDs or none>`, and published media (`npm run verify:publish` / `scripts/wq-media.ts`: uploading via `gh --attach` to GitHub `user-attachments` for native inline `<video>` players on desktop and mobile when user OAuth is active, or falling back to `workqueue-media` with inline animated `.webp` under GitHub App installation tokens) or `**Not recorded:** <why>`.
    - `.github/workflows/walkthrough.yml` runs `node scripts/check-walkthrough.ts` (Node 24 native type-stripping, zero `npm install` in CI). Prose stays in the PR; temporary `.verify/` artifacts are discarded after publishing.
 
 4. **One unified black-box `visual-reviewer` subagent:**
@@ -34,18 +34,17 @@ Agents author most changes in this repository, and a human decides whether the r
    - It opens 100% of captured UI stills, multi-page PDF PNGs (`-p2.png`), and `EMAIL_CONTRACT` mail cards, tags every finding with `isNew`, and blocks (`NOT OK`) only on `isNew` `[blocker]` or `[major]` defects.
    - Used across interactive PR walkthroughs, `/workqueue` Phase 4c (whenever a workqueue PR includes UI captures), and pre-deploy `/verify-dossiers`, with the same rubric mirrored in `/smoke-staging`.
 
-5. **Agentic pre-deploy `/verify-dossiers`:**
-   - Runs `npm run walkthrough:release` (`scripts/release-walkthroughs.ts`) to extract all UI PR walkthroughs merged since the target environment's last deploy tag and flag flows not already covered by `docs/domains/*.md` (`needsExtraReleaseWalk`), plus headless `fast-check` domain invariants.
-   - Spawns **1 parallel driver subagent per domain** (`DOSSIER_DOMAINS` in `scripts/dossier/registry.ts`) to walk every prose journey in `docs/domains/<domainId>.md` plus uncovered release PR flows via `npm run verify`.
-   - Spawns **1 parallel fresh-eyes `visual-reviewer` subagent per domain** to audit 100% of screens, PDF pages, and mail cards and write `.dossier/<domainId>/verdict.json`.
-   - Compiles offline-safe `.dossier/release-dossier.html` (embedding the release PR delta, domain journeys, PDFs, mail cards, and reviewer verdicts) and writes `.dossier/verified-head.json`, which `scripts/deploy/deploy-preflight.ts` checks as a pre-deploy preflight check/advisory.
+5. **Agentic pre-deploy `/verify-dossiers` (Step 0 combined release walkthrough + domain journeys):**
+   - **Step 0 — Combined release walkthrough at `HEAD`:** Runs `npm run walkthrough:release` (`scripts/release-walkthroughs.ts`) to list every UI PR merged since the target environment's last deploy tag (`needsReleaseWalk` — naming a domain journey such as `BIL-J4` provides charter context and does *not* exempt a PR from being walked), plans 1–3 combined flows showing all user-visible changes of the release together as they exist now at `HEAD` (omitting superseded states and including user-visible UI PRs missing a walkthrough), records them into `.dossier/changes/` with `--prs` per step, and has a fresh `visual-reviewer` audit `.dossier/changes/` (grading problems already live before this release as `isNew: false` remarks rather than blockers).
+   - **Headless invariants + parallel domain journeys:** Runs headless `fast-check` domain invariants, spawns **1 parallel driver subagent per domain** (`DOSSIER_DOMAINS` in `scripts/dossier/registry.ts`) to walk every prose journey in `docs/domains/<domainId>.md` via `npm run verify`, and spawns **1 parallel fresh-eyes `visual-reviewer` subagent per domain** to audit 100% of screens, PDF pages, and mail cards and write `.dossier/<domainId>/verdict.json`.
+   - Compiles offline-safe `.dossier/release-dossier.html` (**placing Step 0 first**, followed by the release PR delta, domain journeys, PDFs, mail cards, and reviewer verdicts) and writes `.dossier/verified-head.json`, which `scripts/deploy/deploy-preflight.ts` checks as a pre-deploy preflight check/advisory.
 
 ## Consequences
 
 **Pros:**
 - Eliminates un-gated `*.dossier.ts`, `*.capture.ts`, and `*.walkthrough.ts` selector scripts that break across UI evolutions; prose intent in `docs/domains/*.md` and PR `## Walkthrough` sections survives redesigns naturally.
 - `before` and `after` flows are walked independently from prose intent against `--ref` and `HEAD`, so flow changes never require dual-version selector hacks.
-- Reviewers can inspect any UI, PDF, or email change in under a minute from a phone via `workqueue-media` visuals and offline HTML dossiers, backed by a fresh-eyes black-box multimodal audit before merge and before deploy.
+- Reviewers can inspect any UI, PDF, or email change in under a minute from a phone via GitHub `user-attachments` / `workqueue-media` visuals and offline HTML dossiers, backed by a fresh-eyes black-box multimodal audit before merge and before deploy.
 - One shared browser core (`scripts/verify/browser-core.ts`) powers both local emulator verification (`npm run verify`) and live post-deploy staging smoke (`npm run agent` in `machine-auth-operations`).
 
 **Cons:**

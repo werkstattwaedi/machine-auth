@@ -130,7 +130,9 @@ emulator to 4510+offset. These are deliberately not firebase's defaults
 (4400/4500): ci-1's logging port would then be 14500, the default port
 of xpra, whose `xpra-server.socket` listens there wherever xpra is
 installed and makes every ci-1 run fail with "Logging Emulator, port
-taken".
+taken". The Eventarc (4610), Cloud Tasks (4710) and Firestore websocket
+(4810) ports are pinned the same way: two runs starting in the same second
+used to take the same defaults, and one of them failed.
 
 Block list is in [`scripts/port-blocks.json`](../scripts/port-blocks.json) —
 add more blocks there if you need higher concurrency.
@@ -144,13 +146,16 @@ When a block is acquired, the wrapped command sees these env vars:
 | `PORT_BLOCK` | `ci-1` | Logging, debugging |
 | `PORT_OFFSET` | `10000` | Anything that needs the raw offset |
 | `FIREBASE_E2E_CONFIG` | `firebase.runtime.ci-1.json` | `scripts/emulator-exec.sh`, `functions/test:integration` |
-| `EMULATOR_KILL_PORTS` | `14410,14510,15101,18180,19199` | `scripts/emulator-exec.sh` |
+| `EMULATOR_KILL_PORTS` | `14410,14510,14610,14710,14810,15101,15150,18180,19199,19299` | `scripts/emulator-exec.sh` |
 | `EMULATOR_AUTH_PORT` | `19199` | Functions / scripts |
 | `EMULATOR_FIRESTORE_PORT` | `18180` | Functions / scripts |
 | `EMULATOR_FUNCTIONS_PORT` | `15101` | Functions / scripts |
+| `EMULATOR_STORAGE_PORT` | `19299` | Functions / scripts |
+| `EMULATOR_HOSTING_PORT` | `15150` | MCP app / functions (ADR-0055) |
 | `VITE_EMULATOR_AUTH_PORT` | `19199` | `web/modules/lib/firebase.ts` |
 | `VITE_EMULATOR_FIRESTORE_PORT` | `18180` | `web/modules/lib/firebase.ts` |
 | `VITE_EMULATOR_FUNCTIONS_PORT` | `15101` | `web/modules/lib/firebase.ts` |
+| `VITE_EMULATOR_STORAGE_PORT` | `19299` | `web/modules/lib/firebase.ts` |
 
 The runtime Firebase config (`firebase.runtime.<block>.json`) is removed
 when the broker exits.

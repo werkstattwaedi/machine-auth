@@ -135,6 +135,35 @@ export function tokenizeStep(line: string): string[] {
   return tokens;
 }
 
+export function parsePrNumbers(raw: string | boolean | undefined): number[] | undefined {
+  if (raw === undefined || raw === false) return undefined;
+  if (raw === true) {
+    throw new Error("step --prs requires one or more PR numbers (e.g. `--prs 926,927`)");
+  }
+  const nums = [
+    ...new Set(
+      raw
+        .split(/[\s,]+/)
+        .map((tok) => tok.replace(/^#/, "").trim())
+        .filter(Boolean)
+        .map((tok) => {
+          if (!/^\d+$/.test(tok)) {
+            throw new Error(`Invalid PR number "${tok}" in --prs "${raw}"`);
+          }
+          const n = Number(tok);
+          if (!Number.isSafeInteger(n) || n <= 0) {
+            throw new Error(`Invalid PR number "${tok}" in --prs "${raw}"`);
+          }
+          return n;
+        }),
+    ),
+  ];
+  if (nums.length === 0) {
+    throw new Error("step --prs requires one or more PR numbers (e.g. `--prs 926,927`)");
+  }
+  return nums;
+}
+
 export function parseStepTokens(tokens: string[]): {
   cmd: string;
   args: string[];
@@ -535,9 +564,11 @@ export function createBrowserCore(opts: BrowserCoreOptions): BrowserCore {
       .filter((m): m is RecordedRunManifest => m !== undefined);
     if (ordered.length === 0) return;
     const primary = ordered.find((m) => m.steps.length > 0) ?? ordered[0];
+    const webpVideo = ordered.find((m) => m.webpVideo)?.webpVideo;
     const unified: RecordedRunManifest = {
       viewport: primary.viewport,
       filmed: ordered.some((m) => m.filmed),
+      ...(webpVideo ? { webpVideo } : {}),
       steps: ordered.flatMap((m) => m.steps).sort((a, b) => a.index - b.index),
     };
     writeFileSync(join(opts.outDir, "steps.json"), JSON.stringify(unified, null, 2) + "\n");
@@ -921,12 +952,16 @@ export function createBrowserCore(opts: BrowserCoreOptions): BrowserCore {
         const s = session(args[0]);
         const caption = args.slice(1).join(" ").trim();
         if (!caption) {
-          throw new Error('step: pass a caption (`step <session> "<caption>"`)');
+          throw new Error('step: pass a caption (`step <session> "<caption>" [--prs 926,927]`)');
         }
+        const prs = parsePrNumbers(flags.prs);
         const rec = await ensureRecorder(s);
-        const recorded = rec.startStep(caption);
+        const recorded = rec.startStep(caption, { prs });
         await opts.onStep?.(s, recorded);
-        return `step ${recorded.index}: ${recorded.caption}`;
+        const prSuffix = recorded.prs?.length
+          ? ` (${recorded.prs.map((n) => `#${n}`).join(", ")})`
+          : "";
+        return `step ${recorded.index}: ${recorded.caption}${prSuffix}`;
       }
 
       case "still": {
@@ -972,12 +1007,15 @@ export function createBrowserCore(opts: BrowserCoreOptions): BrowserCore {
         bySession[sessionName] = {
           viewport: m.viewport,
           filmed: m.filmed,
+          ...(m.webpVideo ? { webpVideo: m.webpVideo } : {}),
           steps: [...m.steps],
         };
       } else {
+        const mergedWebp = prev.webpVideo ?? m.webpVideo;
         bySession[sessionName] = {
           viewport: m.viewport,
           filmed: prev.filmed || m.filmed,
+          ...(mergedWebp ? { webpVideo: mergedWebp } : {}),
           steps: [...prev.steps, ...m.steps].sort((a, b) => a.index - b.index),
         };
       }

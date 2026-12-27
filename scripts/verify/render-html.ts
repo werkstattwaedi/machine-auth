@@ -21,7 +21,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import type {
   DossierBillArtifact,
   DossierDomainVerdict,
@@ -41,37 +41,67 @@ export function escapeHtml(s: string): string {
     .replace(/'/g, "&#39;");
 }
 
+function normalizePrsField(rawPrs: unknown): number[] | undefined {
+  if (!Array.isArray(rawPrs)) return undefined;
+  const nums = [
+    ...new Set(
+      rawPrs
+        .map((v) => Number(v))
+        .filter((n) => Number.isSafeInteger(n) && n > 0),
+    ),
+  ];
+  return nums.length > 0 ? nums : undefined;
+}
+
 /** Normalize either a `RecordedRunManifest` or a legacy `RecordedStep[]` array. */
 export function normalizeRunManifest(raw: unknown): RecordedRunManifest {
   if (Array.isArray(raw)) {
-    const steps: RecordedStep[] = raw.map((item, idx) => ({
-      index: typeof item?.index === "number" ? item.index : idx + 1,
-      caption: String(item?.caption ?? `Step ${idx + 1}`),
-      ...(item?.clip ? { clip: String(item.clip) } : {}),
-      stills: Array.isArray(item?.stills) ? item.stills.map(String) : [],
-      ...(Array.isArray(item?.deliverables) ? { deliverables: item.deliverables } : {}),
-    }));
-    const filmed = steps.some((s) => Boolean(s.clip));
+    const steps: RecordedStep[] = raw.map((item, idx) => {
+      const prs = normalizePrsField(item?.prs);
+      return {
+        index: typeof item?.index === "number" ? item.index : idx + 1,
+        caption: String(item?.caption ?? `Step ${idx + 1}`),
+        ...(item?.clip ? { clip: String(item.clip) } : {}),
+        ...(item?.webpClip ? { webpClip: String(item.webpClip) } : {}),
+        ...(prs ? { prs } : {}),
+        stills: Array.isArray(item?.stills) ? item.stills.map(String) : [],
+        ...(Array.isArray(item?.deliverables) ? { deliverables: item.deliverables } : {}),
+      };
+    });
+    const filmed = steps.some((s) => Boolean(s.clip || s.webpClip));
     const defaultViewport: ViewportMeta = { width: 1280, height: 800, mobile: false };
     return { viewport: defaultViewport, filmed, steps };
   }
   const obj = (raw ?? {}) as Partial<RecordedRunManifest>;
   const steps: RecordedStep[] = Array.isArray(obj.steps)
-    ? obj.steps.map((item, idx) => ({
-        index: typeof item?.index === "number" ? item.index : idx + 1,
-        caption: String(item?.caption ?? `Step ${idx + 1}`),
-        ...(item?.clip ? { clip: String(item.clip) } : {}),
-        stills: Array.isArray(item?.stills) ? item.stills.map(String) : [],
-        ...(Array.isArray(item?.deliverables) ? { deliverables: item.deliverables } : {}),
-      }))
+    ? obj.steps.map((item, idx) => {
+        const prs = normalizePrsField(item?.prs);
+        return {
+          index: typeof item?.index === "number" ? item.index : idx + 1,
+          caption: String(item?.caption ?? `Step ${idx + 1}`),
+          ...(item?.clip ? { clip: String(item.clip) } : {}),
+          ...(item?.webpClip ? { webpClip: String(item.webpClip) } : {}),
+          ...(prs ? { prs } : {}),
+          stills: Array.isArray(item?.stills) ? item.stills.map(String) : [],
+          ...(Array.isArray(item?.deliverables) ? { deliverables: item.deliverables } : {}),
+        };
+      })
     : [];
   const viewport: ViewportMeta = {
     width: Number(obj.viewport?.width ?? 1280),
     height: Number(obj.viewport?.height ?? 800),
     mobile: Boolean(obj.viewport?.mobile ?? (Number(obj.viewport?.width ?? 1280) < 600)),
   };
-  const filmed = typeof obj.filmed === "boolean" ? obj.filmed : steps.some((s) => Boolean(s.clip));
-  return { viewport, filmed, steps };
+  const filmed =
+    typeof obj.filmed === "boolean"
+      ? obj.filmed
+      : steps.some((s) => Boolean(s.clip || s.webpClip));
+  return {
+    viewport,
+    filmed,
+    ...(obj.webpVideo ? { webpVideo: String(obj.webpVideo) } : {}),
+    steps,
+  };
 }
 
 /** Pair steps between `before` and `after` by caption while preserving relative order. */
@@ -323,7 +353,16 @@ export function buildWalkthroughHtml(opts: {
             : "";
         return `<figure>${label(v)}${clipHtml}${stillsHtml}${delivsHtml}</figure>`;
       });
-      return `<div class="step"><h3>${escapeHtml(row.caption)}</h3><div class="${gridClass}">${cells.join("")}</div></div>`;
+      const stepPrs = [
+        ...new Set([...(row.after?.prs ?? []), ...(row.before?.prs ?? [])]),
+      ];
+      const prsHtml =
+        stepPrs.length > 0
+          ? ` <span style="font-family:ui-monospace,monospace;font-size:13px;font-weight:600;opacity:0.8;">(${stepPrs
+              .map((n) => `#${n}`)
+              .join(", ")})</span>`
+          : "";
+      return `<div class="step"><h3>${escapeHtml(row.caption)}${prsHtml}</h3><div class="${gridClass}">${cells.join("")}</div></div>`;
     })
     .join("\n");
 
@@ -405,19 +444,33 @@ function copyRunMedia(srcVersionDir: string, dstVersionDir: string, manifest: Re
   if (manifest.filmed && existsSync(join(srcVersionDir, "video.webm"))) {
     cpSync(join(srcVersionDir, "video.webm"), join(dstVersionDir, "video.webm"));
   }
+  if (manifest.filmed && existsSync(join(srcVersionDir, "video.webp"))) {
+    cpSync(join(srcVersionDir, "video.webp"), join(dstVersionDir, "video.webp"));
+  }
   // Copy any explicitly referenced relative files outside standard subdirs.
   const refs = new Set<string>();
+  if (manifest.webpVideo) refs.add(manifest.webpVideo);
   for (const step of manifest.steps) {
     if (step.clip) refs.add(step.clip);
+    if (step.webpClip) refs.add(step.webpClip);
     for (const st of step.stills) refs.add(st);
     for (const d of step.deliverables ?? []) {
       for (const pf of d.pdfPageFiles) refs.add(pf);
       if (d.mail?.imageFile) refs.add(d.mail.imageFile);
     }
   }
+  const srcRoot = resolve(srcVersionDir);
+  const dstRoot = resolve(dstVersionDir);
   for (const rel of refs) {
-    const srcFile = join(srcVersionDir, rel);
-    const dstFile = join(dstVersionDir, rel);
+    const srcFile = resolve(srcRoot, rel);
+    if (!srcFile.startsWith(srcRoot + sep)) {
+      throw new Error(`Refusing path traversal outside run media directory: "${rel}"`);
+    }
+    const cleanRel = relative(srcRoot, srcFile);
+    const dstFile = resolve(dstRoot, cleanRel);
+    if (!dstFile.startsWith(dstRoot + sep)) {
+      throw new Error(`Refusing destination path traversal: "${rel}"`);
+    }
     if (existsSync(srcFile) && !existsSync(dstFile)) {
       mkdirSync(dirname(dstFile), { recursive: true });
       cpSync(srcFile, dstFile);
@@ -481,6 +534,143 @@ function toDataUri(dir: string, relFile: string, mime = "image/png"): string {
   return `data:${mime};base64,${b64}`;
 }
 
+export interface StepZeroRecording {
+  changesDir: string;
+  mediaDir: string;
+  manifest: RecordedRunManifest;
+  verdict: DossierDomainVerdict | null;
+  prs: number[];
+  pngFiles: string[];
+}
+
+export function loadStepZeroRecording(dossierRootDir: string): StepZeroRecording | null {
+  const changesDir = join(dossierRootDir, "changes");
+  if (!existsSync(changesDir)) return null;
+
+  const afterStepsPath = join(changesDir, "after", "steps.json");
+  const rootStepsPath = join(changesDir, "steps.json");
+  let mediaDir: string;
+  let stepsPath: string;
+  if (existsSync(afterStepsPath)) {
+    mediaDir = join(changesDir, "after");
+    stepsPath = afterStepsPath;
+  } else if (existsSync(rootStepsPath)) {
+    mediaDir = changesDir;
+    stepsPath = rootStepsPath;
+  } else {
+    return null;
+  }
+
+  const manifest = normalizeRunManifest(JSON.parse(readFileSync(stepsPath, "utf-8")));
+  const verdictPath = existsSync(join(changesDir, "verdict.json"))
+    ? join(changesDir, "verdict.json")
+    : join(mediaDir, "verdict.json");
+  const verdict: DossierDomainVerdict | null = existsSync(verdictPath)
+    ? (JSON.parse(readFileSync(verdictPath, "utf-8")) as DossierDomainVerdict)
+    : null;
+
+  const prSet = new Set<number>();
+  const pngSet = new Set<string>();
+  const relPrefix = mediaDir === changesDir ? "changes" : "changes/after";
+  for (const step of manifest.steps) {
+    for (const pr of step.prs ?? []) prSet.add(pr);
+    for (const st of step.stills) pngSet.add(`${relPrefix}/${st}`);
+    for (const d of step.deliverables ?? []) {
+      for (const pf of d.pdfPageFiles) pngSet.add(`${relPrefix}/${pf}`);
+      if (d.mail?.imageFile) pngSet.add(`${relPrefix}/${d.mail.imageFile}`);
+    }
+  }
+
+  return {
+    changesDir,
+    mediaDir,
+    manifest,
+    verdict,
+    prs: [...prSet].sort((a, b) => a - b),
+    pngFiles: [...pngSet],
+  };
+}
+
+export function renderStepZeroHtml(
+  stepZero?: StepZeroRecording | null,
+  releaseSummary?: ReleaseWalkthroughSummary | null,
+): string {
+  if (!stepZero || stepZero.manifest.steps.length === 0) return "";
+  const urlByPr = new Map<number, string>();
+  for (const e of releaseSummary?.entries ?? []) {
+    if (e.url) urlByPr.set(e.number, e.url);
+  }
+  const renderPrPill = (pr: number) => {
+    const href =
+      urlByPr.get(pr) ?? `https://github.com/werkstattwaedi/machine-auth/pull/${pr}`;
+    return `<a href="${escapeHtml(href)}" class="inv-pill" style="text-decoration:none;">#${pr}</a>`;
+  };
+
+  const videoUri =
+    stepZero.manifest.filmed && existsSync(join(stepZero.mediaDir, "video.webm"))
+      ? toDataUri(stepZero.mediaDir, "video.webm", "video/webm")
+      : "";
+  const videoBlock = videoUri
+    ? `<div style="margin:12px 0 16px;"><video src="${videoUri}" controls muted playsinline style="max-width:860px;width:100%;border-radius:10px;border:1px solid var(--border);"></video></div>`
+    : "";
+
+  const stepsHtml = stepZero.manifest.steps
+    .map((s) => {
+      const prBadges =
+        s.prs && s.prs.length > 0
+          ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;">${s.prs
+              .map(renderPrPill)
+              .join("")}</div>`
+          : "";
+      const stillsHtml = s.stills
+        .map((st) => {
+          const uri = toDataUri(stepZero.mediaDir, st);
+          if (!uri) return "";
+          return `<img src="${uri}" alt="${escapeHtml(s.caption)}" class="shot-img" data-zoom-src="${escapeHtml(uri)}" data-zoom-caption="${escapeHtml(`Step 0 · ${s.caption}`)}" />`;
+        })
+        .join("\n");
+      const delivsHtml =
+        s.deliverables && s.deliverables.length > 0
+          ? `<div class="deliv-stack" style="padding:10px 12px;">${s.deliverables
+              .map((d) =>
+                renderDeliverableBlockHtml(d, (rel) => toDataUri(stepZero.mediaDir, rel)),
+              )
+              .join("\n")}</div>`
+          : "";
+      return `
+      <div class="step-card">
+        <div class="step-head">
+          <span class="step-num">${s.index}</span>
+          <div>
+            <div class="step-title">${escapeHtml(s.caption)}</div>
+            ${prBadges}
+          </div>
+        </div>
+        ${stillsHtml}
+        ${delivsHtml}
+      </div>`;
+    })
+    .join("\n");
+
+  const coveredPrSummary =
+    stepZero.prs.length > 0
+      ? ` · PRs shown: ${stepZero.prs.map((n) => `#${n}`).join(", ")}`
+      : "";
+
+  return `
+  <section class="rel-section step0-section">
+    <div class="rel-head">
+      <div>
+        <h2 style="margin:0;font-size:17px;">Step 0 — What Changed on the Screens in This Release</h2>
+        <div style="font-size:12px;color:var(--muted);margin-top:2px;">Combined walkthrough recorded at <code>HEAD</code> (${stepZero.manifest.steps.length} step${stepZero.manifest.steps.length === 1 ? "" : "s"}${escapeHtml(coveredPrSummary)})</div>
+      </div>
+    </div>
+    ${renderVerdictBannerHtml(stepZero.verdict, { heading: "Step 0 · Combined Release Walkthrough Verdict" })}
+    ${videoBlock}
+    <div class="steps-grid">${stepsHtml}</div>
+  </section>`;
+}
+
 export function renderReleaseDeltaHtml(summary?: ReleaseWalkthroughSummary | null): string {
   if (!summary) return "";
   const itemsHtml =
@@ -492,14 +682,14 @@ export function renderReleaseDeltaHtml(summary?: ReleaseWalkthroughSummary | nul
               ? `<a href="${escapeHtml(e.url)}" class="rel-pr-link">#${e.number} ${escapeHtml(e.title)}</a>`
               : `<span class="rel-pr-link">#${e.number} ${escapeHtml(e.title)}</span>`;
 
-            const extraBadge = e.needsExtraReleaseWalk
-              ? `<span class="rel-badge rel-extra">Extra release walk</span>`
+            const walkBadge = e.needsReleaseWalk
+              ? `<span class="rel-badge rel-extra">Walk in Step 0</span>`
               : "";
 
             let bodyHtml = "";
             let tagsHtml = "";
             if (!e.walkthrough) {
-              tagsHtml = `<span class="rel-badge rel-missing">No walkthrough section</span>`;
+              tagsHtml = `<span class="rel-badge rel-missing">No walkthrough section</span>${walkBadge}`;
               if (e.uiFiles.length > 0) {
                 bodyHtml = `<div class="rel-meta">Touched UI files: <code>${escapeHtml(e.uiFiles.slice(0, 6).join(", "))}${e.uiFiles.length > 6 ? ", …" : ""}</code></div>`;
               }
@@ -513,7 +703,7 @@ export function renderReleaseDeltaHtml(summary?: ReleaseWalkthroughSummary | nul
                       .map((jid) => `<span class="inv-pill">${escapeHtml(jid)}</span>`)
                       .join("")
                   : `<span class="rel-badge rel-none">Domain journeys: none</span>`;
-              tagsHtml = `${journeys}${extraBadge}`;
+              tagsHtml = `${journeys}${walkBadge}`;
               const whoLine = e.walkthrough.who
                 ? `<div class="rel-who"><strong>Who:</strong> ${escapeHtml(e.walkthrough.who)}${e.walkthrough.setup ? ` · <strong>Setup:</strong> ${escapeHtml(e.walkthrough.setup)}` : ""}</div>`
                 : "";
@@ -567,6 +757,68 @@ export function loadDomainJourneys(domainDir: string): DossierJourneyRecord[] {
   return [...byId.values()];
 }
 
+export const DELIVERABLE_AND_ZOOM_CSS = `
+.deliv-stack { display: flex; flex-direction: column; gap: 16px; }
+.deliv-block { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+.deliv-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--border); margin-bottom: 14px; }
+.deliv-label { font-weight: 700; font-size: 14px; margin-right: 8px; }
+.doc-ref { font-family: ui-monospace, monospace; font-size: 13px; padding: 2px 8px; border-radius: 5px; background: var(--surface2); border: 1px solid var(--border); }
+.ledger-pills { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; }
+.lp { padding: 3px 8px; border-radius: 6px; background: var(--surface2); border: 1px solid var(--border); color: var(--muted); }
+.lp strong { color: var(--text); }
+.lp-paid { border-color: rgba(34,197,94,0.45); color: #86efac; background: rgba(34,197,94,0.12); font-weight: 700; }
+.lp-open { border-color: rgba(245,158,11,0.45); color: #fcd34d; background: rgba(245,158,11,0.12); font-weight: 700; }
+.deliv-grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 16px; align-items: start; }
+@media (max-width: 960px) { .deliv-grid { grid-template-columns: 1fr; } }
+.pdf-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.pdf-page-wrap { background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
+.pdf-page-label { font-size: 11px; color: var(--muted); margin-bottom: 6px; font-weight: 600; }
+.pdf-img { width: 100%; height: auto; display: block; border-radius: 4px; cursor: zoom-in; background: white; }
+.mail-box { background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; font-size: 12.5px; }
+.muted-mail { color: var(--muted); font-style: italic; }
+.mail-badge { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--accent); font-weight: 700; margin-bottom: 4px; }
+.mail-subject { font-size: 14px; font-weight: 700; margin-bottom: 10px; }
+.mail-meta { display: flex; flex-direction: column; gap: 4px; color: var(--muted); margin-bottom: 10px; }
+.mail-meta code { color: var(--text); background: rgba(255,255,255,0.06); padding: 1px 5px; border-radius: 4px; }
+.att-pill { display: inline-block; background: rgba(56,189,248,0.14); color: var(--accent); padding: 1px 7px; border-radius: 4px; font-family: ui-monospace, monospace; font-size: 11.5px; }
+.vars-table { width: 100%; border-collapse: collapse; font-size: 12px; border-top: 1px solid var(--border); }
+.vars-table td { padding: 5px 6px; border-bottom: 1px solid rgba(51,65,85,0.5); vertical-align: top; }
+.vk { font-family: ui-monospace, monospace; color: var(--muted); width: 42%; }
+.vv { color: var(--text); font-weight: 500; word-break: break-word; }
+.mail-png-wrap { margin-top: 10px; }
+#zoom-modal { display: none; position: fixed; inset: 0; background: rgba(2,6,23,0.88); z-index: 50; align-items: center; justify-content: center; flex-direction: column; padding: 20px; cursor: zoom-out; }
+#zoom-modal.open { display: flex; }
+#zoom-modal img { max-width: 95vw; max-height: 86vh; border-radius: 8px; box-shadow: 0 20px 50px rgba(0,0,0,0.6); background: white; }
+#zoom-caption { margin-top: 10px; font-size: 13px; color: var(--text); font-weight: 600; }
+`;
+
+export const ZOOM_MODAL_HTML_AND_SCRIPT = `
+  <div id="zoom-modal">
+    <img id="zoom-img" src="" alt="Zoomed artifact" />
+    <div id="zoom-caption"></div>
+  </div>
+  <script>
+    function openZoom(src, caption) {
+      document.getElementById('zoom-img').src = src;
+      document.getElementById('zoom-caption').textContent = caption;
+      document.getElementById('zoom-modal').classList.add('open');
+    }
+    document.getElementById('zoom-modal')?.addEventListener('click', function () {
+      this.classList.remove('open');
+    });
+    document.addEventListener('click', function (event) {
+      const target = event.target instanceof Element ? event.target : null;
+      const zoomEl = target ? target.closest('[data-zoom-src]') : null;
+      if (zoomEl) {
+        event.preventDefault();
+        openZoom(
+          zoomEl.getAttribute('data-zoom-src') || '',
+          zoomEl.getAttribute('data-zoom-caption') || '',
+        );
+      }
+    });
+  </script>`;
+
 export const RELEASE_DELTA_CSS = `
 .rel-section { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 18px; margin-bottom: 18px; }
 .rel-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; }
@@ -594,6 +846,7 @@ export function compileDomainDossierHtml(opts: {
   domainTitle?: string;
   charterPath?: string;
   releaseSummary?: ReleaseWalkthroughSummary | null;
+  stepZero?: StepZeroRecording | null;
   outFileName?: string;
 }): string {
   const {
@@ -605,6 +858,7 @@ export function compileDomainDossierHtml(opts: {
     domainTitle = "Billing & Checkout Settlement",
     charterPath = "docs/domains/billing.md",
     releaseSummary = null,
+    stepZero = null,
     outFileName = `${domainId}-dossier.html`,
   } = opts;
 
@@ -766,8 +1020,13 @@ export function compileDomainDossierHtml(opts: {
     </div>
   </header>
 
+  ${
+    stepZero || releaseSummary
+      ? `<div style="max-width:1440px;margin:0 auto;padding:20px 24px 0;">${renderStepZeroHtml(stepZero, releaseSummary)}${renderReleaseDeltaHtml(releaseSummary)}</div>`
+      : ""
+  }
   <nav class="tabs">${tabsHtml}</nav>
-  <main>${renderReleaseDeltaHtml(releaseSummary)}${renderVerdictBannerHtml(verdict)}${panelsHtml}</main>
+  <main>${renderVerdictBannerHtml(verdict)}${panelsHtml}</main>
 
   <div id="zoom-modal">
     <img id="zoom-img" src="" alt="Zoomed artifact" />

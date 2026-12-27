@@ -17,6 +17,7 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import type { Browser, Page } from "@playwright/test";
 import { timeline, type SpeedChange } from "./timeline.ts";
+import { AnimatedWebpBuilder } from "./webp-anim.ts";
 import type {
   DossierBillArtifact,
   RecordedRunManifest,
@@ -169,7 +170,10 @@ const STUDIO_SCRIPT = `(() => {
       g.stroke();
       g.globalAlpha = 1;
     }
-    return c.toDataURL("image/jpeg", 0.93);
+    return {
+      jpeg: c.toDataURL("image/jpeg", 0.93),
+      webp: c.toDataURL("image/webp", 0.82),
+    };
   };
 })();`;
 
@@ -243,6 +247,7 @@ export class Recorder {
   private lastFrame = 0;
   /** Saved live browser frame while a PDF/mail PNG overlay is displayed. */
   private behind: Frame | null = null;
+  private encodedWebpVideo: string | undefined;
   private finishedManifest: RecordedRunManifest | null = null;
 
   private constructor(
@@ -323,14 +328,21 @@ export class Recorder {
     return this.viewportMeta;
   }
 
-  startStep(caption: string): RecordedStep {
+  startStep(caption: string, opts?: { prs?: number[] }): RecordedStep {
     this.leaveOverlay();
     const index = this.allocStepIndex();
     const n = String(index).padStart(2, "0");
+    const stem = `${n}-${this.sessionPrefix}${slug(caption)}`;
     const step: RecordedStep = {
       index,
       caption,
-      ...(this.filmed ? { clip: `clips/${n}-${this.sessionPrefix}${slug(caption)}.webm` } : {}),
+      ...(this.filmed
+        ? {
+            clip: `clips/${stem}.webm`,
+            webpClip: `clips/${stem}.webp`,
+          }
+        : {}),
+      ...(opts?.prs && opts.prs.length > 0 ? { prs: [...opts.prs] } : {}),
       stills: [],
       deliverables: [],
     };
@@ -491,6 +503,7 @@ export class Recorder {
     const manifest: RecordedRunManifest = {
       viewport: this.viewportMeta,
       filmed: this.filmed,
+      ...(this.encodedWebpVideo ? { webpVideo: this.encodedWebpVideo } : {}),
       steps: this.stepEntries.map((e) => e.step),
     };
     if (this.writeManifest) {
@@ -554,7 +567,10 @@ export class Recorder {
 
   private async encode(end: number): Promise<void> {
     if (this.stepEntries.length === 0 || this.frames.length === 0) {
-      for (const e of this.stepEntries) delete e.step.clip;
+      for (const e of this.stepEntries) {
+        delete e.step.clip;
+        delete e.step.webpClip;
+      }
       return;
     }
     const speeds = this.effectiveSpeeds(end);
@@ -562,7 +578,10 @@ export class Recorder {
       this.stepEntries.some((s) => s.t <= tick.t),
     );
     if (sampleTicks.length === 0) {
-      for (const e of this.stepEntries) delete e.step.clip;
+      for (const e of this.stepEntries) {
+        delete e.step.clip;
+        delete e.step.webpClip;
+      }
       return;
     }
 
@@ -583,20 +602,24 @@ export class Recorder {
       )}, ${width}, ${phone})`,
     ) as number;
     const head = computeHeaderHeight(maxLines, phone);
-    await studio.setViewportSize({ width, height: head + screen });
+    const totalHeight = head + screen;
+    await studio.setViewportSize({ width, height: totalHeight });
     await studio.setContent(
-      `<!doctype html><body style="margin:0"><canvas id="c" width="${width}" height="${
-        head + screen
-      }"></canvas><script>${STUDIO_SCRIPT}</script></body>`,
+      `<!doctype html><body style="margin:0"><canvas id="c" width="${width}" height="${totalHeight}"></canvas><script>${STUDIO_SCRIPT}</script></body>`,
     );
 
+    const frameMs = Math.round(1000 / FPS);
+    const webpVideoName = `${this.videoFileName.replace(/\.webm$/i, "")}.webp`;
     const all = new Encoder(join(this.outDir, this.videoFileName));
+    const allWebp = new AnimatedWebpBuilder(width, totalHeight);
     let clip: Encoder | null = null;
+    let clipWebp: AnimatedWebpBuilder | null = null;
     let clipEntry: StepEntry | null = null;
     const stepsWithFrames = new Set<RecordedStep>();
     let drawn = "";
     let sent = -1;
     let jpeg = Buffer.alloc(0);
+    let webp = Buffer.alloc(0);
     let ringOf: { t: number; x: number; y: number } | undefined;
     let ringSince = 0;
     const closing: Promise<void>[] = [];
@@ -605,6 +628,12 @@ export class Recorder {
       closed.catch(() => {});
       closing.push(closed);
     };
+    const flushClipWebp = () => {
+      if (clipWebp && clipWebp.frameCount > 0 && clipEntry?.step.webpClip) {
+        writeFileSync(join(this.outDir, clipEntry.step.webpClip), clipWebp.build());
+      }
+      clipWebp = null;
+    };
 
     try {
       for (const { t, v } of sampleTicks) {
@@ -612,7 +641,9 @@ export class Recorder {
         if (!entry) continue;
         if (entry !== clipEntry) {
           if (clip) close(clip);
+          flushClipWebp();
           clip = new Encoder(join(this.outDir, entry.step.clip!));
+          clipWebp = new AnimatedWebpBuilder(width, totalHeight);
           clipEntry = entry;
         }
         stepsWithFrames.add(entry.step);
@@ -640,18 +671,26 @@ export class Recorder {
             scale: width / this.viewportMeta.width,
             phone,
           };
-          const url = (await studio.evaluate(
+          const urls = (await studio.evaluate(
             `window.__drawFrame(${JSON.stringify(payload)})`,
-          )) as string;
-          jpeg = Buffer.from(url.slice(url.indexOf(",") + 1), "base64");
+          )) as { jpeg: string; webp: string };
+          jpeg = Buffer.from(urls.jpeg.slice(urls.jpeg.indexOf(",") + 1), "base64");
+          webp = Buffer.from(urls.webp.slice(urls.webp.indexOf(",") + 1), "base64");
           sent = index;
           drawn = key;
         }
         await all.write(jpeg);
         await clip!.write(jpeg);
+        allWebp.addFrame(key, webp, frameMs);
+        clipWebp!.addFrame(key, webp, frameMs);
       }
     } finally {
       if (clip) close(clip);
+      flushClipWebp();
+      if (allWebp.frameCount > 0) {
+        writeFileSync(join(this.outDir, webpVideoName), allWebp.build());
+        this.encodedWebpVideo = webpVideoName;
+      }
       await Promise.all([...closing, all.close()]);
       await context.close();
     }
@@ -659,6 +698,7 @@ export class Recorder {
     for (const e of this.stepEntries) {
       if (!stepsWithFrames.has(e.step)) {
         delete e.step.clip;
+        delete e.step.webpClip;
       }
     }
   }

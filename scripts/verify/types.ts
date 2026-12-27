@@ -21,6 +21,8 @@ export interface DossierUiStep {
   title: string;
   caption: string;
   imageFile: string;
+  /** Optional PR numbers behind this step (used in Step 0 combined release walkthroughs). */
+  prs?: number[];
 }
 
 export interface DossierMailPreview {
@@ -52,6 +54,10 @@ export interface RecordedStep {
   caption: string;
   /** Relative path to per-step `.webm` clip when recorded with `--video`. */
   clip?: string;
+  /** Relative path to per-step animated `.webp` clip when recorded with `--video`. */
+  webpClip?: string;
+  /** Optional PR numbers (`#NNN`) behind this step in a Step 0 combined release walkthrough. */
+  prs?: number[];
   /** Relative paths to clean PNG stills captured during this step. */
   stills: string[];
   /** Full-seam bill PDFs + EMAIL_CONTRACT mail previews collected in this step. */
@@ -61,6 +67,8 @@ export interface RecordedStep {
 export interface RecordedRunManifest {
   viewport: ViewportMeta;
   filmed: boolean;
+  /** Relative path to animated `.webp` full-run animation when recorded with `--video`. */
+  webpVideo?: string;
   steps: RecordedStep[];
 }
 
@@ -119,8 +127,12 @@ export interface ReleaseWalkthroughEntry {
   walkthrough: WalkthroughParsed | undefined;
   /** UI/PDF/mail files touched by this PR. */
   uiFiles: string[];
-  /** True when `walkthrough.kind === "section"` and `domainJourneys` has no `*-J*` IDs (must be walked explicitly at release time). */
-  needsExtraReleaseWalk: boolean;
+  /**
+   * True when this PR changed user-visible screens/PDFs/mails (`walkthrough.kind === "section"`
+   * — even when `domainJourneys` names a journey — or a UI PR missing a walkthrough) and must
+   * be considered for Step 0's combined release walkthrough at `HEAD`.
+   */
+  needsReleaseWalk: boolean;
 }
 
 export interface ReleaseWalkthroughSummary {

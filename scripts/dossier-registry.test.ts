@@ -79,7 +79,7 @@ test("compileReleaseDossier reads journeys.json + release-walkthroughs.json and 
               domainJourneys: ["BIL-J1"],
             },
             uiFiles: ["web/apps/checkout/src/routes/checkout.tsx"],
-            needsExtraReleaseWalk: false,
+            needsReleaseWalk: true,
           },
         ],
       }),
@@ -146,6 +146,118 @@ test("compileReleaseDossier reads journeys.json + release-walkthroughs.json and 
     assert.ok(html.includes("Sample question"));
     assert.ok(html.includes("Changes on the Screens in This Release"));
     assert.ok(html.includes("#940 Improve receipt download banner"));
+
+    // When Step 0 (`.dossier/changes/`) exists, a half-recorded folder (missing steps.json)
+    // OR literal `"commit": "HEAD"` in `verdict.json` withholds `verified-head.json`.
+    const changesDir = join(tmp, "changes");
+    mkdirSync(join(changesDir, "stills"), { recursive: true });
+    const halfRecorded = compileReleaseDossier({
+      dossierRootDir: tmp,
+      gitSha: "abc1234",
+      propertyRuns: 20,
+    });
+    assert.equal(halfRecorded.verifiedHeadPath, null);
+    assert.equal(existsSync(join(tmp, "verified-head.json")), false);
+
+    // Minimal 1x1 PNG bytes
+    writeFileSync(
+      join(changesDir, "stills/01-banner.png"),
+      Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+        "base64",
+      ),
+    );
+    writeFileSync(
+      join(changesDir, "steps.json"),
+      JSON.stringify({
+        viewport: { width: 390, height: 844, mobile: true },
+        filmed: false,
+        steps: [
+          {
+            index: 1,
+            caption: "1. Inspect updated receipt download banner",
+            prs: [940],
+            stills: ["stills/01-banner.png"],
+          },
+        ],
+      }),
+    );
+
+    // Without `changes/verdict.json`, `verified-head.json` is withheld/removed.
+    const missingStepZeroVerdict = compileReleaseDossier({
+      dossierRootDir: tmp,
+      gitSha: "abc1234",
+      propertyRuns: 20,
+    });
+    assert.equal(missingStepZeroVerdict.verifiedHeadPath, null);
+    assert.equal(existsSync(join(tmp, "verified-head.json")), false);
+
+    // Literal `"commit": "HEAD"` in `changes/verdict.json` must also withhold `verified-head.json`.
+    writeFileSync(
+      join(changesDir, "verdict.json"),
+      JSON.stringify({
+        domainId: "changes",
+        commit: "HEAD",
+        auditedAt: "2026-12-26T12:09:00Z",
+        verdict: "OK to deploy",
+        journeyResults: [],
+        findings: [],
+        noticedAlongTheWay: [],
+        notCovered: [],
+      }),
+    );
+    const literalHeadVerdict = compileReleaseDossier({
+      dossierRootDir: tmp,
+      gitSha: "abc1234",
+      propertyRuns: 20,
+    });
+    assert.equal(literalHeadVerdict.verifiedHeadPath, null);
+
+    // Once `changes/verdict.json` is written for the target commit (with a pre-existing remark),
+    // `verified-head.json` is stamped with worstVerdict ("OK with remarks") and Step 0 appears FIRST.
+    writeFileSync(
+      join(changesDir, "verdict.json"),
+      JSON.stringify({
+        domainId: "changes",
+        commit: "abc1234",
+        auditedAt: "2026-12-26T12:10:00Z",
+        verdict: "OK with remarks",
+        journeyResults: [{ id: "STEP-0", result: "REMARK", note: "Pre-existing footer spacing" }],
+        findings: [
+          {
+            severity: "minor",
+            step: "stills/01-banner.png",
+            isNew: false,
+            summary: "Pre-existing footer spacing already live before #940",
+          },
+        ],
+        noticedAlongTheWay: [],
+        notCovered: [],
+      }),
+    );
+
+    const withStepZero = compileReleaseDossier({
+      dossierRootDir: tmp,
+      gitSha: "abc1234",
+      propertyRuns: 20,
+    });
+    assert.ok(withStepZero.verifiedHeadPath && existsSync(withStepZero.verifiedHeadPath));
+    const stepZeroReceipt = JSON.parse(readFileSync(withStepZero.verifiedHeadPath!, "utf-8"));
+    assert.equal(stepZeroReceipt.verdict, "OK with remarks");
+    assert.equal(stepZeroReceipt.stepZeroVerdict, "OK with remarks");
+
+    const htmlWithStepZero = readFileSync(withStepZero.releaseHtmlPath, "utf-8");
+    const stepZeroIdx = htmlWithStepZero.indexOf(
+      "Step 0 — What Changed on the Screens in This Release",
+    );
+    const domainJourneyIdx = htmlWithStepZero.indexOf("BIL-J1 — Visitor · QR-Rechnung");
+    assert.ok(stepZeroIdx > 0, "Expected Step 0 section in release-dossier.html");
+    assert.ok(
+      stepZeroIdx < domainJourneyIdx,
+      "Expected Step 0 section to appear BEFORE domain journeys in release-dossier.html",
+    );
+    assert.ok(htmlWithStepZero.includes("1. Inspect updated receipt download banner"));
+    assert.ok(htmlWithStepZero.includes("#940</a>"));
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

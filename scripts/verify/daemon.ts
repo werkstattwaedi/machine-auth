@@ -42,7 +42,7 @@ import {
 import { createServer } from "node:http";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import {
   BatchStepError,
   createBrowserCore,
@@ -175,6 +175,7 @@ function parseDaemonFlags(argv: string[]): Record<string, string | boolean> {
     "server",
     "video",
     "build",
+    "skip-build",
   ]);
   for (let i = 0; i < argv.length; i++) {
     const tok = argv[i];
@@ -210,9 +211,49 @@ function patchEnvText(baseText: string, overrides: Record<string, string>): stri
   return updated.join("\n").replace(/\n+$/, "") + "\n";
 }
 
+function assertCleanWorkingTreeForConcurrentDaemon(outDir: string): void {
+  const rawDirty = execFileSync(
+    "git",
+    ["status", "--porcelain", "--untracked-files=normal", "--ignore-submodules"],
+    { cwd: MAIN_ROOT, encoding: "utf-8" },
+  ).trim();
+  if (!rawDirty) return;
+
+  const resolvedOut = resolve(outDir);
+  const dirtyLines = rawDirty
+    .split(/\r?\n/)
+    .map((line) => line.trimEnd())
+    .filter((line) => {
+      if (!line) return false;
+      const rawPath = line.slice(3).trim().replace(/^"(.*)"$/, "$1");
+      const candidatePath = rawPath.includes(" -> ")
+        ? rawPath.split(" -> ").pop()!.trim()
+        : rawPath;
+      const absCandidate = resolve(MAIN_ROOT, candidatePath);
+      // Ignore the new daemon's own `outDir` (e.g. `outDir/daemon.log` when `--out`
+      // points to a custom folder inside the checkout).
+      if (
+        absCandidate === resolvedOut ||
+        absCandidate.startsWith(resolvedOut + sep) ||
+        resolvedOut.startsWith(absCandidate + sep)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  if (dirtyLines.length === 0) return;
+
+  throw new Error(
+    "Cannot start a second concurrent verify daemon without --ref while the working tree has uncommitted changes " +
+      "(a detached HEAD worktree would miss your uncommitted edits):\n" +
+      `${dirtyLines.join("\n")}\n` +
+      "Stop the running verify daemon (`npm run verify -- stop --out <dir>`), commit or stash your changes first, or pass `--ref HEAD` explicitly.",
+  );
+}
+
 function bootstrapTempWorktree(
   ref: string,
-  opts: { forceBuild?: boolean } = {},
+  opts: { scratchTmpDir?: string } = {},
 ): string {
   const wtDir = mkdtempSync(join(tmpdir(), "oww-verify-wt-"));
   try {
@@ -264,30 +305,30 @@ function bootstrapTempWorktree(
       if (!existsSync(mainSubNm) || !existsSync(dirname(wtSubNm))) continue;
       mkdirSync(wtSubNm, { recursive: true });
       for (const entry of readdirSync(mainSubNm)) {
-        if (SKIP_NM_ENTRIES.has(entry)) continue;
+        if (entry === "@oww" || SKIP_NM_ENTRIES.has(entry)) continue;
         symlinkSync(join(mainSubNm, entry), join(wtSubNm, entry));
       }
     }
 
     // Ensure `<wtDir>/scripts/port-block.ts` and its local script/config inputs
-    // exist in `wtDir` (even on older `--ref`s) so `port-block.ts` ALWAYS resolves
-    // `projectRoot = wtDir` and NEVER mutates `MAIN_ROOT/functions/.secret.local`
-    // or `MAIN_ROOT/functions/.env.local`.
+    // in `wtDir` ALWAYS match `MAIN_ROOT` (even on older `--ref`s whose own
+    // `port-block.ts` lacked pinned Eventarc/Tasks/Firestore-websocket ports)
+    // and ALWAYS resolve `projectRoot = wtDir` without mutating `MAIN_ROOT`.
     const mainScriptsDir = join(MAIN_ROOT, "scripts");
     const wtScriptsDir = join(wtDir, "scripts");
     mkdirSync(wtScriptsDir, { recursive: true });
     for (const scriptEntry of readdirSync(mainScriptsDir)) {
-      const isPortBlockFile =
+      const alwaysSyncFromMain =
         (scriptEntry.startsWith("port-block") &&
           !scriptEntry.endsWith(".test.ts") &&
           (scriptEntry.endsWith(".ts") || scriptEntry.endsWith(".json"))) ||
         scriptEntry === "ops-dir.ts" ||
-        scriptEntry === "generate-env.ts" ||
         scriptEntry === "emulator-exec.sh";
-      if (!isPortBlockFile) continue;
+      const fallbackIfMissing = scriptEntry === "generate-env.ts";
+      if (!alwaysSyncFromMain && !fallbackIfMissing) continue;
       const dst = join(wtScriptsDir, scriptEntry);
-      if (!existsSync(dst)) {
-        cpSync(join(mainScriptsDir, scriptEntry), dst);
+      if (alwaysSyncFromMain || !existsSync(dst)) {
+        cpSync(join(mainScriptsDir, scriptEntry), dst, { force: true });
       }
     }
     for (const rootFile of [
@@ -324,29 +365,19 @@ function bootstrapTempWorktree(
       if (src) copyFileSync(src, wtFuncEnv);
     }
 
-    // Fast path for automatic `HEAD` temp worktrees: copy prebuilt `shared/dist`
-    // and `functions/lib` from `MAIN_ROOT` so 2nd..5th concurrent daemons boot
-    // in ~1s without rebuilding TypeScript.
-    const canReuseHeadBuild =
-      ref === "HEAD" &&
-      !opts.forceBuild &&
-      existsSync(join(MAIN_ROOT, "shared/dist")) &&
-      existsSync(join(MAIN_ROOT, "functions/lib/src/index.js"));
-    if (canReuseHeadBuild) {
-      cpSync(join(MAIN_ROOT, "shared/dist"), join(wtDir, "shared/dist"), {
-        recursive: true,
-      });
-      cpSync(join(MAIN_ROOT, "functions/lib"), join(wtDir, "functions/lib"), {
-        recursive: true,
-      });
-    } else {
-      const buildRes = spawnSync("npm", ["--prefix", "functions", "run", "build"], {
-        cwd: wtDir,
-        stdio: "inherit",
-      });
-      if (buildRes.status !== 0) {
-        throw new Error(`Failed building functions in temporary worktree (${ref})`);
-      }
+    // Always build `@oww/shared`, protos, and `functions` inside `wtDir` itself
+    // so temporary worktrees never copy potentially mismatched `shared/dist` or
+    // `functions/lib` artifacts from `MAIN_ROOT`.
+    console.log(`[verify] Building @oww/shared + functions in temporary worktree (${ref})...`);
+    const buildRes = spawnSync("npm", ["--prefix", "functions", "run", "build"], {
+      cwd: wtDir,
+      stdio: "inherit",
+      env: opts.scratchTmpDir
+        ? { ...process.env, TMPDIR: opts.scratchTmpDir }
+        : process.env,
+    });
+    if (buildRes.status !== 0) {
+      throw new Error(`Failed building functions in temporary worktree (${ref})`);
     }
 
     return wtDir;
@@ -408,9 +439,12 @@ async function runSupervisor(flags: Record<string, string | boolean>): Promise<v
   mkdirSync(outDir, { recursive: true });
   const ref = typeof flags.ref === "string" ? flags.ref : null;
   const video = Boolean(flags.video);
-  const forceBuild = Boolean(flags.build);
+  const skipBuild = Boolean(flags["skip-build"]);
 
-  const scratchDir = mkdtempSync(join(tmpdir(), "oww-verify-tmp-"));
+  // Short prefix (`vt-`) keeps `TMPDIR` well under the 108-byte Unix domain
+  // socket limit while giving each daemon's Storage emulator and Playwright
+  // instance a private temp folder that cannot clobber concurrent runs.
+  const scratchDir = mkdtempSync(join(tmpdir(), "vt-"));
   let tempWorktree: string | null = null;
   let targetRoot = MAIN_ROOT;
   let releaseMainRootLock: (() => void) | null = null;
@@ -427,11 +461,6 @@ async function runSupervisor(flags: Record<string, string | boolean>): Promise<v
     } catch {
       // Ignore.
     }
-    try {
-      rmSync(scratchDir, { recursive: true, force: true });
-    } catch {
-      // Ignore.
-    }
     if (tempWorktree) {
       const wt = tempWorktree;
       tempWorktree = null;
@@ -441,8 +470,26 @@ async function runSupervisor(flags: Record<string, string | boolean>): Promise<v
           stdio: "ignore",
         });
       } catch {
-        rmSync(wt, { recursive: true, force: true });
+        // Fall through to rmSync + prune below.
       }
+      try {
+        rmSync(wt, { recursive: true, force: true });
+      } catch {
+        // Ignore.
+      }
+      try {
+        execFileSync("git", ["worktree", "prune"], {
+          cwd: MAIN_ROOT,
+          stdio: "ignore",
+        });
+      } catch {
+        // Ignore.
+      }
+    }
+    try {
+      rmSync(scratchDir, { recursive: true, force: true });
+    } catch {
+      // Ignore.
     }
   };
 
@@ -451,15 +498,16 @@ async function runSupervisor(flags: Record<string, string | boolean>): Promise<v
   try {
     if (ref) {
       console.log(`[verify] Creating temporary detached worktree for ${ref}...`);
-      tempWorktree = bootstrapTempWorktree(ref, { forceBuild });
+      tempWorktree = bootstrapTempWorktree(ref, { scratchTmpDir: scratchDir });
       targetRoot = tempWorktree;
     } else {
       releaseMainRootLock = tryAcquireMainRootLock(process.pid, outDir);
       if (!releaseMainRootLock) {
+        assertCleanWorkingTreeForConcurrentDaemon(outDir);
         console.log(
           "[verify] Main working tree is held by another live verify daemon; creating isolated HEAD worktree...",
         );
-        tempWorktree = bootstrapTempWorktree("HEAD", { forceBuild });
+        tempWorktree = bootstrapTempWorktree("HEAD", { scratchTmpDir: scratchDir });
         targetRoot = tempWorktree;
       } else {
         // Ensure `.env.development` exists for Vite if running in an uninitialized CI checkout.
@@ -470,11 +518,14 @@ async function runSupervisor(flags: Record<string, string | boolean>): Promise<v
             copyFileSync(testEnv, devEnv);
           }
         }
-        if (forceBuild || !existsSync(join(targetRoot, "functions/lib/src/index.js"))) {
+        // Always rebuild `@oww/shared`, protos, and `functions` on `verify start`
+        // so edits to PDF builders, callables, or shared contracts are never stale.
+        if (!skipBuild) {
           console.log("[verify] Building @oww/shared + functions...");
           const res = spawnSync("npm", ["--prefix", "functions", "run", "build"], {
             cwd: targetRoot,
             stdio: "inherit",
+            env: { ...process.env, TMPDIR: scratchDir },
           });
           if (res.status !== 0) {
             throw new Error(`functions build failed with exit code ${res.status}`);
@@ -538,7 +589,7 @@ async function runSupervisor(flags: Record<string, string | boolean>): Promise<v
     }
 
     const exitCode = await new Promise<number>((done) => {
-      child.on("exit", (code) => done(code ?? 0));
+      child.on("close", (code) => done(code ?? 0));
       child.on("error", () => done(1));
     });
     restoreOriginalEnv();
@@ -675,7 +726,7 @@ async function runUnderPortBlock(flags: Record<string, string | boolean>): Promi
   }
 
   const exitCode = await new Promise<number>((done) => {
-    child.on("exit", (code) => done(code ?? 0));
+    child.on("close", (code) => done(code ?? 0));
     child.on("error", () => done(1));
   });
   restoreEnv();
@@ -819,6 +870,34 @@ async function runServer(flags: Record<string, string | boolean>): Promise<void>
     viteProcesses.clear();
   };
 
+  const stopAllViteAsync = async () => {
+    const procs = [...viteProcesses.values()];
+    viteProcesses.clear();
+    for (const proc of procs) {
+      try {
+        if (proc.pid) process.kill(-proc.pid, "SIGTERM");
+      } catch {
+        // Already exited.
+      }
+    }
+    const termDeadline = Date.now() + 2_000;
+    while (
+      Date.now() < termDeadline &&
+      procs.some((p) => p.exitCode === null && p.pid !== undefined && isPidAlive(p.pid))
+    ) {
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    for (const proc of procs) {
+      if (proc.exitCode === null && proc.pid !== undefined && isPidAlive(proc.pid)) {
+        try {
+          process.kill(-proc.pid, "SIGKILL");
+        } catch {
+          // Ignore.
+        }
+      }
+    }
+  };
+
   process.on("exit", () => {
     stopAllVite();
     rmSync(join(outDir, "driver.json"), { force: true });
@@ -871,20 +950,24 @@ async function runServer(flags: Record<string, string | boolean>): Promise<void>
       );
       proc.stdout?.on("data", (buf: Buffer) => outputChunks.push(buf.toString("utf-8")));
       proc.stderr?.on("data", (buf: Buffer) => outputChunks.push(buf.toString("utf-8")));
+      // Track `proc` immediately so `stopAllViteAsync()` terminates it even if
+      // `verify stop` arrives while Vite is still booting.
+      viteProcesses.set(app, proc);
 
       const deadline = Date.now() + 60_000;
       while (Date.now() < deadline) {
         if (proc.exitCode !== null) {
+          viteProcesses.delete(app);
           throw new Error(
             `Vite dev server for "${app}" crashed on port ${port} (exit ${proc.exitCode}):\n${outputChunks.join("")}`,
           );
         }
         if (await isPortListening(port)) {
-          viteProcesses.set(app, proc);
           return;
         }
         await new Promise((r) => setTimeout(r, 300));
       }
+      viteProcesses.delete(app);
       try {
         if (proc.pid) process.kill(-proc.pid, "SIGTERM");
       } catch {
@@ -1161,7 +1244,7 @@ async function runServer(flags: Record<string, string | boolean>): Promise<void>
       console.error(`[verify] finishRecorders warning: ${(err as Error).message}`);
     }
     await core.close().catch(() => undefined);
-    stopAllVite();
+    await stopAllViteAsync();
     rmSync(join(outDir, "driver.json"), { force: true });
     rmSync(registryPath, { force: true });
     try {

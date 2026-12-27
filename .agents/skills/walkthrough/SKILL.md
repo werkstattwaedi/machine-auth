@@ -22,13 +22,13 @@ Walkthrough: none — <why nothing looks different>
 Choose based on **what changed**, not how many clicks it takes to reach it:
 
 - **Pictures (default, omit `--video`)** when each changed screen, rendered PDF page, or `EMAIL_CONTRACT` card stands on its own: copy, labels, layout, disabled states/tooltips, PDF formatting, or email variables.
-- **Video (`--video`)** when the change is in **transitions, timing, or multi-screen flow**: what a button leads to, redirects/returns (e.g. online payment return), countdowns, or step progression. The offscreen recorder freezes its timeline (`speed = Infinity`) between CLI commands, so your thinking pauses never appear in `.webm` clips!
+- **Video (`--video`)** when the change is in **transitions, timing, or multi-screen flow**: what a button leads to, redirects/returns (e.g. online payment return), countdowns, or step progression. The offscreen recorder freezes its timeline (`speed = Infinity`) between CLI commands so your thinking pauses never appear, and outputs both **VP9 `.webm`** (`video.webm` + `clips/*.webm`, uploaded via `gh --attach` for native `<video controls>` playback on GitHub PRs and embedded in `verify:page` / `release-dossier.html`) and **animated `.webp`** (`video.webp` + `clips/*.webp`, for inline `<img>` fallback on `workqueue-media`).
 
 ---
 
 ## 2. Write `.verify/<name>/walkthrough.md`
 
-Write prose intent—never CSS/test selectors—so humans can review it at a glance and `/verify-dossiers` can re-walk uncovered flows at release time:
+Write prose intent—never CSS/test selectors—so humans can review it at a glance and `/verify-dossiers` can walk all release UI changes together in Step 0 at release time:
 
 ```markdown
 ## Walkthrough
@@ -68,7 +68,7 @@ npm run verify -- still s1 01-open-visit             # pass --scrolled when cont
 # 4. Whenever a bill/PDF/email is minted, capture all PDF pages (-p1.png, -p2.png) + EMAIL_CONTRACT card
 npm run verify -- seam bill <billId> --session s1 --label "Online Quittung"
 
-# 5. Stop cleanly (flushes steps.json, encodes .webm clips if --video, releases PORT_BLOCK)
+# 5. Stop cleanly (flushes steps.json, encodes .webp + .webm animations if --video, releases PORT_BLOCK)
 npm run verify -- stop
 ```
 
@@ -115,10 +115,17 @@ It reads `walkthrough.md`, `docs/ux-review.md`, and the domain charter(s), inspe
    ```bash
    npm run verify:page -- --dir .verify/<name> --title "<concise title>"
    ```
-2. Publish `before/` + `after/` stills, PDF/mail PNGs, and `.webm` clips to the orphan `workqueue-media` branch:
+2. Write the `## Walkthrough` prose (`**Who:**`, `**Setup:**`, numbered steps, `**Domain journeys:**`, plus a one-line note of `visual-reviewer`'s verdict/remarks) into the PR description, then publish `before/` + `after/` stills, PDF/mail PNGs, and clips directly onto the PR via `npm run verify:publish`:
    ```bash
-   npm run verify:publish -- <issue-or-pr-or-slug> .verify/<name> --title "Vorher / Nachher"
+   # Preferred (uses `gh 2.99+ --attach` when user OAuth `gho_` is active, uploading to
+   # GitHub `user-attachments` for native inline `<video controls>` players on desktop & phone,
+   # and splicing the media block directly into `## Walkthrough` on PR <N>):
+   npm run verify:publish -- --pr <PR-number> .verify/<name> --title "Vorher / Nachher"
+
+   # Or post as a PR or issue comment:
+   npm run verify:publish -- --comment-pr <PR-number> .verify/<name> --title "Vorher / Nachher"
+   npm run verify:publish -- --comment-issue <issue-number> .verify/<name> --title "Vorher / Nachher"
    ```
-   Paste the `## Walkthrough` prose (`**Who:**`, `**Setup:**`, numbered steps, `**Domain journeys:**`) plus the printed media Markdown (and a one-line note of `visual-reviewer`'s verdict/remarks) into the PR description.
-   *(If `workqueue-media` credentials are unavailable locally, attach the stills/`.webm` via GitHub PR attachments or ask the user, or use `**Not recorded:** <why>` only when recording is genuinely impossible.)*
+   When running headless under a GitHub App installation token (`ghs_...`, e.g. `/workqueue`), `verify:publish` automatically falls back to the orphan `workqueue-media` branch and embeds animated `video.webp` via `<img>` (because GitHub strips `<video>` tags pointing to `raw.githubusercontent.com`, whereas animated `.webp` plays inline via GitHub Camo on desktop and mobile). You can also run `npm run verify:publish -- <slug> .verify/<name>` without `--pr` to print standalone `workqueue-media` Markdown.
+   *(Use `**Not recorded:** <why>` only when recording is genuinely impossible.)*
 3. Clean up `.verify/<name>` (`rm -rf .verify/<name>`) once published. When a later commit on the PR changes the screens, re-record and update the `## Walkthrough` section.
