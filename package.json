@@ -41,6 +41,7 @@
     "verify:page": "npx tsx scripts/verify/cli.ts page",
     "verify:publish": "npx tsx scripts/wq-media.ts",
     "walkthrough:release": "npx tsx scripts/release-walkthroughs.ts",
+    "dossier:invariants": "npx tsx scripts/dossier/invariants.ts",
     "dossier:compile": "npx tsx scripts/compile-release-dossier.ts",
     "test:precommit:web": "npm run build:shared && cd web && npm run build && npm test && cd .. && npm run test:web:integration",
     "test:precommit:functions": "cd functions && npm test",

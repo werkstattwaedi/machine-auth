@@ -9,7 +9,7 @@ Before running `scripts/deploy/deploy.sh`, verify `HEAD` end-to-end across every
 1. **Step 0 — Walkthrough of Everything That Changed:** Extract all merged UI PR walkthroughs since the target environment's last deploy tag (`npm run walkthrough:release`), record **one combined walkthrough at `HEAD`** (`.dossier/changes/`, 1–3 flows tracking `--prs <numbers>` per step) showing all user-visible changes of the release together, and audit it with a fresh `visual-reviewer`.
 2. **Step 1 — Headless Domain Invariants:** Run every domain's headless `fast-check` stateful invariant suite (`*-invariants.property.test.ts`).
 3. **Step 2 — Parallel Domain Journeys:** Drive every domain charter's prose journeys (`docs/domains/<domainId>.md`) interactively in parallel via `npm run verify` (one isolated `PORT_BLOCK` daemon per domain).
-4. **Step 3 — Parallel Black-Box Audit & Release Dossier:** Have **one dedicated, fresh-eyes black-box `visual-reviewer` subagent per domain** inspect 100% of UI stills, multi-page PDFs (`-p2.png`), and `EMAIL_CONTRACT` mail cards, and compile offline-safe `.dossier/release-dossier.html` (with **Step 0 placed first**) + `.dossier/verified-head.json` (checked by `scripts/deploy/deploy-preflight.ts`).
+4. **Step 3 — Parallel Black-Box Audit & Release Dossier:** Have **one dedicated, fresh-eyes black-box `visual-reviewer` subagent per domain** inspect 100% of UI stills, multi-page PDFs (`-p2.png`), and `EMAIL_CONTRACT` mail cards, and compile offline-safe `.dossier/release-dossier.html` (findings and Step 0 first) + `.dossier/verified-head.json` (checked by `scripts/deploy/deploy-preflight.ts`).
 
 This complements:
 - **Every-PR CI (`test.yml` & `walkthrough.yml`):** Fast `fast-check` stateful invariants, Playwright `toHaveScreenshot()` layout baselines, and per-PR `## Walkthrough` checks.
@@ -35,7 +35,7 @@ The person who releases wants to see **first** what is new on the screens. Namin
 
 3. Otherwise, plan the **shortest set of flows** (usually 1 to 3) that shows **every user-visible change as it is now** at `HEAD`:
    - Join changes that lie on the same path.
-   - Leave out anything a later PR replaced.
+   - Leave out anything a later PR replaced, and UI PRs whose change nobody would notice. Say so in `.dossier/left-out.json` (`[{ "number": 931, "reason": "Replaced by #935" }]`); a changed PR that is neither in a step's `--prs` nor there makes the report "Not complete".
    - Include UI PRs missing a walkthrough section if a person would notice what they changed.
    - Write the combined plan and PR-per-step mapping to `.dossier/changes/walkthrough.md` (following `.agents/skills/walkthrough/SKILL.md`), and do **not** copy old PR recordings—the point is seeing all changes of the release working together at `HEAD`.
 
@@ -63,8 +63,9 @@ The person who releases wants to see **first** what is new on the screens. Namin
 
 Run every target domain's headless `fast-check` invariant suite from `DOSSIER_DOMAINS` in `scripts/dossier/registry.ts`:
 ```bash
-npm run test:billing:invariants
+npm run dossier:invariants          # or: -- <domainId>
 ```
+It records the outcome in `.dossier/invariants.json`; without it the release report says "Tests not run". It refuses uncommitted changes, and records nothing when the tests could not start (e.g. all port blocks held): run it again then.
 If an invariant suite fails, **stop immediately** and report `NOT OK`—do not proceed to domain browser journeys on broken domain invariants.
 
 ---
@@ -119,16 +120,15 @@ Enforce `visual-reviewer`'s strict black-box contract:
    ```bash
    npm run dossier:compile -- --commit "$HEAD_SHA"
    ```
-   This places **Step 0 (`.dossier/changes/`) first** at the very top of `.dossier/release-dossier.html` (with per-step `#PR` badges and Step 0's verdict banner), followed by the release PR delta list, all domain `journeys.json` records, multi-page PDF & `EMAIL_CONTRACT` renders, and domain `verdict.json` banners, and writes `.dossier/verified-head.json` (which `scripts/deploy/deploy-preflight.ts` checks as a preflight advisory).
+   This writes the one release report, `.dossier/release-dossier.html`: the verdict, then what needs attention (findings beside their screenshot), what changed (Step 0, with `#PR` links), the routine journeys (folded when OK), what is not covered, and details. A missing or outdated recording, review or test run makes it "Not complete". **Never design a report page yourself**, not for a file and not for a private claude.ai page either: its look and order live in `scripts/verify/report-theme.ts` and `report-parts.ts`. It also writes `.dossier/verified-head.json` (which `scripts/deploy/deploy-preflight.ts` checks as a preflight advisory).
 
 2. Present a skimmable report to the user using the standard release-verification skeleton:
    - `# Pre-deploy dossier verification (<short-sha>)`
-   - `**Verdict: OK to deploy | OK with remarks | NOT OK**`
-   - `## What is new on the screens (Step 0)` (Step 0 verdict + one line per change with its `#PR` number, or "Nothing changed on the screens")
+   - `**Verdict: OK to deploy | OK with remarks | NOT OK | Not complete**` (as the report says)
    - Link to [release-dossier.html](file:///...)
-   - `| Domain · Journey | Result | Note |` table
-   - `## Findings`
-   - `## Noticed along the way`
+   - `## Needs your attention` (findings, then questions: "is this intended?")
+   - `## What changed` (Step 0: one line per change with its `#PR` number, or "Nothing changed on the screens")
+   - `## Routine journeys` as `| Domain · Journey | Result | Note |` table
    - `## Not covered`
 
 3. Do **not** modify application code during `/verify-dossiers`; report findings first and let the user decide what to fix or accept before running `scripts/deploy/deploy.sh`.

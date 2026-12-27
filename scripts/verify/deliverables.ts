@@ -38,6 +38,8 @@ import {
   type MailName,
   type PaymentMethod,
 } from "@oww/shared";
+import { renderMailCard } from "./report-parts.ts";
+import { MAIL_CARD_CSS, REPORT_TOKENS_CSS } from "./report-theme.ts";
 import type {
   DossierBillArtifact,
   DossierMailPreview,
@@ -156,15 +158,6 @@ export async function renderPdfBufferToPngFiles(
     pageNum++;
   }
   return files;
-}
-
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
 }
 
 export function formatZurichCheckoutDate(date: Date): string {
@@ -371,139 +364,15 @@ export function computeBillEmailContractPreview(
   };
 }
 
-export function buildMailCardHtml(
-  mail: DossierMailPreview,
-  meta?: { reference?: string; documentLabel?: string; amountChf?: string },
-): string {
-  const varsRows = Object.entries(mail.variables)
-    .map(
-      ([k, v]) =>
-        `<tr><td class="vk">${escapeHtml(k)}</td><td class="vv">${escapeHtml(v)}</td></tr>`,
-    )
-    .join("");
-  const attachments = mail.attachments
-    .map((a) => `<span class="att">${escapeHtml(a)}</span>`)
-    .join(" ");
-  const subHeader = meta?.reference
-    ? `<div class="sub">${escapeHtml(meta.documentLabel ?? "Document")} · <code>${escapeHtml(meta.reference)}</code>${meta.amountChf ? ` · ${escapeHtml(meta.amountChf)}` : ""}</div>`
-    : "";
-
+/** The page behind the email card picture: the reports' own card on a white ground. */
+export function buildMailCardHtml(mail: DossierMailPreview): string {
   return `<!DOCTYPE html>
-<html lang="de">
+<html lang="en">
 <head>
 <meta charset="utf-8">
-<style>
-  * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    padding: 20px;
-    background: #0f172a;
-    color: #f1f5f9;
-    font-family: system-ui, -apple-system, sans-serif;
-    line-height: 1.45;
-  }
-  .card {
-    background: #1e293b;
-    border: 1px solid #334155;
-    border-radius: 12px;
-    padding: 18px 20px;
-    max-width: 680px;
-  }
-  .badge {
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: #38bdf8;
-    font-weight: 700;
-    margin-bottom: 4px;
-  }
-  .subject {
-    font-size: 17px;
-    font-weight: 700;
-    color: #ffffff;
-    margin-bottom: 4px;
-  }
-  .sub {
-    font-size: 12.5px;
-    color: #94a3b8;
-    margin-bottom: 12px;
-  }
-  .meta {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    font-size: 13px;
-    color: #cbd5e1;
-    background: #0b1120;
-    border: 1px solid #334155;
-    border-radius: 8px;
-    padding: 10px 12px;
-    margin-bottom: 14px;
-  }
-  code {
-    font-family: ui-monospace, monospace;
-    color: #f8fafc;
-    background: rgba(255, 255, 255, 0.07);
-    padding: 1px 6px;
-    border-radius: 4px;
-  }
-  .att {
-    display: inline-block;
-    background: rgba(56, 189, 248, 0.16);
-    border: 1px solid rgba(56, 189, 248, 0.35);
-    color: #7dd3fc;
-    padding: 1px 8px;
-    border-radius: 5px;
-    font-family: ui-monospace, monospace;
-    font-size: 12px;
-  }
-  table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 12.5px;
-  }
-  th {
-    text-align: left;
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: #94a3b8;
-    padding: 6px 8px;
-    border-bottom: 1px solid #334155;
-  }
-  td {
-    padding: 6px 8px;
-    border-bottom: 1px solid rgba(51, 65, 85, 0.6);
-    vertical-align: top;
-  }
-  .vk {
-    font-family: ui-monospace, monospace;
-    color: #94a3b8;
-    width: 42%;
-  }
-  .vv {
-    color: #f1f5f9;
-    font-weight: 500;
-    word-break: break-word;
-  }
-</style>
+<style>${REPORT_TOKENS_CSS}${MAIL_CARD_CSS}body{padding:20px}.mail{max-width:680px}</style>
 </head>
-<body>
-  <div class="card" id="mail-card">
-    <div class="badge">Outbound Transactional Email (EMAIL_CONTRACT)</div>
-    <div class="subject">${escapeHtml(mail.subjectSummary)}</div>
-    ${subHeader}
-    <div class="meta">
-      <div><strong>To:</strong> <code>${escapeHtml(mail.to)}</code></div>
-      <div><strong>Resend Template:</strong> <code>${escapeHtml(mail.templateAlias)}</code></div>
-      <div><strong>Attachments:</strong> ${attachments || "<em>none</em>"}</div>
-    </div>
-    <table>
-      <thead><tr><th>Variable</th><th>Value</th></tr></thead>
-      <tbody>${varsRows}</tbody>
-    </table>
-  </div>
-</body>
+<body>${renderMailCard(mail, ' id="mail-card"')}</body>
 </html>`;
 }
 
@@ -512,7 +381,6 @@ export async function renderMailPreviewToPng(
   mail: DossierMailPreview,
   outDir: string,
   safeBillId: string,
-  meta?: { reference?: string; documentLabel?: string; amountChf?: string },
 ): Promise<string> {
   mkdirSync(join(outDir, "assets"), { recursive: true });
   const rel = `assets/mail-${safeBillId}.png`;
@@ -522,7 +390,7 @@ export async function renderMailPreviewToPng(
   });
   try {
     const page = await context.newPage();
-    await page.setContent(buildMailCardHtml(mail, meta), { waitUntil: "load" });
+    await page.setContent(buildMailCardHtml(mail), { waitUntil: "load" });
     const card = page.locator("#mail-card");
     await card.screenshot({ path: join(outDir, rel) });
   } finally {
@@ -742,7 +610,6 @@ export async function collectBillDeliverable(
       mail,
       dir,
       safeBillId,
-      { reference, documentLabel: docInfo.label, amountChf },
     );
   }
 

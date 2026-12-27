@@ -1075,6 +1075,7 @@ async function runServer(flags: Record<string, string | boolean>): Promise<void>
             title: label.replace(/-/g, " ") || `Step ${idx}`,
             caption: label.replace(/-/g, " ") || `Step ${idx}`,
             imageFile: dstRel,
+            stillFile: `stills/${stillFile}`,
           });
         }
       } else {
@@ -1176,6 +1177,7 @@ async function runServer(flags: Record<string, string | boolean>): Promise<void>
           title,
           caption,
           imageFile: dstRel,
+          stillFile: `stills/${basename(savedAbsPaths[i])}`,
         });
       }
     },

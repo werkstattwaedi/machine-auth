@@ -21,6 +21,8 @@ export interface DossierUiStep {
   title: string;
   caption: string;
   imageFile: string;
+  /** The still this picture was copied from, which is the name reviewers know. */
+  stillFile?: string;
   /** Optional PR numbers behind this step (used in Step 0 combined release walkthroughs). */
   prs?: number[];
 }
@@ -106,6 +108,15 @@ export interface DossierDomainVerdict {
   notCovered: string[];
 }
 
+/** One run of a domain's invariant suite, written by `npm run dossier:invariants`. */
+export interface InvariantResult {
+  domainId: string;
+  commit: string;
+  passed: boolean;
+  durationMs: number;
+  finishedAt: string;
+}
+
 export type WalkthroughParsed =
   | {
       kind: "none";
@@ -137,5 +148,13 @@ export interface ReleaseWalkthroughEntry {
 
 export interface ReleaseWalkthroughSummary {
   sinceRef: string;
+  /** The commit the list was made for. */
+  commit?: string;
   entries: ReleaseWalkthroughEntry[];
+}
+
+/** A changed PR that Step 0 leaves out on purpose (`.dossier/left-out.json`). */
+export interface LeftOutChange {
+  number: number;
+  reason: string;
 }

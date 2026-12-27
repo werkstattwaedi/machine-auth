@@ -23,6 +23,7 @@ Deploy: <fill in>
      Write prose intent, never selectors: /verify-dossiers walks all release UI
      changes together in Step 0 from these words at release time. See .agents/skills/walkthrough/SKILL.md. -->
 
+**Review:** <verdict of `visual-reviewer`, then its remarks, if any>
 **Who:** <the person and their device>
 **Setup:** <what is already there>
 
@@ -31,8 +32,7 @@ Deploy: <fill in>
 **Domain journeys:** <e.g. BIL-J4, BIL-J5, or none>
 
 <!-- Media published via `npm run verify:publish` (or attached images/videos, or
-     `**Not recorded:** <why>`). Public repository — emulator/synthetic data only!
-     Note any findings from `visual-reviewer` below. -->
+     `**Not recorded:** <why>`). Public repository — emulator/synthetic data only! -->
 
 ## Test plan
 
