@@ -22,18 +22,27 @@ Issue: `$ARGUMENTS` (a number). If it is missing, ask for it.
   including the workqueue's "Needs a design session" comment (open
   questions, the files it found, today's screenshots). Download and look at
   every image in the issue (`curl -sL -o …`, then Read).
-- Read the components and routes involved, the ADRs they cite, and the
-  e2e specs that exercise them (they show the real setup of each state).
+- Read `docs/ux-review.md`, the components and routes involved, the domain
+  charters (`docs/domains/`) and ADRs they cite, and the e2e specs that
+  exercise them (they show the real setup of each state).
 - If the workqueue posted no screenshots of today's screens, capture them
-  yourself: write a throwaway `web/apps/<app>/e2e/wq-issue-<N>.capture.ts`
-  using `shot()` from `scripts/wq-capture/shot.ts`, run
-  `scripts/wq-capture.sh <app> .wq-capture/issue-<N>/after` and look at the
-  PNGs. Both are gitignored.
+  interactively with `npm run verify`:
+  ```bash
+  npm run verify -- start --out .verify/issue-<N>/after
+  npm run verify -- open s1 --app checkout    # or `--app admin`, `--app mcp`, `--kiosk`, `--mobile`
+  # sign in / seed via `seam sign-in` / `seam seed`, navigate, and capture stills:
+  npm run verify -- step s1 "Current screen state"
+  npm run verify -- still s1 01-current
+  npm run verify -- stop
+  ```
+  Look at the PNGs in `.verify/issue-<N>/after/stills/` with Read (`.verify/`
+  is gitignored).
 
 Then summarise for the human in a few lines: what has to be decided, the
-constraints (kiosk vs. own device, German copy with "du", the existing
-components, anything ADRs pin down), and the 2–3 directions you see. Ask
-only what you cannot infer; propose rather than interview.
+constraints (`docs/ux-review.md`, kiosk vs. own device, German copy with
+"du", the existing components, anything ADRs pin down), and the 2–3
+directions you see. Ask only what you cannot infer; propose rather than
+interview.
 
 ## 2. Mock it up
 
@@ -43,16 +52,16 @@ the Artifact tool says; for a canvas-style design use its `design` type via
 
 - **Look like the app.** Reuse the real look: colours, fonts and radii from
   the app's Tailwind theme (`web/modules` styles), the header with logo and
-  account menu, the step indicator, real German labels, realistic data
-  (names, CHF amounts). A grey wireframe hides exactly the problems this
-  session is for.
+  account menu, the step indicator, real German labels conforming to
+  `docs/ux-review.md`, realistic data (names, CHF amounts). A grey wireframe
+  hides exactly the problems this session is for.
 - **Variants side by side** when the human hasn't picked a direction yet:
   2–3, each labelled with its idea in one line ("A — auto-start with
   countdown", "B — confirm screen").
 - **Every state reachable** by clicking, and also by URL hash
   (`#state=<name>`), so each state can be screenshotted later: empty,
-  loading, error, the kiosk and the own-device version, mobile width where
-  people use it on a phone.
+  loading, error, disabled-button tooltips, the kiosk and the own-device
+  version, mobile width where people use it on a phone.
 - Flows are clickable from start to end, including the cancel/back path.
 
 Share the link and let the human click through it. Iterate on what they say:
@@ -66,7 +75,8 @@ are not):
 
 - the flow step by step, including cancel/back and what happens on timeout
 - every state of each screen, and which one is the default
-- the exact German copy of buttons, headings, dialogs, toasts
+- the exact German copy of buttons, headings, dialogs, tooltips, toasts
+  (checked against `docs/ux-review.md`)
 - kiosk vs. own device vs. admin differences
 - edge cases the issue or the workqueue raised (second badge tap, open
   visit, missing data, …)
@@ -117,7 +127,7 @@ are not):
    `gh issue edit <N> --remove-label claude-workqueue-design --remove-label claude-workqueue-plan-review --add-label claude-workqueue`
    The next `/workqueue` run sees an approved plan (marker present, no
    plan-review label) and implements it.
-5. Clean up: delete `.wq-capture/` and any `*.capture.ts` you wrote.
+5. Clean up: delete `.verify/` and `.wq-capture/`.
 
 Tell the human the comment link, and that the next workqueue run picks it
 up. If they'd rather not put it in the queue (e.g. they want to build it

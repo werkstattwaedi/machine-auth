@@ -34,6 +34,16 @@ only says what to do with them in a review.
   a running environment; if a fresh installation needs the same thing,
   `docs/deployment-checklist.md` must say so in the same PR. The BigQuery schema
   and the standard order functions → rules → hosting are not steps.
+- **Walkthrough (ADR-0059):** a change of what people see — web UI,
+  `checkout-kiosk/renderer/`, PDF builders (`*_pdf.ts`),
+  `shared/src/email-contract.ts`, and user-facing German copy in plain `.ts`
+  files (`check-walkthrough.ts` does not match plain `.ts` files!) — comes with
+  a `## Walkthrough` section whose prose steps and `**Domain journeys:**` cover
+  what changed. Flag a missing walkthrough on `.ts` copy changes, or a
+  `Walkthrough: none` (planned or in the PR description) that hides a visible
+  change, just like `Deploy: none`. Judging the captured screens/PDFs/mails
+  against `docs/ux-review.md` and `docs/domains/*.md` is `visual-reviewer`'s
+  job, not yours.
 - **Tests:** changed logic is covered. Flag tests that string-match UI copy to
   lock in a product rule; tests cover logic and layout.
 - **Leftovers:** stale references after a rename or move, stale generated files,

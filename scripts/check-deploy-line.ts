@@ -34,11 +34,11 @@ export interface PrFile {
 const ADDED = new Set(["added", "renamed", "copied"]);
 
 // PRs that carry no deploy step by construction.
-const EXEMPT_AUTHORS = new Set(["dependabot[bot]", "app/dependabot"]);
+export const EXEMPT_AUTHORS = new Set(["dependabot[bot]", "app/dependabot"]);
 
 // HTML comments are the template's hints and fenced code blocks quote
 // examples; neither is part of the description.
-function stripQuoted(body: string): string {
+export function stripQuoted(body: string): string {
   let text = body.replace(/```[\s\S]*?```/g, "");
   for (let prev = ""; prev !== text; ) {
     prev = text;

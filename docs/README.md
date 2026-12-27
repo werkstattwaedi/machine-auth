@@ -30,6 +30,10 @@ Captures important architectural and design decisions. Use ADRs for:
 - Obvious or standard practices
 - Temporary workarounds (use code comments + issues instead)
 
+### `domains/` - Domain Charters
+
+High-altitude domain contracts (~90–120 lines per bounded context) defining hard invariants (`*-INV-*`), policy matrices, and 3–5 frequent visual journeys across all channels ([domains/README.md](domains/README.md)), paired with the cross-cutting UX and German copy rubric in [`ux-review.md`](ux-review.md). Enforced on every PR via `fast-check` invariant suites and `visual-reviewer`, and before deploys via `/verify-dossiers` (`.dossier/verified-head.json`; see [ADR-0059](adr/0059-unified-visual-verification.md)).
+
 ### `deploy/` - Deploy Steps
 
 One file per migration a deploy needs around it — a data migration, a
@@ -86,6 +90,7 @@ Design assets, mockups, and brand guidelines.
 
 - [`config.md`](config.md) - **Configuration guide for all system components**
 - [`compile.md`](compile.md) - Firmware build instructions
+- [`ux-review.md`](ux-review.md) - UX interaction rules and German («du») copy rubric for UI, PDF, and email reviews
 
 ## Related Files
 

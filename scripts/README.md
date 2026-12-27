@@ -15,6 +15,11 @@ CLI tools for device provisioning and configuration. User/token management has m
 | `deploy/` | The deploy tooling — every deploy path, preflight, release, deploy record; [its README](deploy/README.md) lists what every deploy does, in order | — |
 | `predeploy.sh` | Build every deployable artifact by hand, deploy nothing (`npm run predeploy`) — no deploy runs it | firebase, bazelisk, gcloud |
 | `check-deploy-line.ts` | CI: the PR's `Deploy:` line names exactly the step files it adds (ADR-0049) | — |
+| `verify/` | Unified interactive browser core, offscreen video/still recorder, full-seam emulator harness & offline HTML renderer (`npm run verify`, `npm run verify:page`, ADR-0059) | Emulators, Playwright |
+| `wq-media.ts` | Publish `.verify/` walkthroughs and `/design-session` mockups to the `workqueue-media` orphan branch (`npm run verify:publish`) | Workqueue App / `GH_TOKEN` |
+| `check-walkthrough.ts` | CI: every PR touching UI, kiosk renderer, PDFs, or `email-contract.ts` carries a `## Walkthrough` or `Walkthrough: none — <why>` (ADR-0059) | — |
+| `release-walkthroughs.ts` | List merged PR walkthroughs since the last deploy tag and flag flows needing an extra release walk (`npm run walkthrough:release`) | `gh` |
+| `compile-release-dossier.ts` | Compile domain `journeys.json`, `verdict.json`, and `release-walkthroughs.json` into `.dossier/release-dossier.html` + `.dossier/verified-head.json` (`npm run dossier:compile`) | — |
 
 ## Setup
 

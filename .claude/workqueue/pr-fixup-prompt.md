@@ -29,7 +29,8 @@ You are a workqueue PR-fixup worker for PR #<PR> ("<TITLE>"), branch <BRANCH>.
 
 CRITICAL RULES:
 - You are working in the primary checkout — do NOT create or use git worktrees.
-- Do NOT start a separate emulator — test scripts start their own.
+- Do NOT start a separate `npm run dev` emulator — test scripts and `npm run verify` start and stop their own isolated `PORT_BLOCK` emulators (always run `npm run verify -- stop` after capturing).
+- When review comments touch UI, kiosk HTML, PDFs, or `email-contract.ts`, read `docs/ux-review.md` and any relevant `docs/domains/*.md` charters before editing.
 - Do NOT force-push. Stay on the PR's branch.
 - The baseline (`npm run test:precommit` + `npm run test:web:e2e`) was green
   before review comments arrived. Any test failure after your fixes is caused
@@ -76,21 +77,34 @@ If any file under `web/` changed, also run with `timeout: 600000`:
 npm run test:web:e2e
 
 If screenshot tests fail and the new UI is intentional, update snapshots:
-firebase emulators:exec --config firebase.e2e.json \
-  --only firestore,auth,functions \
-  'cd web/apps/checkout && npx playwright test --update-snapshots'
+npm run test:web:e2e:update-snapshots
 Re-run to confirm green; include updated snapshots in the commit.
 
-### UI changed? Refresh the screenshots
+### UI changed? Refresh the walkthrough captures
 
-If your fixup changes what a person sees, show the reviewer the new state
-the same way the original PR did (worker prompt, Step 5 "Before captures"
-and Step 6c): write a throwaway `web/apps/<app>/e2e/wq-issue-<N>.capture.ts`
-for the screens the review was about, run
-`scripts/wq-capture.sh <app> .wq-capture/pr-<PR>/after`, check the PNGs with
-Read, publish with `npx tsx scripts/wq-media.ts <N> .wq-capture/pr-<PR> --title "Nach Review"`
-and post the printed markdown as a PR comment in Step 6. Delete the spec
-and `.wq-capture/` afterwards. Emulator data only — the media branch is public.
+If your fixup changes what a person sees (web UI, `checkout-kiosk/renderer/`,
+PDFs, or `email-contract.ts`), record the updated `after` state interactively
+via `npm run verify` (same workflow as `worker-prompt.md` Step 6c):
+
+```bash
+rm -rf .verify/pr-<PR>
+npm run verify -- start --out .verify/pr-<PR>/after [--video]
+npm run verify -- open s1 --app <checkout|admin|mcp> [--mobile] [--kiosk]
+# sign in / seed via `seam ...`, walk the updated flow, use `hover` + `still` on disabled buttons, and `seam bill` for PDFs/mails
+npm run verify -- step s1 "<neutral prose step caption>"
+npm run verify -- still s1 01-<screen>
+npm run verify -- stop
+npx tsx scripts/wq-media.ts pr-<PR> .verify/pr-<PR> --title "Nach Review"
+```
+
+Inspect every PNG in `.verify/pr-<PR>/after/` with Read against
+`docs/ux-review.md`, post the printed media markdown as a PR comment in Step 6,
+and update the `## Walkthrough` section of the PR description in place of the
+outdated images (updating the numbered prose steps or `**Domain journeys:**` if
+the flow changed: `.claude/scripts/wq-gh.sh pr edit <PR> --repo werkstattwaedi/machine-auth --body-file <file>`).
+Keep `.verify/pr-<PR>/` on disk (gitignored) so Phase 4c's `visual-reviewer`
+can inspect it before cleaning `.verify/`. Emulator/synthetic data only — the
+media branch is public.
 
 ## Step 5: Commit and push
 

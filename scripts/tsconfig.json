@@ -1,13 +1,14 @@
 {
   "compilerOptions": {
-    "module": "NodeNext",
+    "module": "ESNext",
     "esModuleInterop": true,
-    "moduleResolution": "nodenext",
+    "moduleResolution": "Bundler",
     "noImplicitReturns": true,
     "noUnusedLocals": false,
     "sourceMap": true,
     "strict": true,
     "target": "ES2022",
+    "lib": ["ES2022", "DOM"],
     "types": ["node"],
     "skipLibCheck": true,
     "resolveJsonModule": true,
@@ -16,10 +17,15 @@
   },
   "include": [
     "*.ts",
-    "deploy/*.ts"
+    "deploy/*.ts",
+    "verify/*.ts",
+    "dossier/*.ts"
   ],
   "exclude": [
     "node_modules",
-    "dist"
+    "dist",
+    "build-catalog-from-xlsx.ts",
+    "read-device-ledger.ts",
+    "sync-device-config.ts"
   ]
 }

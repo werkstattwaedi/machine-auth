@@ -117,9 +117,7 @@ compile_commands.json
 # PDF visual-regression failure artifacts (mocha writes <name>-actual.png next to the baselines)
 functions/test/unit/*-snapshots/*-actual.png
 
-# Workqueue review captures (scripts/wq-capture.sh): throwaway specs + output
-web/apps/*/e2e/**/*.capture.ts
+# Ephemeral visual verification, design-session mockups, and release dossiers (ADR-0059)
+.verify/
 .wq-capture/
-
-# Ephemeral domain verification dossiers (scripts/run-billing-dossier.ts)
 .dossier/
