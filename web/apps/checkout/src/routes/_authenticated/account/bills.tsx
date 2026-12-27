@@ -237,7 +237,7 @@ function BillsContent({ userDoc }: { userDoc: UserDoc }) {
                   amount={awaitingPaymentAmount(c) ?? 0}
                   status={
                     <Badge variant="outline" data-testid="awaiting-payment">
-                      Zahlung wird bestätigt
+                      {PAYMENT_APPROVED}
                     </Badge>
                   }
                 />

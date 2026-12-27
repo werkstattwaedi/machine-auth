@@ -1112,7 +1112,7 @@ export function StepCheckout({
       <Fold open={!!paymentChoice}>
         {shownChoice && (
           <div ref={stepFourRef} tabIndex={-1} className="outline-none">
-            <PaymentFrame amount={frameTotal} free={frameTotal === 0}>
+            <PaymentFrame amount={frameTotal} due={frameTotal !== 0}>
               <PaymentStep
                 choice={shownChoice}
                 copy={copy}

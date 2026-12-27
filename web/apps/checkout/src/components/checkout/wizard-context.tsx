@@ -504,7 +504,7 @@ export function WizardProvider({
     setPaymentChoice(null)
   }, [])
   // Bumped by resetWizard so the logged-in pre-fill effect re-seeds the
-  // roster after "Neuer Besuch starten". RESET clears persons but the user
+  // roster after "Neuen Besuch starten". RESET clears persons but the user
   // stays logged in (userDoc.id unchanged), so a purely userDoc-keyed effect
   // would not re-run and /checkin would show empty anonymous fields until a
   // page reload remounts the provider.

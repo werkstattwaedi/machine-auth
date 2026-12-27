@@ -50,6 +50,7 @@ import { Input } from "@modules/components/ui/input"
 import { Skeleton } from "@modules/components/ui/skeleton"
 import { Label } from "@modules/components/ui/label"
 import { PageLoading } from "@modules/components/page-loading"
+import { PAYMENT_APPROVED } from "@/components/checkout/payment-methods"
 import { MEMBER_DISCOUNT_BENEFIT } from "@/lib/membership-copy"
 
 /**
@@ -669,7 +670,7 @@ function PendingMembershipCheckout({
   type: "single" | "family"
   awaitingPayment: boolean
 }) {
-  const kind = type === "family" ? "Familien-" : "Einzel-"
+  const kind = type === "family" ? "Familien" : "Einzel"
   if (awaitingPayment) {
     return (
       <Card data-testid="membership-awaiting-payment">
@@ -679,14 +680,14 @@ function PendingMembershipCheckout({
               {type === "family" ? <Users /> : <User />}
               {type === "family" ? "Familie" : "Einzel"}
             </Badge>
-            <Badge variant="outline">Zahlung wird bestätigt</Badge>
+            <Badge variant="outline">{PAYMENT_APPROVED}</Badge>
           </div>
           <h2 className="font-heading text-xl font-bold">
-            Zahlung wird bestätigt
+            {PAYMENT_APPROVED}
           </h2>
           <p className="text-sm text-muted-foreground">
-            Du hast deine {kind}mitgliedschaft am Terminal bezahlt. Sobald die
-            Zahlung bestätigt ist, wird sie aktiviert.
+            Sobald die Zahlung bei uns eingegangen ist, wird deine{" "}
+            {kind}mitgliedschaft aktiviert.
           </p>
         </CardContent>
       </Card>
@@ -707,7 +708,7 @@ function PendingMembershipCheckout({
         </h2>
         <p className="text-sm text-muted-foreground">
           Du hast bereits eine{" "}
-          {type === "family" ? "Familien-" : "Einzel-"}mitgliedschaft im
+          {kind}mitgliedschaft im
           offenen Checkout. Schliesse den Checkout ab, um sie zu aktivieren.
         </p>
         <Button asChild>

@@ -124,9 +124,9 @@ function PaymentReturnSignedOut() {
  * State-aware sidebar CTA — sits above the account-nav items (in the
  * sidebar on desktop, at the top of the menu sheet on mobile).
  *
- *   no open checkout                  → "Neuer Besuch starten" (teal)
+ *   no open checkout                  → "Neuen Besuch starten" (teal)
  *   open checkout from today          → "Mein Besuch"          (teal)
- *   open checkout from previous day   → "Offener Besuch …"     (red/orange)
+ *   open checkout from previous day   → "Offenen Besuch …"     (red/orange)
  *
  * All variants navigate to `/`; the root dispatcher routes to the right
  * wizard step.
@@ -147,10 +147,10 @@ function VisitCta() {
     ?.toDate()
   const stale = created ? isCheckoutStale(created) : false
 
-  let label = "Neuer Besuch starten"
+  let label = "Neuen Besuch starten"
   let Icon: typeof Plus = Plus
   if (openCheckout && stale) {
-    label = "Offener Besuch abschliessen"
+    label = "Offenen Besuch abschliessen"
     Icon = AlertTriangle
   } else if (openCheckout) {
     label = "Mein Besuch"

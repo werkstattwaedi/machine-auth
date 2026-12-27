@@ -8,6 +8,7 @@ import { type ReactNode } from "react"
 import { FirebaseProvider, type FirebaseServices } from "@modules/lib/firebase-context"
 import { FakeFirestore } from "@modules/test/fake-firestore"
 import { Timestamp } from "firebase/firestore"
+import { PAYMENT_APPROVED } from "@/components/checkout/payment-methods"
 import { paymentPage } from "@/lib/online-payment"
 
 // ── Mocks ──────────────────────────────────────────────────────────────
@@ -608,7 +609,7 @@ describe("Bills page", () => {
     await waitFor(() => expect(screen.getAllByText("Mitgliedschaft")).toHaveLength(2))
   })
 
-  it("lists a visit paid at the terminal as awaiting confirmation (#812, ACC-6)", async () => {
+  it("lists a visit whose payment is approved (#812, ACC-6)", async () => {
     seedVisit("co-await", ["holz"], {
       status: "awaiting_payment",
       closedAt: undefined,
@@ -620,9 +621,7 @@ describe("Bills page", () => {
     })
     renderBillsPage()
 
-    expect(await screen.findByTestId("awaiting-payment")).toHaveTextContent(
-      "Zahlung wird bestätigt",
-    )
+    expect(await screen.findByTestId("awaiting-payment")).toHaveTextContent(PAYMENT_APPROVED)
     // The approved attempt's amount, not an earlier one's.
     expect(screen.getByText(/CHF\s*32\.50/)).toBeInTheDocument()
   })

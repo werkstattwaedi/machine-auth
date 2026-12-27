@@ -177,7 +177,7 @@ function Frame({
   children: React.ReactNode
 }) {
   return (
-    <PaymentFrame amount={payment.amount} free={false}>
+    <PaymentFrame amount={payment.amount} due>
       {children}
     </PaymentFrame>
   )

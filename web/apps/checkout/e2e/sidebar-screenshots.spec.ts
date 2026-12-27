@@ -9,7 +9,7 @@
 // test file.
 //
 // Also the regression net for issue #363: the active nav item and the
-// primary "Neuer Besuch starten" CTA must NOT look the same. The active
+// primary "Neuen Besuch starten" CTA must NOT look the same. The active
 // item gets a subtle pale tint (`bg-cog-teal-light` + dark-teal text),
 // while the solid teal fill (`bg-cog-teal` + white text) is reserved for
 // the primary visit CTA. The screenshots lock the visual distinction; the
@@ -82,8 +82,8 @@ test.describe("Sidebar screenshots", () => {
     const solidTeal = "rgb(77, 189, 198)" // --color-cog-teal #4dbdc6
     const subtleTint = "rgb(232, 247, 248)" // --color-cog-teal-light #e8f7f8
 
-    // The primary "Neuer Besuch starten" CTA keeps the solid teal fill.
-    const cta = page.getByRole("link", { name: "Neuer Besuch starten" }).first()
+    // The primary "Neuen Besuch starten" CTA keeps the solid teal fill.
+    const cta = page.getByRole("link", { name: "Neuen Besuch starten" }).first()
     await expect(cta).toBeVisible({ timeout: 10_000 })
     const ctaBg = await cta.evaluate(
       (el) => getComputedStyle(el).backgroundColor,

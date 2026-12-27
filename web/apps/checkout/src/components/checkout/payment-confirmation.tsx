@@ -14,7 +14,7 @@
 
 import { QRCodeSVG } from "qrcode.react"
 import { ChevronDown, Download, ExternalLink, Loader2 } from "lucide-react"
-import { BILL_DOCUMENT_INFO, documentFor } from "@oww/shared"
+import { BILL_DOCUMENT_INFO, documentFor, PAYMENT_METHOD_INFO } from "@oww/shared"
 import { useFunctions } from "@modules/lib/firebase-context"
 import { useAsyncMutation } from "@modules/hooks/use-async-mutation"
 import { rpcCallable } from "@modules/lib/rpc"
@@ -43,7 +43,7 @@ const NO_RECIPIENT_STATUS = "Abgeschlossen"
 
 interface PaymentConfirmationProps {
   choice: PaymentChoice
-  /** The frame's total; CHF 0 heads it "Total" instead of "Zu bezahlen". */
+  /** The frame's total, headed "Zu bezahlen" while it is still due. */
   amount: number | null
   /**
    * The close's answer. Null after a payment Wallee confirms, at the terminal
@@ -79,6 +79,7 @@ export function PaymentConfirmation({
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 }: PaymentConfirmationProps) {
   const ui = PAYMENT_CHOICE_UI[choice]
+  const confirmed = choice !== "free" && PAYMENT_METHOD_INFO[choice].confirmsPayment
   const box = ui.doneBox?.(copy) ?? null
   // A badge or signed-in account without an e-mail address gets no mail
   // (the server finds no recipient, #651): don't claim one was sent. A free
@@ -89,7 +90,9 @@ export function PaymentConfirmation({
   return (
     <PaymentFrame
       amount={amount}
-      free={amount === 0}
+      // A confirmed payment is only shown here once it is approved. The others
+      // are a promise: the invoice, or a paylink nobody tells us about.
+      due={amount !== 0 && !confirmed}
       footer={
         ownDevice && billId ? (
           <PdfDownloadLink choice={choice} billId={billId} sleep={sleep} />
