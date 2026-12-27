@@ -302,6 +302,31 @@ test("a review older than the recording doesn't count, and unknown journeys aren
   }
 });
 
+test("the PR page is never headed better than its findings and journey results", () => {
+  const page = (over: Partial<DossierDomainVerdict>) =>
+    buildWalkthroughHtml({
+      title: "T",
+      after: { viewport: { width: 390, height: 844, mobile: true }, filmed: false, steps: [] },
+      verdict: {
+        domainId: "t",
+        commit: "abc1234",
+        auditedAt: "x",
+        verdict: "OK to deploy",
+        journeyResults: [],
+        findings: [],
+        noticedAlongTheWay: [],
+        notCovered: [],
+        ...over,
+      },
+    });
+  assert.match(page({}), /<p class="verdict ok">/);
+  const failed = page({ journeyResults: [{ id: "BIL-J1", result: "FAIL", note: "Stuck <b>" }] });
+  assert.match(failed, /<p class="verdict bad">/);
+  assert.match(failed, /BIL-J1[^<]*Stuck &lt;b&gt;/);
+  const blocked = page({ findings: [{ severity: "blocker", isNew: true, summary: "Broken" }] });
+  assert.match(blocked, /<p class="verdict bad">/);
+});
+
 test("a finding about the email or a copied journey still shows its picture", () => {
   const shot = { rel: "assets/bil-j4-03-paid.png", src: "x", caption: "Paid", narrow: false };
   const journeyShots = [{ ...shot, aliases: ["stills/03-status.png"] }];
@@ -328,6 +353,8 @@ test("locateShot finds a finding's screenshot by path or file name, and nothing 
   assert.equal(locateShot("before/stills/03-status.png", shots)?.rel, "before/stills/03-status.png");
   assert.equal(locateShot(".verify/x/after/stills/03-status.png", shots)?.rel, shots[0].rel);
   assert.equal(locateShot("03-status (footer)", shots)?.rel, shots[0].rel);
+  assert.equal(locateShot("See after/stills/03-status.png.", shots)?.rel, shots[0].rel);
+  assert.equal(locateShot('"03-status.png": footer', shots)?.rel, shots[0].rel);
   assert.equal(locateShot("a-p1.png", shots)?.rel, "assets/a-p1.png");
   assert.equal(locateShot("the last screen", shots), undefined);
   assert.equal(locateShot(undefined, shots), undefined);

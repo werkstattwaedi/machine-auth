@@ -65,6 +65,7 @@ export function locateShot(step: string | undefined, shots: Shot[]): Shot | unde
   const words = step
     .replace(/\\/g, "/")
     .split(/[\s,;()`]+/)
+    .map((w) => w.replace(/^["'«“”‘’]+|["'»“”‘’.:!?]+$/g, ""))
     .filter(Boolean);
   return (
     shots.find((s) => names(s).some((n) => words.some((w) => w === n || w.endsWith(`/${n}`)))) ??
@@ -74,6 +75,24 @@ export function locateShot(step: string | undefined, shots: Shot[]): Shot | unde
 
 export function isBlocking(f: DossierAuditFinding): boolean {
   return f.isNew !== false && (f.severity === "blocker" || f.severity === "major");
+}
+
+/** The answer of one or more reviews together: never better than any finding or result in them. */
+export function overallVerdict(verdicts: DossierDomainVerdict[]): DossierVerdictLevel {
+  const findings = verdicts.flatMap((v) => v.findings);
+  const results = verdicts.flatMap((v) => v.journeyResults ?? []);
+  if (
+    verdicts.some((v) => v.verdict === "NOT OK") ||
+    findings.some(isBlocking) ||
+    results.some((r) => r.result === "FAIL")
+  ) {
+    return "NOT OK";
+  }
+  const remarks =
+    findings.length > 0 ||
+    verdicts.some((v) => v.verdict === "OK with remarks") ||
+    results.some((r) => r.result === "REMARK");
+  return remarks ? "OK with remarks" : "OK to deploy";
 }
 
 export interface AttentionSource {

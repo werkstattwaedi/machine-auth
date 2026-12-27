@@ -2,7 +2,15 @@
 // SPDX-License-Identifier: MIT
 
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
@@ -487,6 +495,46 @@ test("release report: a change missing from the recording is a gap, one left out
       JSON.stringify({ ...listed, commit: "old9999" }),
     );
     assert.match(compile(tmp).html, /Not complete/);
+  }));
+
+test("release report: re-recorded screens, lost pictures and an unknown list of changes are gaps", () =>
+  withTmp((tmp) => {
+    passedTests(tmp);
+    writeDossier(tmp, { journeyResults: bothOk });
+    assert.ok(compile(tmp).verifiedHeadPath);
+
+    const verdictPath = join(tmp, "billing/verdict.json");
+    const longAgo = new Date("2026-01-01");
+    utimesSync(verdictPath, longAgo, longAgo);
+    const outdated = compile(tmp);
+    assert.match(outdated.html, /recorded again/);
+    assert.equal(outdated.verifiedHeadPath, null);
+
+    writeDossier(tmp, { journeyResults: bothOk });
+    mkdirSync(join(tmp, "changes"), { recursive: true });
+    writeFileSync(
+      join(tmp, "changes/steps.json"),
+      JSON.stringify({ steps: [{ index: 1, caption: "One", stills: ["stills/lost.png"] }] }),
+    );
+    writeFileSync(
+      join(tmp, "changes/verdict.json"),
+      JSON.stringify({ commit: "abc1234", verdict: "OK to deploy", findings: [] }),
+    );
+    const lost = compile(tmp);
+    assert.match(lost.html, /<li>[^<]*stills\/lost\.png/);
+    assert.equal(lost.verifiedHeadPath, null);
+
+    mkdirSync(join(tmp, "changes/stills"));
+    writeFileSync(join(tmp, "changes/stills/lost.png"), "x");
+    assert.ok(compile(tmp).verifiedHeadPath);
+    rmSync(join(tmp, "release-walkthroughs.json"));
+    assert.equal(compile(tmp).verifiedHeadPath, null);
+  }));
+
+test("a mistake in left-out.json is named", () =>
+  withTmp((tmp) => {
+    writeFileSync(join(tmp, "left-out.json"), JSON.stringify([{ number: 931 }]));
+    assert.throws(() => compile(tmp), /left-out\.json must be a list/);
   }));
 
 test("a run that never tested anything is not a result", () => {

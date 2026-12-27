@@ -14,6 +14,7 @@ import {
   deliverableShots,
   isBlocking,
   locatableShots,
+  overallVerdict,
   plural,
   renderAttention,
   renderCounts,
@@ -48,8 +49,9 @@ export interface ReleaseDomainInput {
   /** Empty when the domain was not recorded. */
   journeys: DossierJourneyRecord[];
   verdict: DossierDomainVerdict | null;
-  /** The verdict is about the reported commit. */
+  /** The verdict is about the reported commit and not older than the recording. */
   verdictCurrent: boolean;
+  verdictOutdated: boolean;
   invariants: InvariantResult | null;
   invariantsCurrent: boolean;
 }
@@ -145,23 +147,35 @@ function findGaps(input: ReleaseReportInput): string[] {
   if (input.releaseSummary && !input.releaseSummaryCurrent) {
     gaps.push(`The list of changes was made for ${input.releaseSummary.commit}.`);
   }
+  if (!input.releaseSummary) {
+    gaps.push("Nobody checked what changed on the screens since the last deploy.");
+  }
   if (stepZeroSteps(input).length === 0) {
-    if (input.changesFolder) {
-      gaps.push("The recording of the changes has no steps.");
-    } else if (!input.releaseSummary) {
-      gaps.push("Nobody checked what changed on the screens since the last deploy.");
-    }
-  } else if (!input.stepZeroCurrent) {
-    gaps.push(reviewGap("The changes", input.stepZero!.verdict));
+    if (input.changesFolder) gaps.push("The recording of the changes has no steps.");
+  } else {
+    const { verdict, verdictOutdated, mediaDir, manifest } = input.stepZero!;
+    if (!input.stepZeroCurrent) gaps.push(reviewGap("The changes", verdict, verdictOutdated));
+    gaps.push(
+      ...pictureGap("The changes", mediaDir, [
+        ...manifest.steps.flatMap((s) => s.stills),
+        ...manifest.steps.flatMap((s) => (s.deliverables ?? []).flatMap((d) => d.pdfPageFiles)),
+      ]),
+    );
   }
   for (const d of input.domains) {
     if (d.journeys.length === 0) gaps.push(`${d.title}: journeys not recorded.`);
-    else if (!d.verdictCurrent) gaps.push(reviewGap(d.title, d.verdict));
+    else if (!d.verdictCurrent) gaps.push(reviewGap(d.title, d.verdict, d.verdictOutdated));
     else {
       const reviewed = new Set((d.verdict?.journeyResults ?? []).map((r) => r.id));
       const open = d.journeys.filter((j) => !reviewed.has(j.id)).map((j) => j.id);
       if (open.length > 0) gaps.push(`${d.title}, ${open.join(", ")}: Not reviewed.`);
     }
+    gaps.push(
+      ...pictureGap(d.title, d.dir, [
+        ...d.journeys.flatMap((j) => j.steps.map((s) => s.imageFile)),
+        ...d.journeys.flatMap((j) => j.deliverables.flatMap((doc) => doc.pdfPageFiles)),
+      ]),
+    );
     if (!d.invariants) gaps.push(`${d.title}: Tests not run.`);
     else if (!d.invariantsCurrent) {
       gaps.push(`${d.title}: Tests not run at this commit, only at ${d.invariants.commit}.`);
@@ -170,7 +184,15 @@ function findGaps(input: ReleaseReportInput): string[] {
   return gaps;
 }
 
-function reviewGap(what: string, verdict: DossierDomainVerdict | null): string {
+function pictureGap(what: string, dir: string, files: string[]): string[] {
+  const missing = files.filter((rel) => !existsSync(join(dir, rel)));
+  return missing.length > 0
+    ? [`${what}: ${plural(missing.length, "picture")} missing: ${missing.join(", ")}.`]
+    : [];
+}
+
+function reviewGap(what: string, verdict: DossierDomainVerdict | null, outdated: boolean): string {
+  if (verdict && outdated) return `${what}: Not reviewed since it was recorded again.`;
   return verdict
     ? `${what}: Not reviewed at this commit, only at ${verdict.commit}.`
     : `${what}: Not reviewed.`;
@@ -193,23 +215,11 @@ export interface ReleaseStatus {
 /** The answer of the report. Never better than any single result it shows. */
 export function assessRelease(input: ReleaseReportInput): ReleaseStatus {
   const gaps = findGaps(input);
-  const verdicts = currentVerdicts(input);
-  const findings = verdicts.flatMap((v) => v.findings);
-  const results = verdicts.flatMap((v) => v.journeyResults ?? []);
-  if (
-    testsLabel(input.domains) === "Tests failed" ||
-    verdicts.some((v) => v.verdict === "NOT OK") ||
-    findings.some(isBlocking) ||
-    results.some((r) => r.result === "FAIL")
-  ) {
+  const label = overallVerdict(currentVerdicts(input));
+  if (testsLabel(input.domains) === "Tests failed" || label === "NOT OK") {
     return { label: "NOT OK", tone: "bad", gaps };
   }
   if (gaps.length > 0) return { label: "Not complete", tone: "open", gaps };
-  const remarks =
-    findings.length > 0 ||
-    verdicts.some((v) => v.verdict === "OK with remarks") ||
-    results.some((r) => r.result === "REMARK");
-  const label = remarks ? "OK with remarks" : "OK to deploy";
   return { label, tone: VERDICT_TONE[label], gaps };
 }
 

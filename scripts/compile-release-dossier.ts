@@ -19,7 +19,11 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { readInvariantResults } from "./dossier/invariants.ts";
 import { DOSSIER_DOMAINS } from "./dossier/registry.ts";
-import { loadDomainJourneys, loadStepZeroRecording } from "./verify/render-html.ts";
+import {
+  isDomainReviewOutdated,
+  loadDomainJourneys,
+  loadStepZeroRecording,
+} from "./verify/render-html.ts";
 import {
   assessRelease,
   buildReleaseReportHtml,
@@ -61,6 +65,18 @@ function commitMatches(
     fullSha.startsWith(verdictCommit) ||
     verdictCommit.startsWith(gitSha)
   );
+}
+
+/** Written by hand, so a mistake in it is named instead of crashing somewhere later. */
+function readLeftOut(path: string): LeftOutChange[] {
+  if (!existsSync(path)) return [];
+  const raw: unknown = JSON.parse(readFileSync(path, "utf-8"));
+  const valid = (e: LeftOutChange | null) =>
+    Number.isSafeInteger(e?.number) && typeof e?.reason === "string" && e.reason.trim() !== "";
+  if (!Array.isArray(raw) || !raw.every(valid)) {
+    throw new Error(`${path} must be a list of { "number": <PR>, "reason": "<why>" }`);
+  }
+  return raw as LeftOutChange[];
 }
 
 export function compileReleaseDossier(opts: {
@@ -182,26 +198,25 @@ export function compileReleaseDossier(opts: {
   writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n");
 
   const invariantResults = readInvariantResults(dossierRootDir);
-  const leftOutPath = join(dossierRootDir, "left-out.json");
   const report: ReleaseReportInput = {
     commit: gitSha.slice(0, 8),
     stepZero,
-    stepZeroCurrent: commitMatches(
-      stepZero?.verdict?.commit,
-      gitSha,
-      fullSha,
-      join(dossierRootDir, "changes/verdict.json"),
-    ),
+    stepZeroCurrent:
+      commitMatches(
+        stepZero?.verdict?.commit,
+        gitSha,
+        fullSha,
+        join(dossierRootDir, "changes/verdict.json"),
+      ) && !stepZero?.verdictOutdated,
     changesFolder: existsSync(join(dossierRootDir, "changes")),
     releaseSummary,
     releaseSummaryCurrent:
       releaseSummary?.commit === undefined || commitMatches(releaseSummary.commit, gitSha, fullSha),
-    leftOut: existsSync(leftOutPath)
-      ? (JSON.parse(readFileSync(leftOutPath, "utf-8")) as LeftOutChange[])
-      : [],
+    leftOut: readLeftOut(join(dossierRootDir, "left-out.json")),
     domains: DOSSIER_DOMAINS.map((reg) => {
       const entry = domainEntries.find((d) => d.domainId === reg.domainId);
       const invariants = invariantResults.find((r) => r.domainId === reg.domainId) ?? null;
+      const verdictOutdated = isDomainReviewOutdated(join(dossierRootDir, reg.domainId));
       return {
         domainId: reg.domainId,
         title: reg.title,
@@ -209,12 +224,14 @@ export function compileReleaseDossier(opts: {
         dir: join(dossierRootDir, reg.domainId),
         journeys: entry?.journeys ?? [],
         verdict: entry?.verdict ?? null,
-        verdictCurrent: commitMatches(
-          entry?.verdict?.commit,
-          gitSha,
-          fullSha,
-          join(dossierRootDir, reg.domainId, "verdict.json"),
-        ),
+        verdictOutdated,
+        verdictCurrent:
+          commitMatches(
+            entry?.verdict?.commit,
+            gitSha,
+            fullSha,
+            join(dossierRootDir, reg.domainId, "verdict.json"),
+          ) && !verdictOutdated,
         invariants,
         invariantsCurrent: commitMatches(invariants?.commit, gitSha, fullSha),
       };

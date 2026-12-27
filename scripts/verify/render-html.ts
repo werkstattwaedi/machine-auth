@@ -24,6 +24,7 @@ import {
   deliverableShots,
   isBlocking,
   locatableShots,
+  overallVerdict,
   plural,
   renderAttention,
   renderCounts,
@@ -224,10 +225,15 @@ export function buildWalkthroughHtml(opts: {
     value ? `<p><strong>${name}:</strong> ${escapeHtml(value)}</p>` : "";
   const blocking = verdict?.findings.filter(isBlocking).length ?? 0;
   const remarks = (verdict?.findings.length ?? 0) - blocking;
+  const level = verdict ? overallVerdict([verdict]) : null;
+  // A result without a finding of its own would otherwise be shown nowhere.
+  const results = (verdict?.journeyResults ?? [])
+    .filter((r) => r.result === "FAIL" || (r.result === "REMARK" && verdict?.findings.length === 0))
+    .map((r) => `${r.id}: ${r.result === "FAIL" ? "Fail" : "Remark"}${r.note ? `. ${r.note}` : ""}`);
   const header = [
     `<h1>${escapeHtml(title)}</h1>`,
-    verdict
-      ? renderVerdict(PR_VERDICT_LABEL[verdict.verdict], VERDICT_TONE[verdict.verdict])
+    level
+      ? renderVerdict(PR_VERDICT_LABEL[level], VERDICT_TONE[level])
       : renderVerdict("Not reviewed", "open"),
     renderCounts([
       ...(blocking > 0 ? [plural(blocking, "blocking finding")] : []),
@@ -242,7 +248,7 @@ export function buildWalkthroughHtml(opts: {
 
   const main = [
     verdict
-      ? renderAttention([{ verdict, shots: allShots }])
+      ? renderAttention([{ verdict, shots: allShots }], results)
       : renderAttention([], [
           opts.verdictOutdated
             ? "The review is older than the recording, so it doesn't count."
@@ -305,6 +311,13 @@ function copyRunMedia(srcVersionDir: string, dstVersionDir: string, manifest: Re
   }
 }
 
+/** Recorded again after the review: nobody has looked at these screens. */
+export function isReviewOutdated(verdictPath: string, recordings: string[]): boolean {
+  if (!existsSync(verdictPath)) return false;
+  const reviewedAt = statSync(verdictPath).mtimeMs;
+  return recordings.some((path) => existsSync(path) && statSync(path).mtimeMs > reviewedAt);
+}
+
 export function renderWalkthroughPage(opts: {
   dir: string;
   title: string;
@@ -333,12 +346,10 @@ export function renderWalkthroughPage(opts: {
     ? (JSON.parse(readFileSync(verdictPath, "utf-8")) as DossierDomainVerdict)
     : null;
 
-  // Recorded again after the review: nobody has looked at these screens.
-  const recordedAt = Math.max(
-    statSync(join(afterSrcDir, "steps.json")).mtimeMs,
-    beforeManifest ? statSync(join(beforeSrcDir, "steps.json")).mtimeMs : 0,
-  );
-  const verdictOutdated = verdict !== null && statSync(verdictPath).mtimeMs < recordedAt;
+  const verdictOutdated = isReviewOutdated(verdictPath, [
+    join(afterSrcDir, "steps.json"),
+    ...(beforeManifest ? [join(beforeSrcDir, "steps.json")] : []),
+  ]);
 
   const pageDir = join(dir, "page");
   rmSync(pageDir, { recursive: true, force: true });
@@ -380,6 +391,8 @@ export interface StepZeroRecording {
   mediaDir: string;
   manifest: RecordedRunManifest;
   verdict: DossierDomainVerdict | null;
+  /** The verdict is older than the recording. */
+  verdictOutdated: boolean;
   prs: number[];
   pngFiles: string[];
 }
@@ -427,9 +440,19 @@ export function loadStepZeroRecording(dossierRootDir: string): StepZeroRecording
     mediaDir,
     manifest,
     verdict,
+    verdictOutdated: isReviewOutdated(verdictPath, [stepsPath]),
     prs: [...prSet].sort((a, b) => a - b),
     pngFiles: [...pngSet],
   };
+}
+
+export function isDomainReviewOutdated(domainDir: string): boolean {
+  if (!existsSync(domainDir)) return false;
+  const recordings = readdirSync(domainDir).filter((f) => f.endsWith("journeys.json"));
+  return isReviewOutdated(
+    join(domainDir, "verdict.json"),
+    recordings.map((f) => join(domainDir, f)),
+  );
 }
 
 export function loadDomainJourneys(domainDir: string): DossierJourneyRecord[] {
