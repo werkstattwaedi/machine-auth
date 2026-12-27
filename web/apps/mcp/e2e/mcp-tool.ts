@@ -7,11 +7,21 @@
 import { createHash, randomBytes } from "node:crypto"
 import { Timestamp } from "firebase-admin/firestore"
 import { expect } from "@playwright/test"
-import { APP_ORIGIN, getAdminFirestore } from "./helpers"
-import { ADMIN_UID } from "./global-setup"
+import { APP_ORIGIN, getAdminAuth, getAdminFirestore } from "./helpers"
+import { ADMIN_EMAIL, ADMIN_UID } from "./global-setup"
+
+/** Approving takes a Google sign-in, so a connected account always has one. */
+async function linkGoogle(): Promise<void> {
+  const { providerData } = await getAdminAuth().getUser(ADMIN_UID)
+  if (providerData.some((p) => p.providerId === "google.com")) return
+  await getAdminAuth().updateUser(ADMIN_UID, {
+    providerToLink: { providerId: "google.com", uid: "google-e2e-admin", email: ADMIN_EMAIL },
+  })
+}
 
 /** A connected app; how one connects is mcp-journey.spec.ts. */
 export async function connectedToken(): Promise<string> {
+  await linkGoogle()
   const db = getAdminFirestore()
   const token = randomBytes(32).toString("base64url")
   const userId = db.doc(`users/${ADMIN_UID}`)
