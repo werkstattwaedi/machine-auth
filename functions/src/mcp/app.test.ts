@@ -7,7 +7,7 @@ import type { Server } from "http";
 import express from "express";
 import request from "supertest";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { createMcpApp } from "./app";
+import { createMcpApp, networkOf } from "./app";
 import { isAccountDomainAllowed, mcpConfigFrom } from "./config";
 
 const ORIGIN = "https://mcp.example.test";
@@ -60,6 +60,16 @@ describe("MCP app", () => {
       .send("{");
     expect(broken.status).to.equal(400);
     expect((await request(createMcpApp()).get("/nothing")).status).to.equal(404);
+  });
+});
+
+describe("networkOf", () => {
+  it("takes an IPv6 /64 as one and leaves IPv4 alone", () => {
+    expect(networkOf("2001:db8:0:1::5")).to.equal("2001:db8:0:1");
+    expect(networkOf("2001:0db8:0000:0001:a:b:c:d")).to.equal("2001:db8:0:1");
+    expect(networkOf("::1")).to.equal("0:0:0:0");
+    expect(networkOf("192.0.2.1")).to.equal("192.0.2.1");
+    expect(networkOf("::ffff:192.0.2.1")).to.equal("::ffff:192.0.2.1");
   });
 });
 

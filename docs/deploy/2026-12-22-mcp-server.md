@@ -46,7 +46,10 @@ the operations repo, then start the deploy again.
    `https://oww-maco-staging-mcp.web.app`. Staging's value goes into
    `config.staging.jsonc`. When `config.jsonc` (production) gets a value,
    `config.staging.jsonc` and `config.local.jsonc` must have their own, or
-   they inherit production's. `web.adminDomain` is where the sign-in page sends
+   they inherit production's; the same goes for `web.mcpAccountDomains`, the
+   mail domains whose accounts may use it (empty lets every admin in; check
+   `MCP_ACCOUNT_DOMAINS` in `functions/.env.<project-id>` before the deploy).
+   `web.adminDomain` is where the sign-in page sends
    an admin whose account has no Google sign-in yet.
 
 **Check:** `deploy.sh` says "Hosting (hosting:checkout,hosting:admin,hosting:mcp)"

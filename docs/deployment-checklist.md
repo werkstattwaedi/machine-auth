@@ -397,7 +397,8 @@ in [`data-protection.md`](data-protection.md) before switching it on.
 4. **Operations config:** `web.mcpOrigin`, for example
    `https://mcp.example.org`: https, no path, no slash at the end. Also
    `web.adminDomain`, where admins link a Google sign-in. The environment overlays inherit `config.jsonc`, so
-   staging and local need their own `mcpOrigin` (or `""`). Set
+   staging and local need their own `mcpOrigin` and `mcpAccountDomains` (or
+   `""`) where production's don't fit. Set
    `web.mcpAccountDomains` to your own Workspace domain, or leave it out if
    every admin's address is hosted by Google (Gmail or Workspace). Then
    `npm run generate-env`.

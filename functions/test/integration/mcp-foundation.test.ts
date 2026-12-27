@@ -124,6 +124,11 @@ describe("MCP foundation (integration)", function () {
       }
     });
 
+    it("stops a connection when the account's address is no longer Google's", async () => {
+      await db.doc("users/admin1").update({ email: "new@example.com" });
+      expect(await reasonOf(resolveAccount("admin1"))).to.equal("account");
+    });
+
     it("refuses a disabled or missing sign-in", async () => {
       await getAuth().updateUser("admin1", { disabled: true });
       expect(await reasonOf(resolveAccount("admin1"))).to.equal("account");

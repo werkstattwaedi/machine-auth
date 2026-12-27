@@ -149,6 +149,9 @@ describe("MCP OAuth routes", () => {
     await ask(`192.0.2.1, ${proxy}`);
     expect((await ask(`192.0.2.1, ${proxy}`)).status).to.equal(429);
     expect((await ask(`192.0.2.2, ${proxy}`)).status).to.equal(400);
+    // What was refused doesn't use up the limit they share.
+    for (let i = 0; i < 25; i++) await ask(`192.0.2.1, ${proxy}`);
+    expect((await ask(`192.0.2.3, ${proxy}`)).status).to.equal(400);
     // Pretending to be the other caller doesn't touch their count.
     for (let i = 0; i < 3; i++) await ask(`192.0.2.2, 203.0.113.9, ${proxy}`);
     expect((await ask(`192.0.2.2, ${proxy}`)).status).to.equal(400);

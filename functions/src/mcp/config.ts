@@ -33,7 +33,12 @@ export function isAccountDomainAllowed(email: unknown, domains: string): boolean
 
 /** The operations config may limit the server to accounts of our own domain. */
 export function mayUseMcp(email: unknown): boolean {
-  return isAccountDomainAllowed(email, accountDomainsParam.value());
+  const domains = accountDomainsParam.value();
+  const isDomain = (entry: string) => /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(entry.trim());
+  if (domains.trim() !== "" && !domains.split(",").every(isDomain)) {
+    logger.error("web.mcpAccountDomains must be mail domains separated by commas (operations config).");
+  }
+  return isAccountDomainAllowed(email, domains);
 }
 
 export interface McpConfig {

@@ -95,11 +95,18 @@ interface Emails {
   google: string | undefined;
 }
 
+/** Whether the linked Google account has the account's own address. */
+function isOwnGoogleAccount(emails: Emails): emails is Emails & { google: string } {
+  return !!emails.google && emails.google === emails.account;
+}
+
 const REFUSED = "This account has no access.";
 
 /** The account's rights right now. Throws `AccessRefusedError` if none. */
 export async function resolveAccount(uid: string): Promise<AccountAccess> {
-  const { capabilities } = await loadAccount(uid);
+  const { capabilities, emails } = await loadAccount(uid);
+  // As at the approval: a changed address must not carry a connection along.
+  if (!isOwnGoogleAccount(emails)) throw new AccessRefusedError("account", REFUSED);
   return { uid, capabilities };
 }
 
@@ -193,7 +200,7 @@ export async function requirePageAccount(request: CallableRequest<unknown>): Pro
     );
   }
   const { emails, capabilities } = account;
-  if (!emails.google || emails.google !== emails.account) {
+  if (!isOwnGoogleAccount(emails)) {
     throw pageError(
       "permission-denied",
       "Die Adresse deines Google-Kontos ist nicht die deines OWW-Kontos.",

@@ -242,7 +242,9 @@ Cloud Logging (30 days unless set otherwise), not a collection of ours.
 **The request limit counts per account.** Everyone on claude.ai arrives from
 the same few addresses, so a limit per address would let one admin slow down
 the others. On `/mcp` the address only has a wide limit against floods; the
-sign-in endpoints keep the narrow one.
+sign-in endpoints keep the narrow one. An
+address here is the whole forwarding chain, because behind Hosting the last
+entry is a proxy that callers share; the proxy has a wider limit of its own.
 
 **Rollout.** Staging first, with sign-in, a catalog query, and overdue bills
 with a page. Production starts read-only. Know-how such as the picture style and the copy
