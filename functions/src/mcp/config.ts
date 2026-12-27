@@ -14,6 +14,28 @@ import { defineString } from "firebase-functions/params";
 // that never set it up deploys and runs as before.
 const mcpOriginParam = defineString("MCP_ORIGIN", { default: "" });
 
+// Comma-separated mail domains whose accounts may use the server. Empty (the
+// default) leaves it to the roles alone.
+const accountDomainsParam = defineString("MCP_ACCOUNT_DOMAINS", { default: "" });
+
+/**
+ * Whether an account's address is in one of the allowed domains, exactly: a
+ * subdomain is another domain. A list without a usable entry admits nobody.
+ */
+export function isAccountDomainAllowed(email: unknown, domains: string): boolean {
+  if (domains.trim() === "") return true;
+  if (typeof email !== "string") return false;
+  const domain = email.slice(email.lastIndexOf("@") + 1).trim().toLowerCase();
+  return (
+    domain !== "" && domains.split(",").some((entry) => entry.trim().toLowerCase() === domain)
+  );
+}
+
+/** The operations config may limit the server to accounts of our own domain. */
+export function mayUseMcp(email: unknown): boolean {
+  return isAccountDomainAllowed(email, accountDomainsParam.value());
+}
+
 export interface McpConfig {
   /** `https://mcp.…`: the web app, and the OAuth issuer. No trailing slash. */
   origin: string;

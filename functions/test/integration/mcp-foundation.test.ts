@@ -106,6 +106,24 @@ describe("MCP foundation (integration)", function () {
       expect(await reasonOf(resolveAccount("admin1"))).to.equal("account");
     });
 
+    it("refuses an admin outside the allowed domains, for tools and pages", async () => {
+      const before = process.env.MCP_ACCOUNT_DOMAINS;
+      try {
+        process.env.MCP_ACCOUNT_DOMAINS = "example.com";
+        await resolveAccount("admin1");
+        await requirePageAccount(page("admin1"));
+        process.env.MCP_ACCOUNT_DOMAINS = "example.org";
+        expect(await reasonOf(resolveAccount("admin1"))).to.equal("account");
+        expect(
+          await reasonOf(requireCapability({ uid: "admin1", scopes: READ }, "bills.read", TOUCHED))
+        ).to.equal("account");
+        expect(await reasonOf(requirePageAccount(page("admin1")))).to.equal("permission-denied");
+      } finally {
+        if (before === undefined) delete process.env.MCP_ACCOUNT_DOMAINS;
+        else process.env.MCP_ACCOUNT_DOMAINS = before;
+      }
+    });
+
     it("refuses a disabled or missing sign-in", async () => {
       await getAuth().updateUser("admin1", { disabled: true });
       expect(await reasonOf(resolveAccount("admin1"))).to.equal("account");

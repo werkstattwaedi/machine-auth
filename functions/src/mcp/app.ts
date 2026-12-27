@@ -12,6 +12,7 @@
  * browser page of someone else has no token to send.
  */
 
+import { createHash } from "node:crypto";
 import express from "express";
 import { rateLimit, type Options } from "express-rate-limit";
 import * as logger from "firebase-functions/logger";
@@ -72,10 +73,24 @@ function limited(options: Partial<Options> = {}, factor = 1): express.RequestHan
   });
 }
 
+/**
+ * The caller, as the whole X-Forwarded-For chain. Behind Hosting the last
+ * address is one of Google's proxies, shared by everybody; which entry before
+ * it is the caller is not documented. With the whole chain nobody can end up
+ * with somebody else's key: the proxies append the sender's own address. A
+ * forged beginning only gives a caller more keys of their own, and `perProxy`
+ * bounds that.
+ */
+function callerKey(req: express.Request): string {
+  const chain = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "");
+  return createHash("sha256").update(chain.replace(/\s+/g, "")).digest("base64url");
+}
+
 export function createMcpApp(): express.Express {
   const app = express();
   app.disable("x-powered-by");
-  // One proxy in front, as for `adminApp`.
+  // Only the last address is sure: the caller's when the function is called
+  // directly, a proxy's behind Hosting.
   app.set("trust proxy", 1);
 
   app.use((_req, res, next) => {
@@ -94,9 +109,12 @@ export function createMcpApp(): express.Express {
   });
   // Everyone on claude.ai arrives from the same few addresses of Anthropic, so
   // for /mcp the address only stops a flood; the account has the real limit.
-  const perAddress = limited();
-  const flood = limited({}, 10);
-  app.use((req, res, next) => (isMcp(req) ? flood : perAddress)(req, res, next));
+  const perProxy = limited({}, 10);
+  const perCaller = limited({ keyGenerator: callerKey });
+  const mcpPerProxy = limited({}, 100);
+  const mcpPerCaller = limited({ keyGenerator: callerKey }, 10);
+  app.use((req, res, next) => (isMcp(req) ? mcpPerProxy : perProxy)(req, res, next));
+  app.use((req, res, next) => (isMcp(req) ? mcpPerCaller : perCaller)(req, res, next));
   app.use(express.json({ limit: "1mb" }));
   app.use(express.urlencoded({ extended: false, limit: "64kb" }));
 

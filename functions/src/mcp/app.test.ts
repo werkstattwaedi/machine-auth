@@ -8,7 +8,7 @@ import express from "express";
 import request from "supertest";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { createMcpApp } from "./app";
-import { mcpConfigFrom } from "./config";
+import { isAccountDomainAllowed, mcpConfigFrom } from "./config";
 
 const ORIGIN = "https://mcp.example.test";
 
@@ -60,6 +60,37 @@ describe("MCP app", () => {
       .send("{");
     expect(broken.status).to.equal(400);
     expect((await request(createMcpApp()).get("/nothing")).status).to.equal(404);
+  });
+});
+
+describe("isAccountDomainAllowed", () => {
+  it("lets everybody in without a list", () => {
+    expect(isAccountDomainAllowed("a@gmail.example", "")).to.equal(true);
+    expect(isAccountDomainAllowed(undefined, " ")).to.equal(true);
+  });
+
+  it("matches the domain exactly", () => {
+    const domains = "example.test, Other.test";
+    for (const email of ["a@example.test", "a@EXAMPLE.test", "a@other.test"]) {
+      expect(isAccountDomainAllowed(email, domains), email).to.equal(true);
+    }
+    for (const email of [
+      "a@sub.example.test",
+      "a@notexample.test",
+      "a@example.test.evil",
+      "a@example.test@evil.test",
+      "",
+      null,
+      undefined,
+    ]) {
+      expect(isAccountDomainAllowed(email, domains), String(email)).to.equal(false);
+    }
+  });
+
+  it("admits nobody when the list has no usable entry", () => {
+    for (const email of ["a@example.test", "", "a@"]) {
+      expect(isAccountDomainAllowed(email, ","), email).to.equal(false);
+    }
   });
 });
 

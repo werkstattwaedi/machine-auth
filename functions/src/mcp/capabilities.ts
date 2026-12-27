@@ -15,6 +15,7 @@ import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 import { HttpsError, type CallableRequest } from "firebase-functions/v2/https";
 import type { McpErrorReason, McpScope } from "@oww/shared";
+import { mayUseMcp } from "./config";
 
 /** One per kind of data; names what the account can do, not a collection. */
 export const READ_CAPABILITIES = [
@@ -57,7 +58,7 @@ export interface AccountAccess {
 }
 
 export type RefusalReason =
-  /** No users doc or no sign-in, disabled, or a role without any rights. */
+  /** No users doc or no sign-in, disabled, no rights, or a domain not let in. */
   | "account"
   /** The account lacks this capability. */
   | "capability"
@@ -115,14 +116,16 @@ async function loadAccount(uid: string): Promise<AccountAccess & { emails: Email
       }),
   ]);
   const capabilities = capabilitiesOf(user.get("roles"));
-  if (!authUser || authUser.disabled || capabilities.length === 0) {
+  const email: unknown = user.get("email");
+  // Checked on every call like the role, so it also stops what is connected.
+  if (!authUser || authUser.disabled || capabilities.length === 0 || !mayUseMcp(email)) {
     throw new AccessRefusedError("account", REFUSED);
   }
   const google = authUser.providerData.find((p) => p.providerId === "google.com");
   return {
     uid,
     capabilities,
-    emails: { account: user.get("email"), google: google?.email?.trim().toLowerCase() },
+    emails: { account: email, google: google?.email?.trim().toLowerCase() },
   };
 }
 

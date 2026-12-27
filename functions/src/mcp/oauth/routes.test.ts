@@ -138,4 +138,37 @@ describe("MCP OAuth routes", () => {
     expect((await ask("192.0.2.2")).status).to.equal(400);
     delete process.env.MCP_RATE_LIMIT;
   });
+
+  it("counts callers apart who arrive through the same proxy", async () => {
+    process.env.MCP_RATE_LIMIT = "2";
+    const app = createMcpApp();
+    const ask = (chain: string) =>
+      request(app).post("/oauth/token").set("X-Forwarded-For", chain).type("form").send({});
+    const proxy = "198.51.100.1";
+    await ask(`192.0.2.1, ${proxy}`);
+    await ask(`192.0.2.1, ${proxy}`);
+    expect((await ask(`192.0.2.1, ${proxy}`)).status).to.equal(429);
+    expect((await ask(`192.0.2.2, ${proxy}`)).status).to.equal(400);
+    // Pretending to be the other caller doesn't touch their count.
+    for (let i = 0; i < 3; i++) await ask(`192.0.2.2, 203.0.113.9, ${proxy}`);
+    expect((await ask(`192.0.2.2, ${proxy}`)).status).to.equal(400);
+    delete process.env.MCP_RATE_LIMIT;
+  });
+
+  it("bounds a caller who makes up a new chain each time", async () => {
+    process.env.MCP_RATE_LIMIT = "2";
+    const app = createMcpApp();
+    const statuses: number[] = [];
+    for (let i = 0; i < 21; i++) {
+      const res = await request(app)
+        .post("/oauth/token")
+        .set("X-Forwarded-For", `10.0.0.${i}, 203.0.113.9`)
+        .type("form")
+        .send({});
+      statuses.push(res.status);
+    }
+    expect(statuses[19]).to.equal(400);
+    expect(statuses[20]).to.equal(429);
+    delete process.env.MCP_RATE_LIMIT;
+  });
 });

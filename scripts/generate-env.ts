@@ -72,6 +72,8 @@ const FUNCTIONS_PARAMS: VarMapping[] = [
   // MCP server for Claude (ADR-0055). Absent key → empty → the server is
   // off. The staging overlay must set its own origin: it inherits prod's.
   { envVar: "MCP_ORIGIN", jsonPath: "web.mcpOrigin" },
+  // Mail domains whose accounts may use it; empty → every account with rights.
+  { envVar: "MCP_ACCOUNT_DOMAINS", jsonPath: "web.mcpAccountDomains" },
 ];
 
 const FUNCTIONS_SECRETS: VarMapping[] = [

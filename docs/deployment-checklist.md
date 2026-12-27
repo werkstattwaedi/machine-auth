@@ -397,7 +397,9 @@ in [`data-protection.md`](data-protection.md) before switching it on.
 4. **Operations config:** `web.mcpOrigin`, for example
    `https://mcp.example.org`: https, no path, no slash at the end. Also
    `web.adminDomain`, where admins link a Google sign-in. The environment overlays inherit `config.jsonc`, so
-   staging and local need their own `mcpOrigin` (or `""`). Then
+   staging and local need their own `mcpOrigin` (or `""`). Set
+   `web.mcpAccountDomains` to your own Workspace domain, or leave it out if
+   every admin's address is hosted by Google (Gmail or Workspace). Then
    `npm run generate-env`.
 5. The `mcp-connected` mail template is published (below).
 6. After the deploy, an admin adds `<web.mcpOrigin>/mcp` in Claude as a custom

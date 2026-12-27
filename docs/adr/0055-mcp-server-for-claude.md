@@ -57,6 +57,10 @@ everything else is the app.
 - It has its own dependencies and could later serve members, who have no
   access to the admin app.
 
+**An installation can limit the server to accounts of its own mail domains**
+(`web.mcpAccountDomains`), so that only addresses it manages itself get in.
+It is checked on every call, like the role.
+
 **The person signs in and approves; Claude gets a limited token.** We run a
 small OAuth authorization server for this one resource:
 

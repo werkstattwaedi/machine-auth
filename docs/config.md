@@ -209,6 +209,7 @@ Parameters are set in your operations repo `config.jsonc` under `functions.*` an
 | `DIVERSIFICATION_SYSTEM_NAME` | System name for key diversification (e.g. `OwwMachineAuth`) |
 | `KIOSK_ELEVATION_TTL_MS` | Kiosk step-up elevation lifetime in ms (ADR-0041); `functions.kioskElevationTtlMs` in the operations config, empty/absent = 15 min |
 | `MCP_ORIGIN` | Address of the MCP server for Claude and its web app (ADR-0055), `https://…` without path; `web.mcpOrigin` in the operations config, empty/absent = switched off |
+| `MCP_ACCOUNT_DOMAINS` | Comma-separated mail domains whose accounts may use the MCP server, matched exactly; `web.mcpAccountDomains` in the operations config, empty/absent = every account with the rights |
 | `WALLEE_SPACE_ID` / `WALLEE_USER_ID` | Wallee space and application user, for the payment terminal (ADR-0051) and online payment (ADR-0056); `wallee.spaceId` / `wallee.userId`. Environments may share a space. Empty switches both off |
 | `WALLEE_TERMINAL_ID` | The terminal's Wallee **backend** id (`Transaction.terminal.id`), not the EP2 terminal id it reports over LTI; `wallee.terminalId`. Empty switches off the terminal only |
 | `WALLEE_REFERENCE_PREFIX` | `P` (prod) or `S` (staging): this environment's letter in payment references, so each ignores the other's payments in a shared space; `wallee.referencePrefix`. `P` creates online payments with real money only, `S` with simulated money only. Empty switches Wallee off |
