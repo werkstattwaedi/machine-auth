@@ -123,9 +123,9 @@ test("renderWalkthroughPage renders stills-only mode using manifest.viewport.wid
     assert.match(html, /test-bill-receipt-visit/);
     assert.match(html, /Quittung-RE-430010\.pdf/);
     assert.match(html, /PAYMENT_LABEL/);
-    // Strictly offline: zero external URLs, Google Fonts, or CDNs.
+    // Strictly offline: zero external URLs, stylesheets, or CDNs.
     assert.equal(/https?:\/\//i.test(html), false);
-    assert.equal(html.includes("fonts.googleapis.com"), false);
+    assert.doesNotMatch(html, /<link\b[^>]*rel=["']?stylesheet/i);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -297,7 +297,12 @@ test("compileDomainDossierHtml embeds release delta section and strictly offline
     assert.match(html, /Extra release walk/);
     assert.equal(/\bonclick=/i.test(html), false);
     assert.match(html, /data-tab="BIL-J1"/);
-    assert.equal(html.includes("fonts.googleapis.com"), false);
+    assert.doesNotMatch(html, /<link\b[^>]*rel=["']?stylesheet/i);
+    const externalUrls = html.match(/https?:\/\/[^\s"'<>]+/gi) ?? [];
+    assert.ok(externalUrls.length > 0);
+    for (const rawUrl of externalUrls) {
+      assert.equal(new URL(rawUrl).hostname, "github.com");
+    }
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

@@ -1186,11 +1186,25 @@ async function runServer(flags: Record<string, string | boolean>): Promise<void>
   }
 
   const server = createServer((req, res) => {
+    res.setHeader("Content-Type", "text/plain; charset=utf-8");
+    res.setHeader("X-Content-Type-Options", "nosniff");
     let body = "";
     req.on("data", (c) => (body += c));
     req.on("end", async () => {
+      let parsed: {
+        cmd?: string;
+        args?: string[];
+        flags?: Record<string, string | boolean>;
+      };
       try {
-        const { cmd, args = [], flags: reqFlags = {} } = JSON.parse(body || "{}");
+        parsed = JSON.parse(body || "{}");
+      } catch {
+        res.statusCode = 400;
+        res.end("ERROR: invalid JSON request body");
+        return;
+      }
+      try {
+        const { cmd = "", args = [], flags: reqFlags = {} } = parsed;
         if (cmd === "stop") {
           await shutdown();
           res.end("stopped");
@@ -1201,11 +1215,11 @@ async function runServer(flags: Record<string, string | boolean>): Promise<void>
         res.end(output);
       } catch (err) {
         res.statusCode = 500;
-        res.end(
+        const msg =
           err instanceof BatchStepError
             ? err.message
-            : `ERROR: ${(err as Error).message?.split("\n").slice(0, 12).join("\n")}`,
-        );
+            : `ERROR: ${(err as Error).message?.split("\n").slice(0, 12).join("\n")}`;
+        res.end(msg);
       }
     });
   });

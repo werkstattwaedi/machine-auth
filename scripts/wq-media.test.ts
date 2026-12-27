@@ -73,7 +73,7 @@ test(".verify/<name> walkthrough layout collects steps.json, stills, PDF/mail PN
       steps: [
         {
           index: 1,
-          caption: "They pay online.",
+          caption: "They pay online (A\\|B).",
           clip: "clips/01-pay.webm",
           stills: ["stills/01-pay.png"],
         },
@@ -85,7 +85,7 @@ test(".verify/<name> walkthrough layout collects steps.json, stills, PDF/mail PN
       steps: [
         {
           index: 1,
-          caption: "They pay online.",
+          caption: "They pay online (A\\|B).",
           clip: "clips/01-pay.webm",
           stills: ["stills/01-pay.png"],
           deliverables: [
@@ -138,6 +138,7 @@ test(".verify/<name> walkthrough layout collects steps.json, stills, PDF/mail PN
     assert.match(md, /after\/video\.webm/);
     assert.match(md, /after\/clips\/01-pay\.webm/);
     assert.match(md, /after\/stills\/01-pay\.png/);
+    assert.ok(md.includes("They pay online (A\\\\\\|B)."));
     assert.match(md, /after\/assets\/pdf-bill1-p1\.png/);
     assert.match(md, /after\/assets\/mail-bill1\.png/);
     // Mobile viewport (width 390) renders 260px thumbnails.

@@ -403,7 +403,10 @@ export function renderVerifyMarkdown(
       `|${header.map(() => "---").join("|")}|`,
     );
     for (const row of paired) {
-      const safeCaption = row.caption.replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
+      const safeCaption = row.caption
+        .replace(/\\/g, "\\\\")
+        .replace(/\|/g, "\\|")
+        .replace(/\r?\n/g, " ");
       const cells = [
         safeCaption,
         ...(hasBefore
