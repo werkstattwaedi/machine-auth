@@ -15,6 +15,25 @@ Deploy: <fill in>
      here as well. Name exactly the step files this PR adds. Checked by the
      Deploy line workflow; see docs/deploy/README.md. -->
 
+## Walkthrough
+
+<!-- Required when this PR changes what people see (web UI, kiosk renderer,
+     PDFs, or email-contract.ts); otherwise replace the whole section with:
+       Walkthrough: none — <why nothing looks different>
+     Write prose intent, never selectors: /verify-dossiers walks all release UI
+     changes together in Step 0 from these words at release time. See .agents/skills/walkthrough/SKILL.md. -->
+
+**Who:** <the person and their device>
+**Setup:** <what is already there>
+
+1. <what they do, step by step>
+
+**Domain journeys:** <e.g. BIL-J4, BIL-J5, or none>
+
+<!-- Media published via `npm run verify:publish` (or attached images/videos, or
+     `**Not recorded:** <why>`). Public repository — emulator/synthetic data only!
+     Note any findings from `visual-reviewer` below. -->
+
 ## Test plan
 
 <!-- What you ran, and what covers the change. -->

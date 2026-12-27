@@ -22,11 +22,16 @@ Once per run:
    targets are applied in `.firebaserc`, and leftover functions deploy
    state from an interrupted run (an `@oww/shared` tarball pin) is
    restored.
-2. **Preflight** (`deploy-preflight.ts`, ADR-0045). Refuses unless
+2. **Preflight** (`deploy-preflight.ts`, ADR-0045, ADR-0059). Refuses unless
    machine-auth and the operations repo are on an up-to-date, clean
    `main`. `--allow-off-main` overrides it, and the record says so. The
    commit is captured here, so the record names what was deployed, not
-   what is checked out at the end.
+   what is checked out at the end. For Firebase deploys, preflight also
+   checks `.dossier/verified-head.json` and prints an advisory when
+   pre-deploy domain dossiers (`/verify-dossiers`, auditing
+   [`docs/domains/`](../../docs/domains/README.md) and
+   [`docs/ux-review.md`](../../docs/ux-review.md)) have not been verified
+   for `HEAD`.
 3. **Release** (`release.ts`, ADR-0045). A commit deployed before reuses
    its `vYYYY.M.N` tag; a new commit gets the next number after one
    confirmation, which for prod replaces "Deploy to PRODUCTION?". Every
@@ -89,7 +94,9 @@ Preview what the next deploy stops for:
 npx tsx scripts/deploy/deploy-steps.ts list --env prod
 ```
 
-Not covered by `deploy.sh`: the gateway and the kiosk (below), secret
+Not covered by `deploy.sh`: pre-deploy domain dossier verification
+(`/verify-dossiers`, checked as a preflight advisory via
+`.dossier/verified-head.json`), the gateway and the kiosk (below), secret
 rotation, custom claims, and the staging smoke run (`/smoke-staging`). See
 [`docs/deployment-checklist.md`](../../docs/deployment-checklist.md).
 
@@ -118,7 +125,7 @@ component in the record. None of them stops for one-off steps yet.
 | `prepare-functions-deploy.ts` | The functions predeploy hook that points `functions/package.json` at the packed tarball |
 | `deploy-gateway.ts` | Gateway build and deploy to the Raspberry Pi |
 | `deploy-kiosk.ts` | Kiosk installer build |
-| `deploy-preflight.ts` | Refuse unless both repos are on the latest `main` |
+| `deploy-preflight.ts` | Refuse unless both repos are on the latest `main`, and check `.dossier/verified-head.json` advisory for Firebase deploys |
 | `release.ts` | Reuse the commit's `vYYYY.M.N` tag or cut the next one |
 | `build-version.ts` | The version every component reports; also the Vite plugin the web apps use |
 | `deploy-steps.ts` | List the pending `docs/deploy/` steps, or print the agent prompt |

@@ -20,7 +20,7 @@ You are a workqueue worker for GitHub issue #<N>: "<TITLE>".
 
 CRITICAL RULES:
 - You are working in the primary checkout — do NOT create or use git worktrees.
-- Do NOT start a separate emulator — test scripts start their own. Never run `npm run dev` inside this agent.
+- Do NOT start a separate `npm run dev` emulator — test scripts and `npm run verify` start and stop their own isolated `PORT_BLOCK` emulators (always run `npm run verify -- stop` after capturing). Never run `npm run dev` inside this agent.
 - Every fix must include a regression test (see Step 5) — for logic and layout. Do not assert product rules by string-matching UI copy.
 - Do NOT force-push. Do NOT modify `main`.
 - **Both `npm run test:precommit` and `npm run test:web:e2e` were green on main before you started** (either originally, or after a Phase 2 push-direct self-heal). Any failure in Step 6 is caused by your changes — you may NOT explain it away as pre-existing.
@@ -107,12 +107,16 @@ WORKQUEUE_RESULT: question | Issue only affects firmware, out of workqueue scope
 
 ### Step 2c: Hand off to a design session
 
-Capture the screens as they are today, so the design session (and the
-human) starts from the real thing. Write a throwaway capture spec as in
-Step 5 "Before captures", run it, and publish it after-only:
+Capture the screens as they are today interactively via `npm run verify`, so
+the design session (and the human) starts from the real thing:
 
-scripts/wq-capture.sh <checkout|admin> .wq-capture/issue-<N>/after
-npx tsx scripts/wq-media.ts <N> .wq-capture/issue-<N> --title "Heute (vor dem Redesign)"
+npm run verify -- start --out .verify/issue-<N>/after
+npm run verify -- open s1 --app <checkout|admin|mcp>  # add --kiosk or --mobile as needed
+# sign in / seed via `npm run verify -- seam ...`, navigate, and capture stills:
+npm run verify -- step s1 "Current screen"
+npm run verify -- still s1 01-current
+npm run verify -- stop
+npx tsx scripts/wq-media.ts <N> .verify/issue-<N> --title "Heute (vor dem Redesign)"
 
 Then comment (paste the markdown the media script printed):
 
@@ -136,16 +140,16 @@ and anything the issue already decided>
 COMMENT_EOF
 )"
 
-Remove the throwaway spec and output dir (`rm -rf .wq-capture`, the
-`*.capture.ts` file). Output EXACTLY:
+Remove the temporary capture dir (`rm -rf .verify`). Output EXACTLY:
 WORKQUEUE_RESULT: design | <one-line summary of the open decision>
 
 ## Step 3: Understand the codebase
 
 1. Read CLAUDE.md for project conventions and build commands.
-2. Read the relevant source files to understand the existing patterns.
-3. Identify the specific files/functions that need changes and the specific test files where regression coverage should live.
-4. Read any relevant ADRs under `docs/adr/` to understand documented architectural constraints.
+2. When the issue touches anything a person sees (web UI, `checkout-kiosk/renderer/`, PDFs `*_pdf.ts`, or `shared/src/email-contract.ts`), read `docs/ux-review.md` and any relevant `docs/domains/*.md` charters first.
+3. Read the relevant source files to understand the existing patterns.
+4. Identify the specific files/functions that need changes and the specific test files where regression coverage should live.
+5. Read any relevant ADRs under `docs/adr/` to understand documented architectural constraints.
 
 ## Step 4: Classify triviality
 
@@ -209,28 +213,32 @@ WORKQUEUE_RESULT: plan-posted | <one-line summary of the approach>
    git checkout -b workqueue/issue-<N>
    (If the branch already exists locally, use it.)
 
-   **Before captures (UI changes only).** If the change will alter anything a
-   person sees in `web/` (layout, copy, a dialog, a flow), capture the
-   affected screens *now*, before touching any source, so the reviewer gets
-   a before/after comparison on the issue:
+   **Before captures (UI / kiosk / PDF / mail changes only).** If the change
+   will alter anything a person sees (`web/`, `checkout-kiosk/renderer/`,
+   `functions/src/**/*_pdf.ts`, `shared/src/email-contract.ts`, or user-facing
+   copy in `.ts` files), capture the affected screens/deliverables *now*,
+   before editing any source files (or via `--ref main`), so both the human and
+   Phase 4c's `visual-reviewer` get a `before/` comparison (ADR-0059):
 
-   - Write a throwaway spec `web/apps/<checkout|admin>/e2e/wq-issue-<N>.capture.ts`
-     (gitignored — it is never committed). Drive the app to each affected
-     screen with the same setup the e2e specs use (`./helpers`,
-     `./global-setup` users, seeding helpers) and call
-     `shot(page, "<NN>-<step>")` from `../../../../scripts/wq-capture/shot`
-     at every screen. For a flow, one shot per step reads as a storyboard.
-     It runs at desktop and mobile automatically. Keep the selectors
-     tolerant of your upcoming change (roles and visible text), since the
-     same spec runs again afterwards.
-   - Run it: `scripts/wq-capture.sh <checkout|admin> .wq-capture/issue-<N>/before`
-     (starts its own emulators; `timeout: 600000`). A screen that only
-     exists after your change may fail here — that is fine, its "before"
-     cell will show "—".
-   - Open two or three of the PNGs with Read to confirm they show what you
-     meant.
+   - Drive the app interactively via `npm run verify` (run `npm run verify -- help`
+     for subcommands; add `--video` when multi-screen transitions/flows change):
+     ```bash
+     rm -rf .verify/issue-<N>
+     npm run verify -- start --out .verify/issue-<N>/before [--video]
+     npm run verify -- open s1 --app <checkout|admin|mcp> [--mobile] [--kiosk]
+     # authenticate / seed with `seam sign-in`, `seam tap`, `seam seed`, etc.
+     npm run verify -- step s1 "<neutral prose step caption>"
+     npm run verify -- still s1 01-<screen>      # use `hover` + `still` on disabled buttons!
+     # if a bill/PDF/mail is part of the change: `npm run verify -- seam bill <billId> --session s1`
+     npm run verify -- stop
+     ```
+   - A screen or flow that only exists after your change does not need a
+     `before` capture.
+   - Open two or three of the PNGs in `.verify/issue-<N>/before/` with Read to
+     confirm they show what you meant.
 
-   Skip this for changes nobody sees (functions-only, pure logic, tests).
+   Skip this for changes nobody sees (pure backend logic, refactors with
+   identical UI/PDF/mail, tests).
 
 2. If an approved plan exists (Step 1 marker found), follow it. Deviate only if you discover the plan is wrong — in that case, STOP, post a comment describing the deviation, and output `WORKQUEUE_RESULT: question | <summary>` instead.
 
@@ -261,31 +269,44 @@ Run with `timeout: 600000`:
 npm run test:web:e2e
 
 If screenshot tests fail because the UI change is intentional, update the snapshots:
-firebase emulators:exec --config firebase.e2e.json \
-  --only firestore,auth,functions \
-  'cd web/apps/checkout && npx playwright test --update-snapshots'
+npm run test:web:e2e:update-snapshots
 
 Re-run `npm run test:web:e2e` to confirm. Include the updated snapshot files in the commit.
 
-### 6c. After captures + publish (if you took before captures)
+### 6c. After captures + `walkthrough.md` + publish (UI / kiosk / PDF / mail changes)
 
-Run the same capture spec on your change, then publish both sets:
+If your change alters anything a person sees, write `.verify/issue-<N>/walkthrough.md`
+with the `## Walkthrough` prose (`**Who:**`, `**Setup:**`, numbered prose
+steps, `**Domain journeys:**`), drive `after` interactively via `npm run verify`,
+and publish both `before/` and `after/` to `workqueue-media`:
 
-scripts/wq-capture.sh <checkout|admin> .wq-capture/issue-<N>/after
-npx tsx scripts/wq-media.ts <N> .wq-capture/issue-<N> --title "Vorher / Nachher"
+```bash
+npm run verify -- start --out .verify/issue-<N>/after [--video]
+npm run verify -- open s1 --app <checkout|admin|mcp> [--mobile] [--kiosk]
+# walk the changed flow from prose intent; capture transient banners and `hover` + `still` on disabled buttons!
+npm run verify -- step s1 "<neutral prose step caption>"
+npm run verify -- still s1 01-<screen>
+# capture PDFs + EMAIL_CONTRACT cards when relevant: `npm run verify -- seam bill <billId> --session s1`
+npm run verify -- stop
+npx tsx scripts/wq-media.ts <N> .verify/issue-<N> --title "Vorher / Nachher"
+```
 
-Open the "after" PNGs with Read and check they show the change you made —
-if a screen looks wrong, that is a bug to fix before the PR, not something to
-post. Keep the markdown the media script prints for Step 8. The images go to
-the orphan `workqueue-media` branch of this **public** repo: emulator data
-only, never point a capture at staging or production.
+Open **every** "after" PNG (including `-p2.png` PDF pages and mail cards) with
+Read and check them against `docs/ux-review.md` and `docs/domains/*.md` — if a
+screen looks wrong, fix it and re-capture before opening the PR. Keep the
+Markdown `scripts/wq-media.ts` prints for Step 8. The media goes to the orphan
+`workqueue-media` branch of this **public** repo: emulator/synthetic data only,
+never point a capture at staging or production.
 
-If capturing fails for a reason outside your change (emulator start, a
-selector your change made stale), fix the spec once; if it still fails,
-continue without screenshots and say so in the PR body — never block a PR on
-the captures.
+If capturing fails for a reason outside your change after one retry, make sure
+`npm run verify -- stop` ran, continue without media, and write
+`**Not recorded:** <why>` in the `## Walkthrough` section — never block a PR on
+capture infra.
 
-Afterwards delete the throwaway spec and `.wq-capture/` so the tree is clean.
+**Keep `.verify/issue-<N>/` on disk** when finishing (`.verify/` is gitignored,
+so `git status --porcelain` stays clean): Phase 4c runs `visual-reviewer`
+against `.verify/issue-<N>/` and cleans up `.verify/` before returning to
+`main`.
 
 ## Step 7: Commit
 
@@ -322,21 +343,35 @@ Deploy: <none — <why nothing has to be run around the deploy> | docs/deploy/YY
 ## Test results
 <pass/fail summary from Step 6>
 
-<media markdown from Step 6d, if any — renders the before/after screenshots>
+## Walkthrough
+**Who:** <the person and their device>
+**Setup:** <what is already there>
+
+1. <what they do in your captures, step by step, in words>
+
+**Domain journeys:** <IDs from docs/domains/*.md the change touches, e.g. BIL-J4, or none>
+
+<media markdown from Step 6c — or `**Not recorded:** <why>` if capture was impossible>
 
 ---
 🤖 Automated by `/workqueue`
 PR_EOF
 )"
 
-If you published screenshots in Step 6d, post the same markdown on the issue
+The `## Walkthrough` section is checked in CI by `walkthrough.yml` whenever the
+PR touches web UI, `checkout-kiosk/renderer/`, PDFs, or `email-contract.ts`
+(ADR-0059). If nothing user-visible looks different, replace the whole
+`## Walkthrough` section with a single line:
+`Walkthrough: none — <why nothing looks different>`.
+
+If you published screenshots in Step 6c, post the same markdown on the issue
 too, so it is visible to whoever follows the issue rather than the PR:
 
 .claude/scripts/wq-gh.sh issue comment <N> --repo werkstattwaedi/machine-auth --body "$(cat <<'COMMENT_EOF'
 <!-- claude-workqueue -->
 Fix in <PR URL> — so sieht es aus:
 
-<media markdown from Step 6d>
+<media markdown from Step 6c>
 COMMENT_EOF
 )"
 

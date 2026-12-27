@@ -286,6 +286,10 @@ Before the first push of a branch, and before pushing substantial later changes,
 
 Fix each finding or answer it explicitly, and tell the human which ones you left. Skip the review only for descriptive docs or snapshots; deploy steps (`docs/deploy/`) and agent instructions are always reviewed. `/workqueue` workers skip it: they spawn no subagents, and Phase 4c reviews their PRs.
 
+**Walkthrough of UI, kiosk, PDF & mail changes ([ADR-0059](docs/adr/0059-unified-visual-verification.md)):**
+
+Read [`docs/ux-review.md`](docs/ux-review.md) before designing or editing screens. Every PR that changes what people see — web UI (`.tsx`/`.css`/`.html`), `checkout-kiosk/renderer/`, PDF builders (`functions/src/**/*_pdf.ts`), `shared/src/email-contract.ts`, or user-facing German copy in plain `.ts` files — carries a `## Walkthrough` section (`**Who:**`, `**Setup:**`, numbered prose steps, `**Domain journeys:** <IDs or none>`, and media published via `npm run verify:publish` or `**Not recorded:** <why>`), or `Walkthrough: none — <why>` when nothing looks different (`.github/workflows/walkthrough.yml` enforces `.tsx`/`.css`/`.html`, `*_pdf.ts`, and `email-contract.ts` in CI; plain `.ts` copy changes are enforced in code review per [`REVIEW.md`](REVIEW.md)). Follow `.agents/skills/walkthrough/SKILL.md`: drive `after` and `before` (`--ref`) interactively via `npm run verify` and have a fresh black-box `visual-reviewer` subagent audit `.verify/<name>` against `docs/ux-review.md` and `docs/domains/*.md`. `/workqueue` workers capture `.verify/issue-<N>/` via `npm run verify`, and Phase 4c runs `visual-reviewer`.
+
 **GitHub native PR stacks:**
 - Inspect stacks with `gh api repos/werkstattwaedi/machine-auth/stacks/<n>` (`gh pr view` / `gh issue view` cannot resolve stack numbers).
 - Merge stacked PRs bottom-up via `gh api -X PUT repos/werkstattwaedi/machine-auth/pulls/<n>/merge-async -f merge_method=merge -f merge_action=direct_merge` (`gh pr merge` is refused on stacked PRs), waiting for each PR to merge and the next PR to retarget/rebase before merging it.

@@ -38,7 +38,7 @@ Concurrent test runs (parallel CI / multiple agent worktrees) get
 distinct port blocks and do **not** collide. If all 5 blocks are held
 the broker exits with code `75` (EX_TEMPFAIL) so the caller can retry.
 Manual `npm run dev` is unaffected — the broker only fronts test paths.
-See [`docs/port-blocks.md`](docs/port-blocks.md).
+See [`docs/port-blocks.md`](../../docs/port-blocks.md).
 
 To wrap any other `firebase emulators:exec` invocation in the broker
 manually, prefix with `npm run block --`. The broker is nesting-safe:
@@ -68,19 +68,23 @@ npm run test:all
 E2E tests use `toHaveScreenshot()` for pixel-level layout regression detection. Tests run at **two viewports** automatically: desktop (`chromium`, 1280×720) and mobile (`mobile-chrome`, 375×812 with touch). Reference snapshots are stored in `web/apps/checkout/e2e/*.spec.ts-snapshots/` and checked into git — both `*-chromium-linux.png` and `*-mobile-chrome-linux.png` baselines.
 
 ```bash
-# Update snapshots after intentional UI changes (run from repo root):
-npm run block -- bash -c 'firebase emulators:exec --config "$FIREBASE_E2E_CONFIG" \
+# Update all e2e snapshots after intentional UI changes (run from repo root):
+npm run test:web:e2e:update-snapshots
+
+# Or update specific specs only:
+npm run block -- bash -c 'scripts/emulator-exec.sh --config "$FIREBASE_E2E_CONFIG" \
   --only firestore,auth,functions \
   "cd web/apps/checkout && npx playwright test checkin-screenshots checkout-screenshots --update-snapshots"'
 ```
 
 New screenshot tests automatically run at both viewports — no extra configuration needed.
 
-**Domain charters, stateful invariants & pre-deploy dossiers (`docs/domains/`):**
-- **Every PR (`test.yml`):** Headless `fast-check` stateful property suites (`functions/test/integration/*-invariants.property.test.ts`) run inside `mocha:integration` (~4s per domain), asserting every domain charter's Hard Invariants (`*-INV-*`) across randomized multi-actor sequences.
-- **Pre-deploy at `HEAD` (`/verify-dossiers`, `.github/workflows/dossiers.yml`):** Full-seam visual journey dossiers (`*.dossier.ts`, registered in `scripts/dossier/registry.ts`) are too heavy for every PR; instead, run `/verify-dossiers` at `HEAD` before `scripts/deploy/deploy.sh`. It fans all domain legs out in parallel (UI → `firestore.rules` → Functions → rendered multi-page Storage PDFs → `EMAIL_CONTRACT` cards), spawns one fresh-eyes black-box multimodal auditor subagent per domain against `docs/domains/<domain>.md`, and compiles `.dossier/release-dossier.html` + `.dossier/verified-head.json`.
+**Domain charters, UI walkthroughs & pre-deploy dossiers (`docs/domains/`, `docs/ux-review.md`, ADR-0059):**
+- **Every PR (`test.yml`):** Headless `fast-check` stateful property suites (`functions/test/integration/*-invariants.property.test.ts`) run inside `mocha:integration` (~4s per domain), asserting every domain charter's Hard Invariants (`*-INV-*`) across randomized multi-actor sequences alongside Playwright `*.spec.ts` `toHaveScreenshot()` baselines.
+- **Every UI / kiosk / PDF / mail PR (`walkthrough` skill, `.github/workflows/walkthrough.yml`):** Every PR touching web UI, `checkout-kiosk/renderer/`, `functions/src/**/*_pdf.ts`, or `shared/src/email-contract.ts` carries a `## Walkthrough` section (`**Who:**`, prose steps, `**Domain journeys:** <IDs or none>`, and media published via `npm run verify:publish` / `scripts/wq-media.ts`) or `Walkthrough: none — <why>`. Agents drive `after` and `before` (`--ref`) interactively from prose via `npm run verify` (zero throwaway selector scripts!) and have the black-box `visual-reviewer` subagent audit 100% of stills, multi-page PDFs (`-p2.png`), and `EMAIL_CONTRACT` cards against `docs/ux-review.md` and `docs/domains/*.md`.
+- **Pre-deploy at `HEAD` (`/verify-dossiers`):** Run `/verify-dossiers` at `HEAD` before `scripts/deploy/deploy.sh`. Step 0 runs `npm run walkthrough:release` and records one combined walkthrough at `HEAD` (`.dossier/changes/`, with `--prs` per step, placed first in `release-dossier.html`) of all user-visible UI changes in the release (naming a domain journey does not exempt a PR), audited by `visual-reviewer` (treating pre-existing live issues as remarks). It then runs headless `fast-check` invariants, spawns 1 parallel `npm run verify` driver subagent + 1 fresh-eyes black-box `visual-reviewer` subagent per domain (`scripts/dossier/registry.ts`, each isolated in its own `PORT_BLOCK`), and compiles `.dossier/release-dossier.html` + `.dossier/verified-head.json`.
 
-**Staging smoke run (agent, by choice):** the emulator cannot show missing indexes, races hidden by instant commits, IAM/secrets/origin config, wrong-project bundles or real mail delivery — each has shipped a bug past the full suite — and no scripted check anticipates an uninvited dialog or an invoice without a recipient. So the smoke test is an **agent walking the deployed staging apps and judging what it sees**: `/smoke-staging` (or the `smoke-staging` skill) follows `../machine-auth-operations/smoke/RUNBOOK.md` (private ops repo — it carries the smoke mailbox's credential) through a persistent browser driver (`npm run agent -- …`), opens every screenshot, the rendered mails and the invoice PDF pages, and writes a report with a verdict. There is deliberately **no scripted smoke suite** — add scenarios to the runbook as *intent* ("who you are, what you try to get done, what good looks like"), never as selectors. Staging-only test hooks back it: `mintTestTap` (virtual badge taps) and `uploadTestUsage` (a machine session through the real usage handler). When a human answers one of its "is this intended?" questions, a product answer updates `docs/adr/` / `docs/requirements/` (or opens an issue); only staging/tooling facts go into the runbook's "Known facts". The agent judges the screens against `docs/adr/` and `docs/requirements/` too.
+**Staging smoke run (agent, by choice):** the emulator cannot show missing indexes, races hidden by instant commits, IAM/secrets/origin config, wrong-project bundles or real mail delivery — each has shipped a bug past the full suite — and no scripted check anticipates an uninvited dialog or an invoice without a recipient. So the smoke test is an **agent walking the deployed staging apps and judging what it sees**: `/smoke-staging` (or the `smoke-staging` skill) follows `../machine-auth-operations/smoke/RUNBOOK.md` (private ops repo — it carries the smoke mailbox's credential) through a persistent browser driver (`npm run agent -- …`, sharing `scripts/verify/browser-core.ts` per ADR-0059), opens every screenshot, the rendered mails and the invoice PDF pages, and writes a report with a verdict. There is deliberately **no scripted smoke suite** — add scenarios to the runbook as *intent* ("who you are, what you try to get done, what good looks like"), never as selectors. Staging-only test hooks back it: `mintTestTap` (virtual badge taps) and `uploadTestUsage` (a machine session through the real usage handler). When a human answers one of its "is this intended?" questions, a product answer updates `docs/ux-review.md`, `docs/domains/`, `docs/adr/` / `docs/requirements/` (or opens an issue); only staging/tooling facts go into the runbook's "Known facts". The agent judges the screens against `docs/ux-review.md`, `docs/domains/`, `docs/adr/` and `docs/requirements/`.
 
 **Do not write tests that string-match UI copy to lock in product rules:** unit/integration tests cover logic and invariants; Playwright screenshot and journey tests cover layout and flows.
 

@@ -479,7 +479,7 @@ git checkout -b workqueue/baseline-fix-$(date -u +%Y%m%dT%H%M%SZ)
 ```
 
 Apply the fix:
-- Screenshot drift: `firebase emulators:exec --config firebase.e2e.json --only firestore,auth,functions 'cd web/apps/checkout && npx playwright test --update-snapshots'`
+- Screenshot drift: `npm run test:web:e2e:update-snapshots`
 - Vitest snapshot: `cd web && npm test -- -u` (or the appropriate workspace).
 - Lockfile: `cd <pkg-dir> && rm package-lock.json && npm install`.
 - Hermeticity: edit the offending test file.
@@ -836,11 +836,50 @@ BEFORE_SHA=$(git rev-parse HEAD)
 If the local branch is dirty or the pull is not fast-forward, skip this
 PR and record `error: dirty tree before code review` for the summary.
 
-### 4c.3. Spawn the code-reviewer agent
+### 4c.3. Spawn `code-reviewer` (and `visual-reviewer` when UI captures exist)
 
 Spawn the project's local `code-reviewer` agent (no isolation, in
 background). It will fan out to `docs-expert` plus domain experts based
 on file patterns (see `.claude/agents/code-reviewer.md`).
+
+**Visual review on UI PRs (ADR-0059):** Check whether this PR has a
+`## Walkthrough` section with UI/PDF/mail captures (`ISSUE_NUM` is the
+`<N>` suffix when `<BRANCH>` is `workqueue/issue-<N>`):
+- If `.verify/pr-<PR>/` or `.verify/issue-<ISSUE_NUM>/` exists on disk from
+  Phase 4 / 4b, use that directory directly.
+- Otherwise, if the PR body's `## Walkthrough` section contains published PNG
+  URLs (`wq-media.ts` pins raw URLs to a 40-hex commit SHA:
+  `https://raw.githubusercontent.com/werkstattwaedi/machine-auth/<40-hex-sha>/<prefix>/<before|after>/<stills|assets>/<file>.png`),
+  extract all `.png` URLs matching
+  `https://raw\.githubusercontent\.com/werkstattwaedi/machine-auth/[0-9a-f]{40}/[^)\s"]+\.png`,
+  write the PR's `## Walkthrough` section to `.verify/pr-<PR>/walkthrough.md`,
+  and download each PNG while **preserving its `<before|after>/<stills|assets>/<filename>`
+  subdirectory layout** under `.verify/pr-<PR>/` (never flatten `before/` or
+  `assets/` into `after/stills/`):
+  ```bash
+  while IFS= read -r url; do
+    [[ -z "$url" ]] && continue
+    if [[ "$url" =~ /(before|after)/(stills|assets)/([^/]+\.png)$ ]]; then
+      rel="${BASH_REMATCH[1]}/${BASH_REMATCH[2]}/${BASH_REMATCH[3]}"
+    elif [[ "$url" =~ /(stills|assets)/([^/]+\.png)$ ]]; then
+      rel="after/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
+    elif [[ "$url" =~ /(before|after)/([^/]+)/([^/]+\.png)$ ]]; then
+      rel="${BASH_REMATCH[1]}/stills/${BASH_REMATCH[2]}-${BASH_REMATCH[3]}"
+    else
+      rel="after/stills/$(basename "$url")"
+    fi
+    mkdir -p ".verify/pr-<PR>/$(dirname "$rel")"
+    curl -fsSL "$url" -o ".verify/pr-<PR>/$rel"
+  done < <(grep -oE 'https://raw\.githubusercontent\.com/werkstattwaedi/machine-auth/[0-9a-f]{40}/[^)\s"]+\.png' .verify/pr-<PR>/walkthrough.md | sort -u)
+  ```
+- When captures are present, spawn the fresh-eyes black-box `visual-reviewer`
+  agent (`.claude/agents/visual-reviewer.md`, never a fork!) in parallel
+  alongside `code-reviewer`, passing it **only** the `.verify/…` folder path
+  and any touched `docs/domains/<domain>.md` charters. It audits 100% of PNGs
+  (`stills/*.png` and `assets/*.png` across `after/` and `before/`) against
+  `docs/ux-review.md` and `docs/domains/*.md` without reading source code and
+  writes `verdict.json`. Append a `### Visual review` subsection with its
+  verdict and any `isNew` findings to `${REPORT}` before posting in 4c.5.
 
 Substitute `<PR>`, `<BRANCH>`, and `<BEFORE_SHA>` and pass this prompt:
 
@@ -1014,9 +1053,13 @@ EOF
 (Use a double-quoted heredoc so `${FINAL_SHA}`, `${REPORT}`, and
 `${FIX_NOTE}` are substituted by the shell.)
 
-### 4c.6. Return to main
+### 4c.6. Clean up this PR's `.verify/` directory and return to main
+
+Remove **only** this PR's `.verify/` directories inside the `reviewed_prs` loop
+so subsequent PRs in `reviewed_prs` keep their local `.verify/` captures:
 
 ```bash
+rm -rf ".verify/pr-<PR>" ${ISSUE_NUM:+".verify/issue-${ISSUE_NUM}"}
 git checkout main
 git status --porcelain   # must be clean
 ```
@@ -1024,6 +1067,9 @@ git status --porcelain   # must be clean
 If the tree is dirty after checkout, stop the loop with
 `WORKQUEUE_RESULT: error | Phase 4c left dirty tree on main: <details>`
 — never auto-clean.
+
+After the entire `reviewed_prs` loop finishes, run `rm -rf .verify` once so no
+empty `.verify/` directory remains before Phase 5.
 
 ## Phase 5 — Final summary (stdout) and self-exit
 
