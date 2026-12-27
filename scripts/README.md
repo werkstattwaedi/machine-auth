@@ -19,7 +19,8 @@ CLI tools for device provisioning and configuration. User/token management has m
 | `wq-media.ts` | Publish `.verify/` walkthroughs and `/design-session` mockups via `gh 2.99+ --attach` (`user-attachments` inline video/stills) or the `workqueue-media` orphan branch fallback (`npm run verify:publish`) | `gh 2.99+` / Workqueue App / `GH_TOKEN` |
 | `check-walkthrough.ts` | CI: every PR touching UI, kiosk renderer, PDFs, or `email-contract.ts` carries a `## Walkthrough` or `Walkthrough: none — <why>` (ADR-0059) | — |
 | `release-walkthroughs.ts` | List merged UI PR walkthroughs since the last deploy tag (`needsReleaseWalk`) for Step 0 of `/verify-dossiers` (`npm run walkthrough:release`) | `gh` |
-| `compile-release-dossier.ts` | Compile Step 0 `.dossier/changes/`, domain `journeys.json` + `verdict.json`, and `release-walkthroughs.json` into `.dossier/release-dossier.html` + `.dossier/verified-head.json` (`npm run dossier:compile`) | — |
+| `dossier/invariants.ts` | Run the domains' invariant suites and record the outcome for the release report (`npm run dossier:invariants`) | Emulators |
+| `compile-release-dossier.ts` | Compile Step 0 `.dossier/changes/`, domain `journeys.json` + `verdict.json`, `invariants.json`, and `release-walkthroughs.json` into `.dossier/release-dossier.html` + `.dossier/verified-head.json` (`npm run dossier:compile`) | — |
 
 ## Setup
 

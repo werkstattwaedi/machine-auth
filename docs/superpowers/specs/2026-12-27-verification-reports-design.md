@@ -39,4 +39,5 @@ Reports stay offline: no external fonts, styles or scripts.
 
 - The separate page per domain goes; all domains are in the one release report.
 - Test results come from a file written by the command that ran them (`npm run dossier:invariants`).
-- `verified-head.json` keeps its rule, except that recorded failing tests now withhold it.
+- `verified-head.json` is written only when the report is complete, and says what the report says.
+- A changed PR that is not recorded needs a reason in `.dossier/left-out.json`.

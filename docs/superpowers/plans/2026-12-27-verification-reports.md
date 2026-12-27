@@ -1,6 +1,6 @@
 # Verification Reports Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Both visual verification reports share one light design, one order and honest status.
 
@@ -36,9 +36,9 @@ the two page builders; `compile-release-dossier.ts` keeps gating and calls the r
 `renderFindings(items: LocatedFinding[], opts)`, `renderDeliverable(d, src)`, `renderNotCovered(items)`,
 `locateFinding(step, knownFiles)`.
 
-- [ ] Tests: no dark-mode CSS; verdict before "What changed" for stills and video; who and setup from
+- [x] Tests: no dark-mode CSS; verdict before "What changed" for stills and video; who and setup from
   `walkthrough.md`; "Not reviewed" without a verdict; a finding shows its screenshot; the email once.
-- [ ] See them fail, implement, see `npx tsx --test scripts/verify/*.test.ts` pass, commit.
+- [x] See them fail, implement, see `npx tsx --test scripts/verify/*.test.ts` pass, commit.
 
 ### Task 2: The release report and test results
 
@@ -50,16 +50,16 @@ test `scripts/dossier-registry.test.ts`.
 `.dossier/invariants.json`; `buildReleaseReportHtml(input: ReleaseReportInput): string`;
 `npm run dossier:invariants`.
 
-- [ ] Tests: "Tests not run" without the file; failed tests give NOT OK and withhold the receipt; a
+- [x] Tests: "Tests not run" without the file; failed tests give NOT OK and withhold the receipt; a
   stale verdict reads as not reviewed; journeys folded when OK and open on a remark; order of sections;
   a missing recording is named.
-- [ ] See them fail, implement, see `npm run test:scripts` pass, commit.
+- [x] See them fail, implement, see `npm run test:scripts` pass, commit.
 
 ### Task 3: Instructions
 
 **Files:** both skills, `docs/adr/0059-…`, `docs/domains/README.md`, `scripts/README.md`,
-`.agents/rules/testing-and-dependencies.md`, `AGENTS.md`.
+`.agents/rules/testing-and-dependencies.md`, the PR template.
 
-- [ ] Say which command makes the report, that no page is designed by hand, and that a PR's
+- [x] Say which command makes the report, that no page is designed by hand, and that a PR's
   `## Walkthrough` starts with `**Review:**`. Commit.
-- [ ] Render both reports from the real recording, look at them at desktop and phone width.
+- [x] Render both reports from the real recording, look at them at desktop and phone width.

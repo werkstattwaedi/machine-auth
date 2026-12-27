@@ -2,7 +2,15 @@
 // SPDX-License-Identifier: MIT
 
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -10,21 +18,17 @@ import { EMAIL_CONTRACT } from "@oww/shared";
 import { parseCliArgs } from "./cli.ts";
 import {
   assertLoopbackEmulatorEnv,
+  buildMailCardHtml,
   computeBillEmailContractPreview,
   formatZurichCheckoutDate,
 } from "./deliverables.ts";
-import {
-  buildWalkthroughHtml,
-  compileDomainDossierHtml,
-  pairSteps,
-  renderWalkthroughPage,
-} from "./render-html.ts";
+import { buildWalkthroughHtml, pairSteps, renderWalkthroughPage } from "./render-html.ts";
+import { deliverableShots, locatableShots, locateShot } from "./report-parts.ts";
 import type {
   DossierBillArtifact,
   DossierDomainVerdict,
   RecordedRunManifest,
   RecordedStep,
-  ReleaseWalkthroughSummary,
 } from "./types.ts";
 
 const step = (caption: string, index = 1): RecordedStep => ({
@@ -117,12 +121,16 @@ test("renderWalkthroughPage renders stills-only mode using manifest.viewport.wid
     // Stills-only mode renders zero <video> elements.
     assert.equal(html.includes("<video"), false);
     // Renders multi-page PDF deliverables AND EMAIL_CONTRACT mail preview card.
-    assert.match(html, /PDF Page 1 \(Quittung RE-430010\)/);
-    assert.match(html, /PDF Page 2 \(Quittung RE-430010\)/);
-    assert.match(html, /Outbound Transactional Email \(EMAIL_CONTRACT\)/);
+    assert.match(html, /after\/assets\/pdf-bill1-p1\.png/);
+    assert.match(html, /after\/assets\/pdf-bill1-p2\.png/);
+    // The email appears once: as text, not a second time as its picture.
+    assert.equal(html.split("test-bill-receipt-visit").length - 1, 1);
+    assert.equal(html.includes("mail-bill1.png"), false);
+    // Without a verdict the page says so instead of staying silent.
+    assert.match(html, /Not reviewed/);
     assert.match(html, /test-bill-receipt-visit/);
     assert.match(html, /Quittung-RE-430010\.pdf/);
-    assert.match(html, /PAYMENT_LABEL/);
+    assert.match(html, /PAYMENT_<wbr>LABEL/);
     // Strictly offline: zero external URLs, stylesheets, or CDNs.
     assert.equal(/https?:\/\//i.test(html), false);
     assert.doesNotMatch(html, /<link\b[^>]*rel=["']?stylesheet/i);
@@ -180,13 +188,20 @@ test("renderWalkthroughPage renders filmed side-by-side before/after videos and 
     const html = readFileSync(outHtmlPath, "utf-8");
     // Mobile viewport (390 <= 600) omits `class="wide"`.
     assert.match(html, /<body>/);
+    // Same order as the release report: verdict, findings, then the recording.
+    const order = ["OK with remarks", "Needs your attention", "What changed", "Not covered"];
+    const at = order.map((t) => html.indexOf(t));
+    assert.ok(at.every((n) => n > 0), `missing one of ${order.join()}: ${at.join()}`);
+    assert.deepEqual([...at].sort((a, b) => a - b), at);
+    // The finding stands beside the screenshot it is about.
+    const attention = html.slice(at[1], at[2]);
+    assert.match(attention, /after\/stills\/01-menu\.png/);
+    assert.match(attention, /there before/);
     assert.match(html, /Play both from the start/);
     assert.match(html, /before\/video\.webm/);
     assert.match(html, /after\/video\.webm/);
     assert.match(html, /before\/clips\/01-menu\.webm/);
     assert.match(html, /after\/clips\/01-menu\.webm/);
-    assert.match(html, /Visual Review Verdict: OK with remarks/);
-    assert.match(html, /pre-existing/);
     assert.match(html, /Landscape orientation not shown/);
     assert.ok(existsSync(join(tmp, "page/before/video.webm")));
     assert.ok(existsSync(join(tmp, "page/after/clips/01-menu.webm")));
@@ -237,75 +252,99 @@ test("escapeHtml neutralizes untrusted HTML and eliminates inline onclick JS int
   assert.equal(html.includes("<img src=x"), false);
   assert.equal(/\bonclick=/i.test(html), false);
   assert.equal(html.includes("');alert(1);//"), false);
-  assert.match(html, /data-zoom-src="after\/stills\/01\.png"/);
-  assert.match(html, /data-zoom-caption="After: &lt;img src=x onerror=&quot;alert\(1\)&quot;&gt; Anna&#39;s step &#39;\);alert\(1\);\/\/"/);
+  assert.match(html, /src="after\/stills\/01\.png"/);
+  assert.match(html, /data-zoom="&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt; Anna&#39;s step &#39;\);alert\(1\);\/\/"/);
 });
 
-test("compileDomainDossierHtml embeds release delta section and strictly offline CSS", () => {
-  const tmp = mkdtempSync(join(tmpdir(), "verify-domain-html-"));
+test("renderWalkthroughPage opens with who and setup from walkthrough.md and stays light", () => {
+  const tmp = mkdtempSync(join(tmpdir(), "verify-html-who-"));
   try {
-    mkdirSync(join(tmp, "assets"), { recursive: true });
+    mkdirSync(join(tmp, "after"), { recursive: true });
     writeFileSync(
-      join(tmp, "journeys.json"),
-      JSON.stringify([
-        {
-          id: "BIL-J1",
-          title: "Visitor · QR-Rechnung",
-          actorAndChannel: "Visitor · Own Device",
-          invariantsCovered: ["BIL-INV-2"],
-          summary: "Visitor commits promise to pay.",
-          steps: [],
-          deliverables: [],
-        },
-      ]),
+      join(tmp, "after/steps.json"),
+      JSON.stringify({ viewport: { width: 390, height: 844, mobile: true }, steps: [] }),
     );
-
-    const releaseSummary: ReleaseWalkthroughSummary = {
-      sinceRef: "deploy/prod/firebase/2026-12-01",
-      entries: [
-        {
-          number: 931,
-          title: "Show in-flight authorized Wallee return",
-          url: "https://github.com/werkstattwaedi/machine-auth/pull/931",
-          walkthrough: {
-            kind: "section",
-            who: "Signed-in member on phone",
-            setup: "Open visit with CHF 6 material",
-            text: "1. They pay online.\n2. Money is authorized and in flight.",
-            domainJourneys: [],
-          },
-          uiFiles: ["web/apps/checkout/src/routes/checkout.tsx"],
-          needsReleaseWalk: true,
-        },
-      ],
-    };
-
-    const outPath = compileDomainDossierHtml({
-      dossierDir: tmp,
-      domainId: "billing",
-      propertyRuns: 20,
-      gitSha: "abc1234",
-      releaseSummary,
-    });
-
-    const html = readFileSync(outPath, "utf-8");
-    assert.match(html, /Changes on the Screens in This Release/);
-    assert.match(html, /deploy\/prod\/firebase\/2026-12-01/);
-    assert.match(html, /href="https:\/\/github\.com\/werkstattwaedi\/machine-auth\/pull\/931"/);
-    assert.match(html, /#931 Show in-flight authorized Wallee return/);
-    assert.match(html, /Signed-in member on phone/);
-    assert.match(html, /Walk in Step 0/);
-    assert.equal(/\bonclick=/i.test(html), false);
-    assert.match(html, /data-tab="BIL-J1"/);
-    assert.doesNotMatch(html, /<link\b[^>]*rel=["']?stylesheet/i);
-    const externalUrls = html.match(/https?:\/\/[^\s"'<>]+/gi) ?? [];
-    assert.ok(externalUrls.length > 0);
-    for (const rawUrl of externalUrls) {
-      assert.equal(new URL(rawUrl).hostname, "github.com");
-    }
+    writeFileSync(
+      join(tmp, "walkthrough.md"),
+      "## Walkthrough\n\n**Who:** a member on their phone.\n**Setup:** an open visit & more.\n\n1. They pay.\n\n**Domain journeys:** BIL-J4\n",
+    );
+    const html = readFileSync(renderWalkthroughPage({ dir: tmp, title: "Paying" }), "utf-8");
+    assert.match(html, /a member on their phone\./);
+    assert.match(html, /an open visit &amp; more\./);
+    assert.match(html, /BIL-J4/);
+    assert.ok(html.indexOf("a member on their phone") < html.indexOf("What changed"));
+    assert.match(html, /color-scheme:light;/);
+    assert.doesNotMatch(html, /prefers-color-scheme|light-dark\(/);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test("a review older than the recording doesn't count, and unknown journeys aren't called none", () => {
+  const tmp = mkdtempSync(join(tmpdir(), "verify-html-stale-"));
+  try {
+    mkdirSync(join(tmp, "after"), { recursive: true });
+    writeFileSync(join(tmp, "after/steps.json"), JSON.stringify({ steps: [] }));
+    const verdictPath = join(tmp, "verdict.json");
+    writeFileSync(
+      verdictPath,
+      JSON.stringify({ commit: "abc1234", auditedAt: "x", verdict: "OK to deploy", findings: [] }),
+    );
+    const page = () => readFileSync(renderWalkthroughPage({ dir: tmp, title: "T" }), "utf-8");
+    assert.match(page(), /<p class="verdict ok">OK</);
+    assert.match(page(), /Domain journeys: not stated/);
+    const longAgo = new Date("2026-01-01");
+    utimesSync(verdictPath, longAgo, longAgo);
+    assert.match(page(), /<p class="verdict open">Not reviewed</);
+    assert.match(page(), /older than the recording/);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("a finding about the email or a copied journey still shows its picture", () => {
+  const shot = { rel: "assets/bil-j4-03-paid.png", src: "x", caption: "Paid", narrow: false };
+  const journeyShots = [{ ...shot, aliases: ["stills/03-status.png"] }];
+  assert.equal(locateShot("stills/03-status.png", journeyShots)?.caption, "Paid");
+  const d = {
+    label: "L",
+    reference: "RE-1",
+    documentLabel: "Rechnung",
+    pdfPageFiles: ["assets/pdf-1-p1.png"],
+    mail: { imageFile: "assets/mail-1.png" },
+  } as unknown as DossierBillArtifact;
+  const toShot = (rel: string, caption: string) => ({ rel, src: rel, caption, narrow: false });
+  assert.equal(
+    locateShot("after/assets/mail-1.png", locatableShots(d, toShot))?.caption,
+    "Rechnung RE-1, email",
+  );
+  assert.equal(deliverableShots(d, toShot).length, 1);
+});
+
+test("locateShot finds a finding's screenshot by path or file name, and nothing for prose", () => {
+  const shots = ["after/stills/03-status.png", "before/stills/03-status.png", "assets/a-p1.png"].map(
+    (rel) => ({ rel, src: rel, caption: rel, narrow: false }),
+  );
+  assert.equal(locateShot("before/stills/03-status.png", shots)?.rel, "before/stills/03-status.png");
+  assert.equal(locateShot(".verify/x/after/stills/03-status.png", shots)?.rel, shots[0].rel);
+  assert.equal(locateShot("03-status (footer)", shots)?.rel, shots[0].rel);
+  assert.equal(locateShot("a-p1.png", shots)?.rel, "assets/a-p1.png");
+  assert.equal(locateShot("the last screen", shots), undefined);
+  assert.equal(locateShot(undefined, shots), undefined);
+});
+
+test("the mail card picture uses the reports' light look", () => {
+  const html = buildMailCardHtml({
+    to: "a@example.ch",
+    templateAlias: "test-bill-free-visit",
+    subjectSummary: "Dein <Beleg>",
+    attachments: [],
+    variables: { AMOUNT: "1" },
+  });
+  assert.match(html, /color-scheme:light;/);
+  assert.match(html, /id="mail-card"/);
+  assert.match(html, /Dein &lt;Beleg&gt;/);
+  assert.doesNotMatch(html, /#0f172a|#1e293b|#0b1120/);
 });
 
 test("deliverables EMAIL_CONTRACT preview matches declared variable sets and suppression rules", () => {

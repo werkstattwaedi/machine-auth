@@ -111,11 +111,11 @@ It reads `walkthrough.md`, `docs/ux-review.md`, and the domain charter(s), inspe
 
 ## 6. Publish Media & Put `## Walkthrough` on the PR
 
-1. *(Optional)* Render an offline standalone comparison HTML page for local inspection:
+1. *(Optional)* Render the report page (one light design and order for all reports: verdict, needs your attention, what changed, not covered; it reads `walkthrough.md` and `verdict.json`). **Never design a report page yourself**, not for a file and not for a private claude.ai page either: publish the generated `page/` folder as it is, and change `scripts/verify/report-theme.ts` / `report-parts.ts` if something is missing:
    ```bash
    npm run verify:page -- --dir .verify/<name> --title "<concise title>"
    ```
-2. Write the `## Walkthrough` prose (`**Who:**`, `**Setup:**`, numbered steps, `**Domain journeys:**`, plus a one-line note of `visual-reviewer`'s verdict/remarks) into the PR description, then publish `before/` + `after/` stills, PDF/mail PNGs, and clips directly onto the PR via `npm run verify:publish`:
+2. Write the `## Walkthrough` prose (`**Who:**`, `**Setup:**`, numbered steps, `**Domain journeys:**`, with `**Review:** <OK | OK with remarks | NOT OK>` and any remarks as the first lines under the heading, before `**Who:**`, as in the report) into the PR description, then publish `before/` + `after/` stills, PDF/mail PNGs, and clips directly onto the PR via `npm run verify:publish`:
    ```bash
    # Preferred (uses `gh 2.99+ --attach` when user OAuth `gho_` is active, uploading to
    # GitHub `user-attachments` for native inline `<video controls>` players on desktop & phone,

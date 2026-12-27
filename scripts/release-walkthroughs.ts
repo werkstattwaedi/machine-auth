@@ -11,7 +11,7 @@
  * plan and record one combined walkthrough at `HEAD` of all user-visible UI
  * changes in the release (`needsReleaseWalk` — naming a domain journey does
  * *not* exempt a PR from Step 0), and `compile-release-dossier.ts` embeds Step 0
- * and the PR delta at the top of `.dossier/release-dossier.html`.
+ * and the PR delta in `.dossier/release-dossier.html`.
  *
  * Usage:
  *   npm run walkthrough:release -- [--env prod|staging] [--since <ref>] [--json-out <file>]
@@ -123,7 +123,8 @@ export function buildReleaseSummary(
       needsReleaseWalk,
     });
   }
-  return { sinceRef, entries };
+  const commit = commitsOldestFirst.at(-1);
+  return { sinceRef, ...(commit ? { commit } : {}), entries };
 }
 
 /**
