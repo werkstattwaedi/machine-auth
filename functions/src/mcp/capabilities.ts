@@ -15,6 +15,7 @@ import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 import { HttpsError, type CallableRequest } from "firebase-functions/v2/https";
 import type { McpErrorReason, McpScope } from "@oww/shared";
+import { mayUseMcp } from "./config";
 
 /** One per kind of data; names what the account can do, not a collection. */
 export const READ_CAPABILITIES = [
@@ -57,7 +58,7 @@ export interface AccountAccess {
 }
 
 export type RefusalReason =
-  /** No users doc or no sign-in, disabled, or a role without any rights. */
+  /** No users doc or no sign-in, disabled, no rights, or a domain not let in. */
   | "account"
   /** The account lacks this capability. */
   | "capability"
@@ -94,11 +95,18 @@ interface Emails {
   google: string | undefined;
 }
 
+/** Whether the linked Google account has the account's own address. */
+function isOwnGoogleAccount(emails: Emails): emails is Emails & { google: string } {
+  return !!emails.google && emails.google === emails.account;
+}
+
 const REFUSED = "This account has no access.";
 
 /** The account's rights right now. Throws `AccessRefusedError` if none. */
 export async function resolveAccount(uid: string): Promise<AccountAccess> {
-  const { capabilities } = await loadAccount(uid);
+  const { capabilities, emails } = await loadAccount(uid);
+  // As at the approval: a changed address must not carry a connection along.
+  if (!isOwnGoogleAccount(emails)) throw new AccessRefusedError("account", REFUSED);
   return { uid, capabilities };
 }
 
@@ -115,14 +123,16 @@ async function loadAccount(uid: string): Promise<AccountAccess & { emails: Email
       }),
   ]);
   const capabilities = capabilitiesOf(user.get("roles"));
-  if (!authUser || authUser.disabled || capabilities.length === 0) {
+  const email: unknown = user.get("email");
+  // Checked on every call like the role, so it also stops what is connected.
+  if (!authUser || authUser.disabled || capabilities.length === 0 || !mayUseMcp(email)) {
     throw new AccessRefusedError("account", REFUSED);
   }
   const google = authUser.providerData.find((p) => p.providerId === "google.com");
   return {
     uid,
     capabilities,
-    emails: { account: user.get("email"), google: google?.email?.trim().toLowerCase() },
+    emails: { account: email, google: google?.email?.trim().toLowerCase() },
   };
 }
 
@@ -190,7 +200,7 @@ export async function requirePageAccount(request: CallableRequest<unknown>): Pro
     );
   }
   const { emails, capabilities } = account;
-  if (!emails.google || emails.google !== emails.account) {
+  if (!isOwnGoogleAccount(emails)) {
     throw pageError(
       "permission-denied",
       "Die Adresse deines Google-Kontos ist nicht die deines OWW-Kontos.",

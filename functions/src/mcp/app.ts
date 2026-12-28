@@ -12,6 +12,8 @@
  * browser page of someone else has no token to send.
  */
 
+import { createHash } from "node:crypto";
+import { isIPv6 } from "node:net";
 import express from "express";
 import { rateLimit, type Options } from "express-rate-limit";
 import * as logger from "firebase-functions/logger";
@@ -72,10 +74,47 @@ function limited(options: Partial<Options> = {}, factor = 1): express.RequestHan
   });
 }
 
+/** One subscriber has a whole /64 of IPv6 addresses, so that counts as one. */
+export function networkOf(address: string): string {
+  if (!isIPv6(address) || address.includes(".")) return address;
+  const [head, tail] = address.split("::").map((part) => part.split(":").filter(Boolean));
+  const groups = tail ? [...head, ...Array(8 - head.length - tail.length).fill("0"), ...tail] : head;
+  return groups.slice(0, 4).map((group) => parseInt(group, 16).toString(16)).join(":");
+}
+
+/** The wide limit of the last address, which may be shared by many callers. */
+function limitedPerProxy(factor: number): express.RequestHandler {
+  return limited(
+    {
+      keyGenerator: (req) => networkOf(req.ip ?? ""),
+      // The headers tell a caller about their own limit, not this one.
+      standardHeaders: false,
+      handler: (_req, res, _next, options) => {
+        res.set("Retry-After", "60").status(options.statusCode).json(options.message);
+      },
+    },
+    factor
+  );
+}
+
+/**
+ * The caller, as the whole X-Forwarded-For chain. Behind Hosting the last
+ * address is one of Google's proxies, shared by everybody; which entry before
+ * it is the caller is not documented. With the whole chain nobody can end up
+ * with somebody else's key: the proxies append the sender's own address. A
+ * forged beginning only gives a caller more keys of their own, and `perProxy`
+ * bounds that.
+ */
+function callerKey(req: express.Request): string {
+  const chain = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "");
+  return createHash("sha256").update(chain.replace(/\s+/g, "")).digest("base64url");
+}
+
 export function createMcpApp(): express.Express {
   const app = express();
   app.disable("x-powered-by");
-  // One proxy in front, as for `adminApp`.
+  // Only the last address is sure: the caller's when the function is called
+  // directly, a proxy's behind Hosting.
   app.set("trust proxy", 1);
 
   app.use((_req, res, next) => {
@@ -94,9 +133,13 @@ export function createMcpApp(): express.Express {
   });
   // Everyone on claude.ai arrives from the same few addresses of Anthropic, so
   // for /mcp the address only stops a flood; the account has the real limit.
-  const perAddress = limited();
-  const flood = limited({}, 10);
-  app.use((req, res, next) => (isMcp(req) ? flood : perAddress)(req, res, next));
+  const perCaller = limited({ keyGenerator: callerKey });
+  const mcpPerCaller = limited({ keyGenerator: callerKey }, 10);
+  const perProxy = limitedPerProxy(10);
+  const mcpPerProxy = limitedPerProxy(100);
+  // The caller's own limit first: what it refuses must not use up the shared one.
+  app.use((req, res, next) => (isMcp(req) ? mcpPerCaller : perCaller)(req, res, next));
+  app.use((req, res, next) => (isMcp(req) ? mcpPerProxy : perProxy)(req, res, next));
   app.use(express.json({ limit: "1mb" }));
   app.use(express.urlencoded({ extended: false, limit: "64kb" }));
 

@@ -7,8 +7,8 @@ import type { Server } from "http";
 import express from "express";
 import request from "supertest";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { createMcpApp } from "./app";
-import { mcpConfigFrom } from "./config";
+import { createMcpApp, networkOf } from "./app";
+import { isAccountDomainAllowed, mcpConfigFrom } from "./config";
 
 const ORIGIN = "https://mcp.example.test";
 
@@ -60,6 +60,47 @@ describe("MCP app", () => {
       .send("{");
     expect(broken.status).to.equal(400);
     expect((await request(createMcpApp()).get("/nothing")).status).to.equal(404);
+  });
+});
+
+describe("networkOf", () => {
+  it("takes an IPv6 /64 as one and leaves IPv4 alone", () => {
+    expect(networkOf("2001:db8:0:1::5")).to.equal("2001:db8:0:1");
+    expect(networkOf("2001:0db8:0000:0001:a:b:c:d")).to.equal("2001:db8:0:1");
+    expect(networkOf("::1")).to.equal("0:0:0:0");
+    expect(networkOf("192.0.2.1")).to.equal("192.0.2.1");
+    expect(networkOf("::ffff:192.0.2.1")).to.equal("::ffff:192.0.2.1");
+  });
+});
+
+describe("isAccountDomainAllowed", () => {
+  it("lets everybody in without a list", () => {
+    expect(isAccountDomainAllowed("a@gmail.example", "")).to.equal(true);
+    expect(isAccountDomainAllowed(undefined, " ")).to.equal(true);
+  });
+
+  it("matches the domain exactly", () => {
+    const domains = "example.test, Other.test";
+    for (const email of ["a@example.test", "a@EXAMPLE.test", "a@other.test"]) {
+      expect(isAccountDomainAllowed(email, domains), email).to.equal(true);
+    }
+    for (const email of [
+      "a@sub.example.test",
+      "a@notexample.test",
+      "a@example.test.evil",
+      "a@example.test@evil.test",
+      "",
+      null,
+      undefined,
+    ]) {
+      expect(isAccountDomainAllowed(email, domains), String(email)).to.equal(false);
+    }
+  });
+
+  it("admits nobody when the list has no usable entry", () => {
+    for (const email of ["a@example.test", "", "a@"]) {
+      expect(isAccountDomainAllowed(email, ","), email).to.equal(false);
+    }
   });
 });
 
