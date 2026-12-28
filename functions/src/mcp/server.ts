@@ -40,7 +40,12 @@ export async function serveMcp(
             { src: `${context.config.origin}/icon.png`, mimeType: "image/png", sizes: ["128x128"] },
           ],
         },
-        { instructions: INSTRUCTIONS }
+        {
+          instructions: INSTRUCTIONS,
+          // The SDK offers this by default, and clients then hold a request
+          // open for changes that never come, until the function times out.
+          capabilities: { tools: { listChanged: false } },
+        }
       );
       registerTools(server, context);
       return server;

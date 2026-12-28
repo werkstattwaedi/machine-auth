@@ -157,4 +157,20 @@ describe("MCP protocol", () => {
       await client.close();
     });
   }
+
+  // Clients subscribe to whatever is offered here, and an open subscription
+  // holds the request until the function times out.
+  it("offers no change notifications and ends a subscription at once", async () => {
+    const client = new Client(
+      { name: "test", version: "1" },
+      { versionNegotiation: { mode: { pin: "2026-07-28" } } }
+    );
+    await client.connect(new StreamableHTTPClientTransport(url));
+    expect(client.getServerCapabilities()?.tools).to.deep.equal({ listChanged: false });
+
+    const subscription = await client.listen({ toolsListChanged: true });
+    expect(subscription.honoredFilter).to.deep.equal({});
+    expect(await subscription.closed).to.equal("graceful");
+    await client.close();
+  });
 });
