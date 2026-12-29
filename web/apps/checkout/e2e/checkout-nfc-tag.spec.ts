@@ -12,6 +12,7 @@ import {
   getAdminFirestore,
   getCheckoutDocs,
   greetingWall,
+  holdKioskWipe,
   installFakeKioskBridge,
   KIOSK_DESKTOP_ONLY,
   resetBadge,
@@ -148,16 +149,13 @@ test.describe("NFC tag checkout", () => {
     })
 
     // Hold the wipe: it comes after the sign-out.
-    await page.evaluate(() => {
-      const w = window as unknown as Record<string, unknown>
-      w.__fakeWipe = new Promise((wiped) => (w.wiped = wiped))
-    })
+    const releaseWipe = await holdKioskWipe(page)
     await page.getByRole("button", { name: "Fertig" }).click()
     // Signed out: the header no longer names anyone.
     await expect(page.locator("header")).not.toContainText("NFC Tester")
     await expect(confirmation).toContainText("nf•••@te•••.com")
     await expect(page.locator("body")).not.toContainText("nfc@test.com")
-    await page.evaluate(() => (window as unknown as { wiped: () => void }).wiped())
+    await releaseWipe()
     await expect(page.getByTestId("nfc-affordance")).toBeVisible({
       timeout: 15_000,
     })

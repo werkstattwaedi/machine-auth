@@ -58,7 +58,15 @@ function CheckoutRoute() {
     )
   }
   if (ctx.paymentData && ctx.paymentChoice) {
-    return <CheckoutDone paymentData={ctx.paymentData} choice={ctx.paymentChoice} />
+    return (
+      <CheckoutDone
+        paymentData={ctx.paymentData}
+        choice={ctx.paymentChoice}
+        // Decided here, not there: mounted after a sign-out, it would not
+        // know that the session was a badge's.
+        email={shownEmail(ctx.paymentData.payerEmail)}
+      />
+    )
   }
   // Without it there is nothing to price, and nothing that could be paid.
   if (!ctx.openCheckout && (ctx.openCheckoutLoading || ctx.pendingCheckout)) {
@@ -195,15 +203,16 @@ function CheckoutOpen() {
 function CheckoutDone({
   paymentData,
   choice,
+  email,
 }: {
   paymentData: PaymentData
   choice: PaymentChoice
+  email: string
 }) {
   const ctx = useWizardContext()
   const navigate = useNavigate()
   const bridge = useBridge()
   const isPhone = useIsPhone()
-  const shownEmail = useShownEmail()
   const [qrOpen, setQrOpen] = useState(false)
   // Unfolding the QR slip stops the kiosk countdown for good: someone is
   // scanning it, and folding it again must not restart the clock.
@@ -244,7 +253,7 @@ function CheckoutDone({
         choice={committed}
         amount={amount}
         paymentData={paymentData}
-        copy={{ email: shownEmail(paymentData.payerEmail), monthlyDate: firstOfNextMonth() }}
+        copy={{ email, monthlyDate: firstOfNextMonth() }}
         ownDevice={!ctx.kiosk}
         isPhone={isPhone}
         qrOpen={qrOpen}

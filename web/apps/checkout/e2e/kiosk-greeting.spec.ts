@@ -21,6 +21,7 @@ import {
   getAdminFirestore,
   getCheckoutDocs,
   greetingWall,
+  holdKioskWipe,
   installFakeKioskBridge,
   KIOSK_DESKTOP_ONLY,
   openGuestSection,
@@ -206,10 +207,7 @@ test("back on the start screen, nobody sees the page being replaced", async ({
   await button(page, "Abbrechen").waitFor(ARRIVES)
 
   // The old page, still being wiped.
-  await page.evaluate(() => {
-    const w = window as unknown as Record<string, unknown>
-    w.__fakeWipe = new Promise((wiped) => (w.wiped = wiped))
-  })
+  const releaseWipe = await holdKioskWipe(page)
   await button(page, "Abbrechen").click()
   // The wall is back and gone; the page stays as it is until the wipe is done.
   await expect(page.locator(".gst-overlay .gst-wall")).toHaveCSS("opacity", "0")
@@ -224,7 +222,7 @@ test("back on the start screen, nobody sees the page being replaced", async ({
     await loads
     await route.continue()
   })
-  await page.evaluate(() => (window as unknown as { wiped: () => void }).wiped())
+  await releaseWipe()
   const still = page.locator("#page-still")
   await expect(still).toBeVisible(ARRIVES)
   await expect(page.locator("#root")).toBeEmpty()
