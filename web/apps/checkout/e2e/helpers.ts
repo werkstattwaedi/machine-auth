@@ -755,6 +755,21 @@ export async function installFakeKioskBridge(
 }
 
 /**
+ * Holds the next wipe of the fake kiosk bridge, to look at the page between
+ * the sign-out and the reload. The returned function lets it go on.
+ */
+export async function holdKioskWipe(
+  page: import("@playwright/test").Page,
+): Promise<() => Promise<void>> {
+  await page.evaluate(() => {
+    const w = window as unknown as Record<string, unknown>
+    w.__fakeWipe = new Promise((wiped) => (w.wiped = wiped))
+  })
+  return () =>
+    page.evaluate(() => (window as unknown as { wiped: () => void }).wiped())
+}
+
+/**
  * Makes the seeded tap of a badge usable (again): it encodes counter=0, which
  * the SDM replay defense takes only once. An ordinary badge, greeted a day
  * ago, or one that never was (KIO-37).

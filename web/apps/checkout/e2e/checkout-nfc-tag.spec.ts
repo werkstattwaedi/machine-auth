@@ -12,6 +12,7 @@ import {
   getAdminFirestore,
   getCheckoutDocs,
   greetingWall,
+  holdKioskWipe,
   installFakeKioskBridge,
   KIOSK_DESKTOP_ONLY,
   resetBadge,
@@ -123,6 +124,41 @@ test.describe("NFC tag checkout", () => {
     // userId should reference the NFC user
     const userIdRef = checkout.userId as { path: string }
     expect(userIdRef.path).toBe(`users/${NFC_USER_ID}`)
+  })
+
+  // "Fertig" signs the badge session out before the page is replaced. The
+  // confirmation stays on the screen meanwhile, and so must the masking.
+  test("the confirmation keeps the e-mail masked while the kiosk is wiped", async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, KIOSK_DESKTOP_ONLY)
+    const { picc, cmac } = readE2eData()
+    await installFakeKioskBridge(page)
+    await page.goto(`/checkin?kiosk=&picc=${picc}&cmac=${cmac}`)
+    const greeting = greetingWall(page)
+    await expect(greeting).toContainText("NFC", { timeout: 15_000 })
+    await greeting.getByRole("button", { name: "Zu meinem Besuch" }).click()
+    await page.getByRole("button", { name: "Material erfassen" }).click()
+    await page.getByRole("button", { name: "Zum Check Out" }).click()
+    await page.getByTestId("payment-option-monthly").click()
+    await page.getByRole("button", { name: "Auf Sammelrechnung setzen" }).click()
+    const confirmation = page.getByTestId("payment-confirmation")
+    await expect(confirmation).toContainText("nf•••@te•••.com", {
+      timeout: 30_000,
+    })
+
+    // Hold the wipe: it comes after the sign-out.
+    const releaseWipe = await holdKioskWipe(page)
+    await page.getByRole("button", { name: "Fertig" }).click()
+    // Signed out: the header no longer names anyone.
+    await expect(page.locator("header")).not.toContainText("NFC Tester")
+    await expect(confirmation).toContainText("nf•••@te•••.com")
+    await expect(page.locator("body")).not.toContainText("nfc@test.com")
+    await releaseWipe()
+    await expect(page.getByTestId("nfc-affordance")).toBeVisible({
+      timeout: 15_000,
+    })
   })
 
   test("switching badge re-prefills the new user — no stuck state (#420)", async ({
